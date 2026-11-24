@@ -10,6 +10,8 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from eth_abi import encode
+from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 
 from ipor_fusion import FuseAction, SimulationRunError, VaultSimulator
@@ -554,6 +556,59 @@ def test_add_transaction_failure_marks_the_run_unsuccessful():
 
     assert not result.success
     assert not result.all_success
+
+
+_NOPE = Web3.to_hex(
+    function_signature_to_4byte_selector("Error(string)") + encode(["string"], ["nope"])
+)
+
+
+def _answer(provider: RecordingProvider, *succeeded: bool) -> None:
+    """Answer the run with one call result per flag, a revert where it is false."""
+    calls = [
+        {"status": "0x1" if ok else "0x0", "returnData": "0x" if ok else _NOPE}
+        | {"gasUsed": "0x5", "logs": []}
+        for ok in succeeded
+    ]
+    provider.make_request = MagicMock(return_value={"result": [{"calls": calls}]})
+
+
+def test_an_execute_free_run_fails_when_a_call_reverts():
+    sim, provider = _simulator()
+    sim.add_call(Call(to=PAYER, data=b"\x01"), from_=PAYER, label="setup")
+    _answer(provider, False)
+
+    result = sim.run()
+
+    assert not result.success
+    assert not result.all_success
+    assert result.gas_used == 0
+    assert result.revert_reason == "nope"
+
+
+def test_an_observation_only_run_succeeds_when_every_read_does():
+    sim, provider = _simulator()
+    sim.observe(_read())
+    sim.observe(_read())
+    _answer(provider, True, True)
+
+    result = sim.run()
+
+    assert result.success
+    assert result.all_success
+
+
+def test_a_reverted_read_does_not_fail_a_successful_execute():
+    sim, provider = _simulator()
+    sim.execute([FuseAction(PAYER, b"\xaa")])
+    sim.observe(_read())
+    _answer(provider, True, False)
+
+    result = sim.run()
+
+    assert result.success
+    assert not result.all_success
+    assert result.gas_used == 5
 
 
 def test_add_transaction_accepts_input_and_hex_quantities():
