@@ -4,10 +4,13 @@
 Collects every ``error`` declaration of the Solidity files reachable by import
 from ``contracts/`` (the contracts and the libraries they import, OpenZeppelin
 included, resolved through the checkout's ``foundry.toml`` remappings) and
-writes them as
-canonical ``Name(type,...)`` signatures: enums become ``uint8``, contract,
-interface and library types ``address``, ``uint``/``int`` their 256-bit form.
-Any other parameter type (a struct, a user-defined value type) stops the run,
+writes them as canonical ``Name(type,...)`` signatures: enums become ``uint8``,
+contract, interface and library types ``address``, ``uint``/``int`` their
+256-bit form, and structs the tuple of their fields' canonical forms. Type
+names are matched without their qualifier, so the run stops when an error uses
+a struct name declared with different fields elsewhere, or a name declared as
+more than one of struct, enum, contract and user-defined value type. Any other
+parameter type (a struct array, a user-defined value type) stops the run too,
 because its canonical form needs the compiler.
 
     uv run python scripts/fusion_error_signatures.py ../ipor-fusion --source <commit>
@@ -19,6 +22,7 @@ import argparse
 import re
 import sys
 import tomllib
+from collections.abc import Container
 from pathlib import Path
 
 _OUTPUT = Path(__file__).resolve().parent.parent / "src/ipor_fusion/fusion_errors.py"
@@ -26,6 +30,8 @@ _IMPORT = re.compile(r'^\s*import\s+(?:[^"\']*\s+from\s+)?["\']([^"\']+)["\']', 
 _ERROR = re.compile(r"\berror\s+(\w+)\s*\(([^)]*)\)\s*;")
 _ENUM = re.compile(r"\benum\s+(\w+)")
 _CONTRACT = re.compile(r"\b(?:abstract\s+)?(?:contract|interface|library)\s+(\w+)")
+_STRUCT = re.compile(r"\bstruct\s+(\w+)\s*\{([^}]*)\}")
+_VALUE_TYPE = re.compile(r"\btype\s+(\w+)\s+is\b")
 _ELEMENTARY = re.compile(
     r"^(address|bool|string|bytes([1-9]|[12]\d|3[0-2])?|u?int(8|16|24|32|40|48|56|64"
     r"|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224"
@@ -74,32 +80,74 @@ def _closure(root: Path) -> dict[Path, str]:
     return sources
 
 
-def _canonical(param: str, enums: set[str], contracts: set[str], where: str) -> str:
-    kind = param.split()[0].split(".")[-1]
-    if kind in ("uint", "int"):
-        return f"{kind}256"
-    if _ELEMENTARY.fullmatch(kind):
-        return kind
-    if kind in enums:
-        return "uint8"
-    if kind in contracts:
-        return "address"
-    raise SystemExit(f"{where}: no canonical form for parameter type {kind!r}")
+def _type_name(declaration: str) -> str:
+    name = declaration.split()[0].split(".")[-1]
+    return f"{name}256" if name in ("uint", "int") else name
+
+
+class _Types:
+    """The user-defined type names of a source closure, by unqualified name."""
+
+    def __init__(self, sources: dict[Path, str]) -> None:
+        texts = sources.values()
+
+        def names(pattern: re.Pattern[str]) -> set[str]:
+            return {name for text in texts for name in pattern.findall(text)}
+
+        self._enums = names(_ENUM)
+        self._contracts = names(_CONTRACT)
+        # Unrelated structs share names across the tree, so a conflict counts
+        # only when an error uses the name.
+        self._structs: dict[str, set[tuple[str, ...]]] = {}
+        for text in texts:
+            for name, body in _STRUCT.findall(text):
+                fields = tuple(
+                    _type_name(field) for field in body.split(";") if field.strip()
+                )
+                self._structs.setdefault(name, set()).add(fields)
+        self._declared: dict[str, Container[str]] = {
+            "struct": self._structs,
+            "enum": self._enums,
+            "contract": self._contracts,
+            "user-defined value type": names(_VALUE_TYPE),
+        }
+
+    def canonical(self, param: str, where: str) -> str:
+        kind = _type_name(param)
+        if _ELEMENTARY.fullmatch(kind):
+            return kind
+        kinds = [label for label, names in self._declared.items() if kind in names]
+        if len(kinds) > 1:
+            raise SystemExit(f"{where}: {kind!r} is declared as {', '.join(kinds)}")
+        if kind in self._structs:
+            return self._struct(kind, where)
+        if kind in self._enums:
+            return "uint8"
+        if kind in self._contracts:
+            return "address"
+        raise SystemExit(f"{where}: no canonical form for parameter type {kind!r}")
+
+    def _struct(self, name: str, where: str) -> str:
+        layouts = self._structs[name]
+        if len(layouts) > 1:
+            raise SystemExit(f"{where}: struct {name!r} has conflicting definitions")
+        (fields,) = layouts
+        inner = f"{where} -> {name}"
+        return f"({','.join(self.canonical(field, inner) for field in fields)})"
 
 
 def collect(root: Path) -> list[str]:
     sources = _closure(root)
-    enums = {name for text in sources.values() for name in _ENUM.findall(text)}
-    contracts = {name for text in sources.values() for name in _CONTRACT.findall(text)}
+    declared = _Types(sources)
     signatures: set[str] = set()
     for path, text in sources.items():
         for name, params in _ERROR.findall(text):
-            types = [
-                _canonical(p.strip(), enums, contracts, f"{path}: {name}")
+            param_types = [
+                declared.canonical(p.strip(), f"{path}: {name}")
                 for p in params.split(",")
                 if p.strip()
             ]
-            signatures.add(f"{name}({','.join(types)})")
+            signatures.add(f"{name}({','.join(param_types)})")
     return sorted(signatures)
 
 
