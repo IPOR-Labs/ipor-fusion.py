@@ -374,7 +374,9 @@ class Web3Context:
         that repeats the post itself, as web3's default ``HTTPProvider`` does,
         reports only its last attempt's error, so every failed post there is
         `TransactionOutcomeUnknown`, a node's answer included: it may be to a
-        repeat of a post that reached the node.
+        repeat of a post that reached the node. Whether a provider repeats the
+        post is read from its ``exception_retry_configuration`` only, so a
+        retry added by middleware or a custom provider counts as posting once.
         """
         if not self._private_key or not self._signer:
             raise ValueError("Private key required for sending transactions")
