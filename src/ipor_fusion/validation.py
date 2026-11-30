@@ -736,12 +736,16 @@ def _reconciliation_findings(
     state: VaultState, reconciliation: Reconciliation
 ) -> list[Finding]:
     total_assets = state.total_assets
-    if total_assets <= 0:
+    expected = reconciliation.sum
+    # Zero totalAssets has no percentage, but a nonzero sum (either sign: fee
+    # netting on drifted caches can go negative) still contradicts it.
+    if total_assets <= 0 and expected == 0:
         return []
     decimals = state.asset_decimals
     symbol = state.asset_symbol
-    expected = reconciliation.sum
-    percent = abs(expected - total_assets) / total_assets * 100
+    percent = (
+        abs(expected - total_assets) / total_assets * 100 if total_assets > 0 else None
+    )
     terms = "Balance fuses + underlying"
     if reconciliation.rewards_manager_balance > 0:
         terms += " + rewards manager"
@@ -750,9 +754,9 @@ def _reconciliation_findings(
     line = (
         f"{terms} = {_format_amount(expected, decimals)} "
         f"{symbol} vs totalAssets {_format_amount(total_assets, decimals)} "
-        f"{symbol} ({percent:.2f}%)"
+        f"{symbol} ({'n/a' if percent is None else f'{percent:.2f}%'})"
     )
-    if percent < 1.0:
+    if percent is not None and percent < 1.0:
         return [Finding("total_assets_reconciliation", "ok", line)]
     findings = [Finding("total_assets_reconciliation", "warning", line)]
     if reconciliation.pending_withdrawals > 0 and reconciliation.delta > 0:
