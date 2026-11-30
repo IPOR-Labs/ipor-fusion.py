@@ -1463,6 +1463,7 @@ class TestUnsupportedBorrowMarkets:
             IporFusionMarkets.MOONWELL,
             IporFusionMarkets.SILO_V2,
             IporFusionMarkets.EBISU,
+            IporFusionMarkets.TERM_FINANCE,
         ],
     )
     def test_borrow_capable_market_is_unreadable_not_absent(self, market_id):
