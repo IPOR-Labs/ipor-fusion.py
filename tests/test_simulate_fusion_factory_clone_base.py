@@ -238,7 +238,7 @@ def test_decode_clone_result_round_trip():
 
 def test_decode_clone_receipt_returns_addresses_created_by_transaction():
     factory = _bare_factory()
-    instance = factory.decode_clone_receipt(_clone_receipt())  # type: ignore[arg-type]
+    instance = factory.decode_clone_receipt(_clone_receipt())
 
     assert instance.index == 138
     assert instance.plasma_vault == _address(10)
@@ -256,7 +256,7 @@ def test_decode_clone_receipt_rejects_component_from_another_instance():
     receipt = _clone_receipt(component_index=139)
 
     with pytest.raises(ValueError, match="AccessManagerCreated.*found 0"):
-        factory.decode_clone_receipt(receipt)  # type: ignore[arg-type]
+        factory.decode_clone_receipt(receipt)
 
 
 def test_decode_clone_receipt_rejects_another_factory_proxy():
@@ -265,7 +265,7 @@ def test_decode_clone_receipt_rejects_another_factory_proxy():
     receipt["logs"][-1]["address"] = _address(99)
 
     with pytest.raises(ValueError, match="FusionInstanceCreated.*found 0"):
-        factory.decode_clone_receipt(receipt)  # type: ignore[arg-type]
+        factory.decode_clone_receipt(receipt)
 
 
 # --- live eth_call preview (no gas, no state change) ------------------------

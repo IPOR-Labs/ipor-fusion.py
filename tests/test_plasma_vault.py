@@ -186,9 +186,7 @@ class TestPlasmaVaultSendMethods:
                 raise AssertionError(f"accepted invalid selector {selector!r}")
 
         try:
-            vault.update_callback_handler(  # type: ignore[arg-type]
-                FUSE_ADDR, TOKEN_ADDR, "0x150b7a02"
-            )
+            vault.update_callback_handler(FUSE_ADDR, TOKEN_ADDR, "0x150b7a02")
         except TypeError as error:
             assert str(error) == "selector must be bytes-like"
         else:

@@ -157,7 +157,7 @@ class TestRaiseForFailure:
         assert info.value.revert_reason == "NavSettledStale(8453)"
 
     def test_without_revert_data_reports_the_client_error(self):
-        result = simulation_result([simulated_call(None, success=False)])  # type: ignore[arg-type]
+        result = simulation_result([simulated_call(None, success=False)])
         with pytest.raises(SimulationError, match="<unlabelled>.*execution reverted"):
             result.raise_for_failure()
 

@@ -198,7 +198,7 @@ class TestCommand:
         with pytest.raises(ValueError, match="min_execution_gas"):
             Command(BusinessAction.DEPOSIT, b"", min_execution_gas=14_000_001)
         with pytest.raises(ValueError, match="vault"):
-            Command.deposit(ZERO_ADDRESS, 1)  # type: ignore[arg-type]
+            Command.deposit(ZERO_ADDRESS, 1)
         with pytest.raises(ValueError, match="carries no action data"):
             EMPTY_COMMAND.decode_action_data()
         assert EMPTY_COMMAND.target_vault is None
@@ -236,7 +236,7 @@ class TestCrosschainSubstrateLib:
         with pytest.raises(ValueError, match="chain_id must not be zero"):
             CrosschainSubstrateLib.remote_vault_substrate(0, REMOTE_VAULT_BASE)
         with pytest.raises(ValueError, match="zero address"):
-            CrosschainSubstrateLib.executor_substrate(ZERO_ADDRESS)  # type: ignore[arg-type]
+            CrosschainSubstrateLib.executor_substrate(ZERO_ADDRESS)
         with pytest.raises(ValueError, match="32 bytes"):
             CrosschainSubstrateLib.bytes32_to_substrate(b"\x01")
 
@@ -305,7 +305,7 @@ class TestCrosschainClaimFuse:
         with pytest.raises(ValueError, match="amount"):
             CrosschainClaimFuse(FUSE).enter(executor=EXECUTOR, amount=0)
         with pytest.raises(ValueError, match="executor"):
-            CrosschainClaimFuse(FUSE).enter(executor=ZERO_ADDRESS, amount=1)  # type: ignore[arg-type]
+            CrosschainClaimFuse(FUSE).enter(executor=ZERO_ADDRESS, amount=1)
 
 
 class TestStargateCrosschainSupplyFuse:
@@ -700,7 +700,7 @@ class TestCcipCrosschainCommandFuse:
     ROUTE = CcipRouteConfig(
         chain_selector=15971525489660198786,
         peer=EXECUTOR,
-        fee_token=ZERO_ADDRESS,  # type: ignore[arg-type]
+        fee_token=ZERO_ADDRESS,
         message_gas_limit=1_200_000,
         token_gas_limit=1_000_000,
         max_fee=10**16,
@@ -844,7 +844,7 @@ class TestOptionsBuilder:
         with pytest.raises(ValueError, match="receiver"):
             OptionsBuilder.new_options().add_executor_native_drop_option(
                 1, ZERO_ADDRESS
-            )  # type: ignore[arg-type]
+            )
         with pytest.raises(ValueError, match="params"):
             encode_enforced_options([])
 
@@ -863,9 +863,9 @@ def _packet_bytes(
         b"\x01"
         + nonce.to_bytes(8, "big")
         + src_eid.to_bytes(4, "big")
-        + address_to_bytes32(sender)  # type: ignore[arg-type]
+        + address_to_bytes32(sender)
         + dst_eid.to_bytes(4, "big")
-        + address_to_bytes32(receiver)  # type: ignore[arg-type]
+        + address_to_bytes32(receiver)
         + guid
         + message
     )
@@ -1014,7 +1014,7 @@ def ccip_message_sent_log(
         "topics": [
             "0x" + CCIP_MESSAGE_SENT_TOPIC.hex(),
             "0x" + dest_selector.to_bytes(32, "big").hex(),
-            "0x" + address_to_bytes32(sender).hex(),  # type: ignore[arg-type]
+            "0x" + address_to_bytes32(sender).hex(),
             "0x" + message_id.hex(),
         ],
         "data": "0x"

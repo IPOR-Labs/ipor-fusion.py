@@ -77,8 +77,8 @@ def test_transport_failure_is_unknown():
 
 def test_completed_scan_keeps_requests():
     request = AccountRequest(
-        account=USER,  # type: ignore[arg-type]
-        shares=5,  # type: ignore[arg-type]
+        account=USER,
+        shares=5,
         end_withdraw_window_timestamp=2_000,
         can_withdraw=False,
     )

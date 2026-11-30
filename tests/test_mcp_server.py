@@ -407,7 +407,7 @@ VAULT_ADDR = "0x" + "22" * 20
 
 def _role_account(role_id: int, account: str, delay: int = 0) -> RoleAccount:
     return RoleAccount(
-        account=account,  # type: ignore[arg-type]
+        account=account,
         role_id=RoleId(role_id),
         is_member=True,
         execution_delay=Period(delay),
@@ -514,10 +514,10 @@ class TestVaultRoleAccounts:
 
 def _oracle_node() -> OracleNode:
     return OracleNode(
-        asset="0xUSDC",  # type: ignore[arg-type]
+        asset="0xUSDC",
         symbol="USDC",
         decimals=6,
-        source="0xFEED",  # type: ignore[arg-type]
+        source="0xFEED",
         price=OraclePrice(
             raw="99980000",
             decimals=8,
@@ -531,14 +531,14 @@ def _oracle_node() -> OracleNode:
 
 def _oracle_mapping(block_number: int = 123) -> OracleMapping:
     return OracleMapping(
-        vault=VAULT_ADDR,  # type: ignore[arg-type]
+        vault=VAULT_ADDR,
         vault_name="Reservoir",
         asset=OracleAsset(
-            address="0xUSDC",  # type: ignore[arg-type]
+            address="0xUSDC",
             symbol="USDC",
             decimals=6,
         ),
-        price_oracle="0xORACLE",  # type: ignore[arg-type]
+        price_oracle="0xORACLE",
         block_number=block_number,
         asset_source="getConfiguredAssets",
         status="resolved",

@@ -31,8 +31,6 @@ from ipor_fusion.crosschain import (
     CrosschainSubstrateType,
 )
 from ipor_fusion.readers.morpho import (
-    VIRTUAL_ASSETS,
-    VIRTUAL_SHARES,
     to_assets_down,
     to_assets_up,
 )
@@ -64,6 +62,11 @@ MARKETS = sorted(
 @given(
     actions=st.lists(fuse_actions, max_size=8),
     signature=st.sampled_from(BATCH_SIGNATURES),
+)
+@example(
+    actions=[FuseAction(FuseAddress(Web3.to_checksum_address("0x" + "12" * 20)), b"x")]
+    * 2,
+    signature=BATCH_SIGNATURES[0],
 )
 def test_batch_calldata_round_trips(actions, signature):
     calldata = FuseAction.encode_execute_payload(actions, signature)
@@ -216,6 +219,12 @@ def test_crosschain_decoder_flags_exactly_the_grants_no_fuse_can_match(
     can_borrow=st.booleans(),
     sub_account=st.integers(min_value=0, max_value=0xFF),
 )
+@example(
+    vault=Web3.to_checksum_address("0x" + "12" * 20),
+    is_collateral=True,
+    can_borrow=False,
+    sub_account=0,
+)
 def test_euler_substrate_matches_solidity_layout_and_decodes_back(
     vault, is_collateral, can_borrow, sub_account
 ):
@@ -321,17 +330,34 @@ uint128 = st.integers(min_value=0, max_value=UINT128_MAX)
 
 
 @given(shares=uint128, total_assets=uint128, total_shares=uint128)
-@example(shares=VIRTUAL_SHARES, total_assets=0, total_shares=0)  # exact: 1
-@example(shares=3 * VIRTUAL_SHARES, total_assets=1, total_shares=0)  # exact: 6
+@example(shares=1_000_000, total_assets=0, total_shares=0)  # exact: 1
+@example(shares=3_000_000, total_assets=1, total_shares=0)  # exact: 6
+@example(shares=1, total_assets=0, total_shares=0)  # nonintegral
 @example(shares=UINT128_MAX, total_assets=UINT128_MAX, total_shares=0)
 @example(shares=UINT128_MAX, total_assets=UINT128_MAX, total_shares=UINT128_MAX)
 @example(shares=0, total_assets=UINT128_MAX, total_shares=0)
 def test_morpho_to_assets_rounds_like_exact_division(
     shares, total_assets, total_shares
 ):
-    exact = Fraction(
-        shares * (total_assets + VIRTUAL_ASSETS), total_shares + VIRTUAL_SHARES
-    )
+    # morpho-org/morpho-blue 55d2d99304fb3fb930c688462ae2ccabb1d533ad:
+    # src/libraries/SharesMathLib.sol, toAssetsDown / toAssetsUp.
+    exact = Fraction(shares * (total_assets + 1), total_shares + 1_000_000)
 
     assert to_assets_down(shares, total_assets, total_shares) == math.floor(exact)
     assert to_assets_up(shares, total_assets, total_shares) == math.ceil(exact)
+
+
+@pytest.mark.parametrize(
+    "shares,assets,supply,down,up",
+    [
+        (1_000_000, 0, 0, 1, 1),
+        (1, 0, 0, 0, 1),
+        (1_000_001, 2, 1, 3, 3),
+        (1_000_000, 2, 1, 2, 3),
+    ],
+)
+def test_morpho_offsets_match_pinned_contract(
+    shares: int, assets: int, supply: int, down: int, up: int
+) -> None:
+    assert to_assets_down(shares, assets, supply) == down
+    assert to_assets_up(shares, assets, supply) == up

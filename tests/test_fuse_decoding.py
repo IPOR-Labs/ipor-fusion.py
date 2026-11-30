@@ -54,6 +54,17 @@ def test_other_calldata_is_rejected():
         decode_execute_calldata(VAULT.execute([]).calldata[:4] + b"\x01")
 
 
+def test_claim_rewards_batch_is_supported() -> None:
+    actions = [AAVE.supply(asset=ASSET, amount=Amount(5))]
+    try:
+        decoded = decode_execute_calldata(
+            RewardsManager(ASSET).claim_rewards(actions).calldata
+        )
+    except ValueError as exc:
+        decoded = str(exc)
+    assert decoded == actions
+
+
 HUGE_LENGTH = (0x7FFFFFFFFFFFFFE1).to_bytes(32, "big")
 
 

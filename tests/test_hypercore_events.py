@@ -133,7 +133,7 @@ def test_decodes_fuse_and_library_events_from_data_alone():
             ),
         ]
     }
-    events = hypercore_events(receipt)  # type: ignore[arg-type]
+    events = hypercore_events(receipt)
     assert [e.name for e in events] == [
         "HyperCoreDepositFuseEnter",
         "HyperCoreActionEnqueued",
@@ -154,10 +154,10 @@ def test_decodes_fuse_and_library_events_from_data_alone():
     assert enqueued_event.args["nonce"] == 7 and enqueued_event.args["actionId"] == 13
     assert enqueued_event.args["payloadHash"] == b"\x42" * 32
     assert enqueued_event.log_index == 2
-    assert find_hypercore_events(receipt, "HyperCoreActionEnqueued") == [enqueued_event]  # type: ignore[arg-type]
-    assert decode_hypercore_event(receipt["logs"][0]) is None  # type: ignore[arg-type]
+    assert find_hypercore_events(receipt, "HyperCoreActionEnqueued") == [enqueued_event]
+    assert decode_hypercore_event(receipt["logs"][0]) is None
     with pytest.raises(ValueError, match="unknown HyperCore event"):
-        find_hypercore_events(receipt, "Transfer")  # type: ignore[arg-type]
+        find_hypercore_events(receipt, "Transfer")
 
 
 def test_every_spec_has_a_distinct_topic():

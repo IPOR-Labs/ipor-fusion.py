@@ -163,7 +163,7 @@ class TestRoleAccountHelpers:
     @staticmethod
     def _role_account(role_id: int, account: str, delay: int = 0) -> RoleAccount:
         return RoleAccount(
-            account=account,  # type: ignore[arg-type]
+            account=account,
             role_id=RoleId(role_id),
             is_member=True,
             execution_delay=Period(delay),

@@ -30,7 +30,22 @@ uv run pytest -m "cli or mcp" --no-cov                        # CLI/MCP subset (
 uv run pytest tests/test_fuse_encoding.py -k aave --no-cov    # single file / test
 UPDATE_GOLDEN=1 uv run pytest -k golden --no-cov              # rewrite pinned CLI/MCP output (tests/fixtures/*_golden/)
 uv lock --check                                               # uv.lock in sync with pyproject.toml
+uv run pytest --collect-only -q --no-cov --collection-floor   # gate suites still collect their reviewed floor (CI runs it)
 ```
+
+**Gates on the gates.** `pytest.ini` runs with `--strict-markers` and
+`xfail_strict`; ruff `RUF100`/`PGH003`/`PGH004` and pyright
+`reportUnnecessaryTypeIgnoreComment` fail a suppression that names no rule or
+suppresses nothing. `tests/test_tool_config.py` pins the ruff, pyright, coverage
+and pytest settings, the file-level pyright directives and the absence of
+config files that would shadow `pyproject.toml`: loosening or tightening one is
+a reviewed snapshot change in the same PR. `tests/fixtures/collection_floor.json`
+names the gate suites with their minimum item count and the test functions each
+must keep (`tests/_collection_floor.py`); raise or lower it by hand in review,
+never with a script. The preflight refuses a partial run (`-k`, `-m`, paths,
+`--lf`, xdist), so a focused run just omits the option. `tests/test_mcp_stdio.py`
+starts the real `fusion-mcp` over stdio: anything a tool writes to stdout
+breaks the protocol for every client, so logs and diagnostics go to stderr.
 
 **Golden output.** The exact text of `fusion vault info` (text and `--json`),
 `fusion market morpho-blue|meta-morpho --json`, `fusion vault oracle-mapping

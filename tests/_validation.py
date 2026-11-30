@@ -21,7 +21,7 @@ def validate(
     """Validate ``state`` with every balance fuse summed into one market."""
     return validate_vault_state(
         dataclasses.replace(
-            state,  # type: ignore[type-var]
+            state,
             market_balances={0: balance_fuses_total},
             erc20=erc20 or Erc20Holdings(),
         )

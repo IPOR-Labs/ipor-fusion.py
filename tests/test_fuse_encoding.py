@@ -141,7 +141,7 @@ class TestFuseAction:
 class TestFuseBase:
     def test_address_required(self):
         with pytest.raises(ValueError, match="required"):
-            AaveV3SupplyFuse("")  # type: ignore[arg-type]
+            AaveV3SupplyFuse("")
 
     def test_address_property(self):
         fuse = AaveV3SupplyFuse(FUSE_ADDR)
@@ -785,16 +785,16 @@ class TestUniversalTokenSwapperSubstrates:
 
     def test_malformed_address(self):
         with pytest.raises(ValueError, match="20-byte"):
-            UniversalTokenSwapperSubstrates.token("0x1234")  # type: ignore[arg-type]
+            UniversalTokenSwapperSubstrates.token("0x1234")
 
     @pytest.mark.parametrize("spelling", [ZERO_ADDRESS, "0X" + "0" * 40, "0" * 40])
     def test_zero_address_rejected(self, spelling):
         # Mirrors UniversalTokenSwapperSubstrateLibZeroAddress on-chain. The
         # error names the field, so a guard wired to the wrong one would show.
         with pytest.raises(ValueError, match="token must not be zero address"):
-            UniversalTokenSwapperSubstrates.token(spelling)  # type: ignore[arg-type]
+            UniversalTokenSwapperSubstrates.token(spelling)
         with pytest.raises(ValueError, match="target must not be zero address"):
-            UniversalTokenSwapperSubstrates.target(spelling)  # type: ignore[arg-type]
+            UniversalTokenSwapperSubstrates.target(spelling)
 
 
 class TestUniversalTokenSwapperFuse:
@@ -1061,7 +1061,7 @@ class TestFuseEquality:
         assert child(1) == child(1)
 
     def test_a_private_slot_of_an_all_underscore_class_counts(self):
-        class ___(Fuse):  # noqa: N801
+        class ___(Fuse):
             __slots__ = ("__secret",)
 
             def __init__(self, address, secret):
@@ -1286,7 +1286,7 @@ class TestFuseConstructorValidation:
 
     def test_none_address_rejected(self):
         with pytest.raises(ValueError):
-            AaveV3SupplyFuse(None)  # type: ignore[arg-type]
+            AaveV3SupplyFuse(None)
 
 
 class TestListParameterValidation:
@@ -2122,11 +2122,11 @@ class TestAsyncActionSubstrates:
 
     def test_malformed_address(self):
         with pytest.raises(ValueError, match="20-byte"):
-            AsyncActionSubstrates.allowed_amount_to_outside("0x1234", 1)  # type: ignore[arg-type]
+            AsyncActionSubstrates.allowed_amount_to_outside("0x1234", 1)
         with pytest.raises(ValueError, match="20-byte"):
             AsyncActionSubstrates.target(
                 "0x1234", _selector("transfer(address,uint256)")
-            )  # type: ignore[arg-type]
+            )
 
     def test_zero_address_accepted(self):
         """AsyncActionFuseLib.sol has no zero-address check, so these encoders
@@ -2359,7 +2359,7 @@ class TestHyperCoreFuses:
             ["(uint32,bool,uint64,uint64,bool,uint8,uint128)"], action.data[4:]
         ) == ((110_002, False, 225_47_000_000, 5_000_000, True, 3, 0x5103),)
         with pytest.raises(ValueError):
-            fuse.enter(asset=1, is_buy=True, limit_px=1, sz=1, tif=4, cloid=1)  # type: ignore[arg-type]
+            fuse.enter(asset=1, is_buy=True, limit_px=1, sz=1, tif=4, cloid=1)
         with pytest.raises(ValueError, match="sz"):
             fuse.enter(
                 asset=1, is_buy=True, limit_px=1, sz=0, tif=TimeInForce.GTC, cloid=1
@@ -2462,7 +2462,7 @@ class TestHyperCoreFuses:
             Web3.to_checksum_address("0xcee5c4272e246a424aede992c987966736e0f63b"), 1
         ).hex() == ("040000000000000000000001cee5c4272e246a424aede992c987966736e0f63b")
         with pytest.raises(ValueError):
-            HyperCoreSubstrates.config(0, 1)  # type: ignore[arg-type]
+            HyperCoreSubstrates.config(0, 1)
         with pytest.raises(ValueError, match="value"):
             HyperCoreSubstrates.config(HyperCoreConfigKey.PERP_DEX_IDS, 1 << 240)
         with pytest.raises(ValueError, match="max_notional_usd6"):

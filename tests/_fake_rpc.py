@@ -60,7 +60,7 @@ class FakeRpc(BaseProvider):
             }
         return {"jsonrpc": "2.0", "id": 1, "result": result}
 
-    def _answer(self, method: str, params: list[object]) -> object:  # noqa: C901
+    def _answer(self, method: str, params: list[object]) -> object:
         if method == "eth_chainId":
             return hex(self._chain_id)
         if method == "eth_blockNumber":

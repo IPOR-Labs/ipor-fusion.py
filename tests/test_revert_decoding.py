@@ -329,6 +329,4 @@ def test_get_revert_reason_uses_the_registry():
     exc = Exception("execution reverted")
     exc.data = "0x" + _custom("SdkTestGated(uint256)", 7).hex()  # type: ignore[attr-defined]
     web3.eth.call.side_effect = exc
-    assert get_revert_reason(web3, _TX_HASH, {"blockNumber": 1}) == (  # type: ignore[arg-type]
-        "SdkTestGated(7)"
-    )
+    assert get_revert_reason(web3, _TX_HASH, {"blockNumber": 1}) == ("SdkTestGated(7)")

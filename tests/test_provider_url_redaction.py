@@ -61,7 +61,7 @@ class _Rpc(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     # The parameter name is the base class's.
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+    def log_message(self, format: str, *args: object) -> None:
         del format, args
 
 

@@ -68,7 +68,7 @@ SPOKE = ChainId(8453)
 ROUTE = CcipRouteConfig(
     chain_selector=15971525489660198786,
     peer=EXECUTOR,
-    fee_token=ZERO_ADDRESS,  # type: ignore[arg-type]
+    fee_token=ZERO_ADDRESS,
     message_gas_limit=1_200_000,
     token_gas_limit=1_000_000,
     max_fee=10**16,
@@ -1097,8 +1097,8 @@ class TestContextOwnership:
     def test_ccip_open_refuses_a_spoke_without_a_route(self):
         unregistered = CcipRouteConfig(
             chain_selector=0,
-            peer=ZERO_ADDRESS,  # type: ignore[arg-type]
-            fee_token=ZERO_ADDRESS,  # type: ignore[arg-type]
+            peer=ZERO_ADDRESS,
+            fee_token=ZERO_ADDRESS,
             message_gas_limit=0,
             token_gas_limit=0,
             max_fee=0,

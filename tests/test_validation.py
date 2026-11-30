@@ -109,7 +109,7 @@ class State:
     stored_markets_total: int | None = None
     price_oracle: str = ORACLE
     balance_fuses: list[BalanceFuse] = field(
-        default_factory=lambda: [BalanceFuse(AAVE, FUSE)]  # type: ignore[arg-type]
+        default_factory=lambda: [BalanceFuse(AAVE, FUSE)]
     )
     market_substrates: dict[int, list[bytes]] | None = None
     fuse_markets: dict[str, int] | None = None
@@ -210,7 +210,7 @@ class TestRouting:
     def test_missing_erc20_dependency_is_critical(self):
         state = State(
             total_assets=0,
-            balance_fuses=[BalanceFuse(AAVE, FUSE), BalanceFuse(ERC20_MARKET, FUSE)],  # type: ignore[arg-type]
+            balance_fuses=[BalanceFuse(AAVE, FUSE), BalanceFuse(ERC20_MARKET, FUSE)],
             market_substrates={ERC20_MARKET: [_substrate(TOKEN)]},
             dependency_graph={AAVE: []},
         )
@@ -358,6 +358,49 @@ class TestIncompleteReads:
 
 
 class TestReconciliation:
+    def test_unmatched_total_assets_does_not_infer_netting(self) -> None:
+        state = State(
+            total_assets=96 * WAD,
+            underlying_balance_on_vault=10 * WAD,
+            unrealized_management_fee=3 * WAD,
+            stored_markets_total=90 * WAD,
+        )
+        recon = validate(state, 90 * WAD).reconciliation
+        assert recon.management_fee_netted == 0
+        assert recon.sum == 100 * WAD
+        assert recon.delta == 4 * WAD
+
+    @pytest.mark.parametrize(
+        "delta,severity",
+        [
+            (99, "ok"),
+            (100, "warning"),
+            (101, "warning"),
+            (-99, "ok"),
+            (-100, "warning"),
+            (-101, "warning"),
+        ],
+    )
+    def test_one_percent_boundary(self, delta: int, severity: str) -> None:
+        validation = validate(State(total_assets=10_000), 10_000 + delta)
+        assert validation.reconciliation.delta == delta
+        assert validation.reconciliation.delta_percent == pytest.approx(
+            abs(delta) / 100, rel=0, abs=1e-14
+        )
+        assert [
+            (f.check, f.severity)
+            for f in validation.findings
+            if f.check == "total_assets_reconciliation"
+        ] == [("total_assets_reconciliation", severity)]
+
+    def test_zero_total_assets_has_no_percentage_finding(self) -> None:
+        validation = validate(State(total_assets=0), 0)
+        assert validation.reconciliation.delta == 0
+        assert validation.reconciliation.delta_percent == 0
+        assert not [
+            f for f in validation.findings if f.check == "total_assets_reconciliation"
+        ]
+
     def test_the_rewards_manager_balance_is_part_of_total_assets(self):
         state = State(
             total_assets=100 * WAD,
@@ -535,7 +578,7 @@ class _Chain:
         self.symbols = {TOKEN: "TKN"}
         self.symbol_reads = 0
 
-    def handle(self, to: str, data: bytes) -> bytes:  # noqa: C901, PLR0911
+    def handle(self, to: str, data: bytes) -> bytes:
         to = Web3.to_checksum_address(to)
         selector, args = data[:4], data[4:]
         if selector == _selector("symbol()"):
@@ -579,9 +622,9 @@ def _erc20_state(**overrides: Any) -> State:
             total_assets=67 * WAD,
             underlying_balance_on_vault=5 * WAD,
             balance_fuses=[
-                BalanceFuse(AAVE, FUSE),  # type: ignore[arg-type]
-                BalanceFuse(ERC20_MARKET, FUSE),  # type: ignore[arg-type]
-                BalanceFuse(AAVE, ORPHAN_FUSE),  # type: ignore[arg-type]
+                BalanceFuse(AAVE, FUSE),
+                BalanceFuse(ERC20_MARKET, FUSE),
+                BalanceFuse(AAVE, ORPHAN_FUSE),
             ],
             market_substrates={
                 ERC20_MARKET: [_substrate(ASSET), _substrate(TOKEN), _substrate(OTHER)]
@@ -601,17 +644,17 @@ class TestReadErc20Holdings:
         ctx = Web3Context(chain.web3(), ChainId(1), cache=NullCache())
         market = _read_erc20_market(
             ctx,
-            VAULT,  # type: ignore[arg-type]
+            VAULT,
             balance_fuses=state.balance_fuses,
-            market_substrates=state.market_substrates or {},  # type: ignore[arg-type]
-            market_balances=chain.market_balances,  # type: ignore[arg-type]
-            oracle=price_oracle_middleware(ctx, ORACLE),  # type: ignore[arg-type]
+            market_substrates=state.market_substrates or {},
+            market_balances=chain.market_balances,
+            oracle=price_oracle_middleware(ctx, ORACLE),
         )
         assert chain.symbol_reads == 0
         return _erc20_holdings(
-            _Asset(ASSET, state.asset_decimals, state.asset_price_usd),  # type: ignore[arg-type]
+            _Asset(ASSET, state.asset_decimals, state.asset_price_usd),
             market,
-            {TOKEN.lower(): "TKN"} if symbols is None else symbols,  # type: ignore[dict-item]
+            {TOKEN.lower(): "TKN"} if symbols is None else symbols,
         )
 
     def test_values_priced_tokens_in_the_underlying(self):
@@ -627,10 +670,10 @@ class TestReadErc20Holdings:
 
     def test_rounding_gap_to_the_cache_keeps_the_token_in_the_market(self):
         erc20 = _erc20_holdings(
-            _Asset(ASSET, 18, ASSET_PRICE),  # type: ignore[arg-type]
-            _Erc20Market(  # type: ignore[arg-type]
+            _Asset(ASSET, 18, ASSET_PRICE),
+            _Erc20Market(
                 ROUNDED_CACHE,
-                (_TokenRead(TOKEN, 18, ROUNDED_BALANCE, ROUNDED_PRICE),),  # type: ignore[arg-type]
+                (_TokenRead(TOKEN, 18, ROUNDED_BALANCE, ROUNDED_PRICE),),
             ),
             {},
         )
@@ -665,10 +708,10 @@ class TestSnapshotTokenMetadata:
         markets = _MarketReads(
             balance_fuses=state.balance_fuses,
             dependency_graph={},
-            market_substrates=state.market_substrates,  # type: ignore[arg-type]
+            market_substrates=state.market_substrates,
             aave_pools={},
             comets={},
-            market_balances=chain.market_balances,  # type: ignore[arg-type]
+            market_balances=chain.market_balances,
         )
         vault_reads = _VaultReads(
             share_decimals=18,
@@ -690,7 +733,7 @@ class TestSnapshotTokenMetadata:
             unimplemented_getters=[],
             rewards_manager_balance=0,
         )
-        oracle = price_oracle_middleware(ctx, ORACLE)  # type: ignore[arg-type]
+        oracle = price_oracle_middleware(ctx, ORACLE)
         with (
             patch.object(vault_data, "_block_timestamp", return_value=1),
             patch.object(
@@ -706,7 +749,7 @@ class TestSnapshotTokenMetadata:
         ):
             data = vault_data.fetch_vault_data(
                 ctx,
-                VAULT,  # type: ignore[arg-type]
+                VAULT,
                 block=123,
                 lending=False,
                 metadata=metadata,
@@ -757,9 +800,9 @@ class TestValidateVault:
         with patch(
             "ipor_fusion.validation.fetch_vault_data", return_value=state
         ) as fetch:
-            validation = validate_vault(ctx, VAULT, block=123)  # type: ignore[arg-type]
+            validation = validate_vault(ctx, VAULT, block=123)
             fetch.assert_called_once_with(ctx, VAULT, block=123, metadata=False)
-            validate_vault(ctx, VAULT, block=123, metadata=True)  # type: ignore[arg-type]
+            validate_vault(ctx, VAULT, block=123, metadata=True)
             fetch.assert_called_with(ctx, VAULT, block=123, metadata=True)
 
         assert validation.reconciliation.balance_fuses_total == 62 * WAD

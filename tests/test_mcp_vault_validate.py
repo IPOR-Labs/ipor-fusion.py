@@ -34,7 +34,7 @@ def _reconciliation(**overrides: int | float) -> Reconciliation:
         for f in dataclasses.fields(Reconciliation)
     }
     values.update(overrides)
-    return Reconciliation(**values)  # type: ignore[arg-type]
+    return Reconciliation(**values)
 
 
 def _validation(
@@ -78,7 +78,7 @@ def _market(**overrides: object) -> LendingMarketHealth:
         "ltv_usage_percent": 68.1,
     }
     values.update(overrides)
-    return LendingMarketHealth(**values)  # type: ignore[arg-type]
+    return LendingMarketHealth(**values)
 
 
 def _response(validation: VaultValidation) -> VaultValidationResponse:
