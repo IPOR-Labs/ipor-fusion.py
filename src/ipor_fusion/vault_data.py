@@ -41,6 +41,7 @@ from ipor_fusion.readers.aave_v3 import (
     AaveV3PositionBreakdown,
 )
 from ipor_fusion.readers.hypercore import (
+    HYPERCORE_PENDING_READERS,
     HYPEREVM_CHAIN_ID,
     HyperCoreVaultState,
     read_hypercore_vault_state,
@@ -109,6 +110,7 @@ _LENDING_HEALTH = "lending_health"
 _UNPRICEABLE_PRICED_TOKENS = "unpriceable_priced_tokens"
 _HYPERCORE = "hypercore"
 _HYPERCORE_BALANCE_FUSE = "hypercore_balance_fuse"
+_HYPERCORE_PENDING = "hypercore_pending"
 GET_PRICE_ORACLE_MIDDLEWARE = "getPriceOracleMiddleware()"
 
 _logger = logging.getLogger(__name__)
@@ -962,9 +964,12 @@ def _fetch_hypercore_state(
     ) as exc:
         _logger.debug("HyperCore state unavailable: %s", exc)
         return None, [f"{_HYPERCORE}: {type(exc).__name__}"]
+    failed = []
     if state.balance_fuse_value_wad is None:
-        return state, [_HYPERCORE_BALANCE_FUSE]
-    return state, []
+        failed.append(_HYPERCORE_BALANCE_FUSE)
+    if state.pending is None and ctx.chain_id in HYPERCORE_PENDING_READERS:
+        failed.append(_HYPERCORE_PENDING)
+    return state, failed
 
 
 def fetch_deployment_info(

@@ -664,6 +664,8 @@ _FAILED_READ_IMPACT = {
     "hypercore": "the HyperCore NAV was not valued or compared with its balance fuse",
     "hypercore_balance_fuse": "the HyperCore NAV was not compared with what its "
     "balance fuse reports",
+    "hypercore_pending": "whether a HyperCore action is pending, and so whether "
+    "the balance fuse reports a cached value, is unknown",
 }
 
 

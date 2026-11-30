@@ -84,7 +84,7 @@ def test_fetch_only_on_hyperevm_with_a_hypercore_balance_fuse(read_state):
     ) == (None, [])
     read_state.assert_not_called()
 
-    read_state.return_value = _state(pending=None)
+    read_state.return_value = _state(pending=PENDING)
     assert _fetch_hypercore_state(ctx, VAULT, _markets(hypercore)) == (
         read_state.return_value,
         [],
@@ -109,15 +109,29 @@ def test_an_unreadable_state_is_a_failed_read(read_state, error):
     ) == (None, [f"hypercore: {type(error).__name__}"])
 
 
+@pytest.mark.parametrize(
+    ("fuse_value", "pending", "failed"),
+    [
+        (None, PENDING, ["hypercore_balance_fuse"]),
+        (1, None, ["hypercore_pending"]),
+        (None, None, ["hypercore_balance_fuse", "hypercore_pending"]),
+        (1, PENDING, []),
+    ],
+    ids=["fuse-value", "pending", "both", "complete"],
+)
 @patch("ipor_fusion.vault_data.read_hypercore_vault_state", autospec=True)
-def test_an_unreadable_balance_fuse_value_is_a_failed_read(read_state):
-    read_state.return_value = replace(_state(pending=None), balance_fuse_value_wad=None)
+def test_each_unread_part_of_the_state_is_a_failed_read(
+    read_state, fuse_value, pending, failed
+):
+    read_state.return_value = replace(
+        _state(pending=pending), balance_fuse_value_wad=fuse_value
+    )
     hypercore = BalanceFuse(MarketId(55), FUSE)
-    state, failed = _fetch_hypercore_state(
+    state, reported = _fetch_hypercore_state(
         MagicMock(chain_id=999), VAULT, _markets(hypercore)
     )
     assert state is read_state.return_value
-    assert failed == ["hypercore_balance_fuse"]
+    assert reported == failed
 
 
 @pytest.mark.parametrize(
@@ -132,6 +146,12 @@ def test_an_unreadable_balance_fuse_value_is_a_failed_read(read_state):
             "hypercore_balance_fuse",
             "hypercore_balance_fuse could not be read: the HyperCore NAV was not "
             "compared with what its balance fuse reports",
+        ),
+        (
+            "hypercore_pending",
+            "hypercore_pending could not be read: whether a HyperCore action is "
+            "pending, and so whether the balance fuse reports a cached value, is "
+            "unknown",
         ),
     ],
 )

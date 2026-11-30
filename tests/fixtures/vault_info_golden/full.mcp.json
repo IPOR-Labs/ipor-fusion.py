@@ -615,7 +615,7 @@
     "balance_fuse_value_wad": 8240000000000000,
     "balance_fuse_value_wad_note": "balanceOf() of the HyperCore balance fuse evaluated in the vault's storage context through the universal reader: the figure updateMarketsBalances would store now. Null when the read failed.",
     "nav_matches_balance_fuse": true,
-    "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable. A mismatch means the SDK's identity and the contract disagree and must be investigated.",
+    "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable. While a HyperCore action is pending the fuse reports the value cached when it was enqueued, so a mismatch is expected then; with no action pending a mismatch means the SDK's identity and the contract disagree and must be investigated.",
     "spot": [
       {
         "token_index": 0,
