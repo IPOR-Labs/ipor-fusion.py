@@ -41,6 +41,49 @@ def provider_url(env_var: str) -> str:
     return url
 
 
+def hypercore_context(env_var: str) -> Web3Context:
+    """Pin the head and independently probe Core state there, without caching."""
+    w3 = Web3(Web3.HTTPProvider(provider_url(env_var), request_kwargs={"timeout": 30}))
+    failure: str | None = None
+    block = 0
+    try:
+        if w3.eth.chain_id != 999:
+            failure = "not a HyperEVM node"
+        else:
+            block = w3.eth.block_number
+            response = w3.provider.make_request(
+                "eth_call",
+                [
+                    {
+                        "to": "0x0000000000000000000000000000000000000809",
+                        "data": "0x",
+                        "gas": hex(121_000),
+                    },
+                    hex(block),
+                ],
+            )
+            if "error" in response or not _l1_block_result(response.get("result")):
+                failure = "invalid L1 block precompile response"
+    except TRANSPORT_ERRORS as exc:
+        failure = type(exc).__name__
+    if failure is not None:
+        unavailable(
+            env_var,
+            f"{env_var} cannot serve L1 block precompile at {block}: {failure}",
+        )
+    return Web3Context(w3, 999).at_block(block)
+
+
+def _l1_block_result(result: object) -> bool:
+    if not isinstance(result, str) or len(result) != 66 or not result.startswith("0x"):
+        return False
+    try:
+        raw = bytes.fromhex(result[2:])
+    except ValueError:
+        return False
+    return len(raw) == 32 and 0 < int.from_bytes(raw, "big") < 2**64
+
+
 def archive_context(env_var: str, block: int, contract: str) -> Web3Context:
     """A context pinned to ``block`` on the provider in ``env_var``, once it
     has connected and served ``contract``'s code at that block (historical
