@@ -304,7 +304,11 @@ def _decode_crosschain(hex_str: str) -> SubstrateInfo:
     vault's own chain (chain id slot zero); REMOTE_VAULT (2) is a remote
     PlasmaVault bound to the 88-bit destination chain id in bits 247..160, so
     the same vault address granted for another chain is a different grant.
-    Non-canonical chain slots decode as errors because no fuse can match them.
+    Non-canonical chain slots decode as errors: an EXECUTOR with a nonzero
+    slot never matches the fuses' lookup, which uses slot zero; a REMOTE_VAULT
+    with slot zero is encodable, grantable and matches the grant predicate,
+    but the CCIP and Stargate contracts refuse a route to chain 0, so no
+    command can reach it.
     """
     type_byte = int(hex_str[0:2], 16)
     label = _CROSSCHAIN_TYPES.get(type_byte, f"type={type_byte}")
