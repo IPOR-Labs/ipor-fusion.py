@@ -78,7 +78,9 @@ _RANK: dict[Severity, int] = {"ok": 0, "warning": 1, "critical": 2}
 _BPS = 10_000
 # ERC4626 conversions and Aave's aToken mint round against the depositor, by
 # about one raw unit each. An action makes a few such conversions (the deposit,
-# the share mint, the balance fuse's valuation), so 10 bounds a sound one.
+# the share mint, the balance fuse's valuation), so 10 bounds a sound one. The
+# allowance is capped at 1 bps of totalAssets, so it never hides the loss of a
+# near-empty vault or of an asset with few decimals.
 _DUST_PER_ACTION = 10
 
 
@@ -360,7 +362,8 @@ def _total_assets_findings(
                 " the drop was not checked",
             )
         ]
-    drop, dust = before - after, _DUST_PER_ACTION * action_count
+    drop = before - after
+    dust = min(_DUST_PER_ACTION * action_count, before // _BPS)
     if drop <= dust or drop * _BPS <= before * max_drop_bps:
         return []
     return [
@@ -370,6 +373,7 @@ def _total_assets_findings(
             f"the batch lowers totalAssets from {before} to {after} (by {drop}"
             f" raw units of the asset), over the tolerance of {max_drop_bps} bps"
             f" and the rounding allowance of {dust} raw units"
+            f" ({_DUST_PER_ACTION} per action, at most 1 bps of totalAssets)"
             "; the after read includes the balance refresh of the touched"
             " markets, so a loss accrued before the batch shows up here too,"
             " and gains accrued before it offset a loss the batch causes",
@@ -520,7 +524,9 @@ def preflight_execute(
     ``total_assets_dropped`` warning when it falls by more than
     ``max_total_assets_drop_bps`` basis points (0 to 10000; 10000 flags no drop)
     and by more than 10 raw units per top-level action, the rounding of a sound
-    deposit (the actions a flash loan nests count as one).
+    deposit (the actions a flash loan nests count as one). That allowance is at
+    most 1 basis point of ``totalAssets`` before the batch, so a vault under
+    10000 raw units gets none.
     A ``total_assets_unreadable`` warning says either read failed. The after
     read includes the balance refresh of the touched markets, so a loss
     accrued before the batch counts as a drop too, and gains accrued before

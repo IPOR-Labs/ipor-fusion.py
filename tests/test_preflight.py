@@ -332,8 +332,9 @@ def _run_with_total_assets(monkeypatch, before, after, actions=1, **kwargs):
         (1000, 1001, 0, 1),  # a rise
         (1000, 1000, 0, 1),  # no change
         (100_000, 99_000, 100, 1),  # exactly at the tolerance
-        (1000, 990, 0, 1),  # exactly at the rounding allowance of one action
-        (100_000, 99_985, 1, 2),  # over 1 bps, within the allowance of two
+        (1_000_000, 999_990, 0, 1),  # exactly at the rounding allowance of one action
+        (1_000_000, 999_980, 0, 2),  # within the allowance of two
+        (50_000, 49_995, 0, 1),  # exactly at the cap of 1 bps of totalAssets
         (1000, 1, 10_000, 1),  # the top tolerance flags no drop
         (0, 0, 0, 1),
     ],
@@ -355,7 +356,7 @@ def test_total_assets_within_the_tolerance_add_no_finding(
 @pytest.mark.parametrize(
     ("before", "after", "kwargs"),
     [
-        (1000, 989, {}),  # the default: one raw unit over the rounding allowance
+        (1_000_000, 999_989, {}),  # the default: one raw unit over the allowance
         (100_000, 98_999, {"max_total_assets_drop_bps": 100}),
     ],
 )
@@ -377,14 +378,29 @@ def test_a_total_assets_drop_over_the_tolerance_is_a_warning(
     assert result.verdict == "warning"
 
 
-@pytest.mark.parametrize(("after", "warns"), [(980, False), (979, True)])
+@pytest.mark.parametrize(("after", "warns"), [(999_980, False), (999_979, True)])
 def test_the_rounding_allowance_grows_with_the_batch(monkeypatch, after, warns):
-    result = _run_with_total_assets(monkeypatch, Amount(1000), Amount(after), actions=2)
+    result = _run_with_total_assets(
+        monkeypatch, Amount(1_000_000), Amount(after), actions=2
+    )
     assert [f.check for f in result.findings] == (
         ["total_assets_dropped"] if warns else []
     )
     if warns:
         assert "rounding allowance of 20 raw units" in result.findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "allowance"), [(50_000, 49_994, 5), (10, 0, 0)]
+)
+def test_the_rounding_allowance_is_at_most_1_bps(monkeypatch, before, after, allowance):
+    result = _run_with_total_assets(monkeypatch, Amount(before), Amount(after))
+    (finding,) = result.findings
+    assert finding.check == "total_assets_dropped"
+    assert (
+        f"rounding allowance of {allowance} raw units"
+        " (10 per action, at most 1 bps of totalAssets)"
+    ) in finding.message
 
 
 @pytest.mark.parametrize(
