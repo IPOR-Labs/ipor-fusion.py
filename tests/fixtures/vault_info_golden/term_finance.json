@@ -121,11 +121,25 @@
     },
     "market_storage_divergence": 0
   },
-  "lending_health": null,
+  "lending_health": {
+    "markets": [],
+    "unreadable": [
+      {
+        "protocol": "term_finance",
+        "market_id": 52,
+        "market_name": "TERM_FINANCE",
+        "substrate_id": null,
+        "reason": "no lending health reader for this market"
+      }
+    ],
+    "worst_ltv_usage_percent": null
+  },
   "hypercore": null,
   "health_check": {
     "ok": [],
-    "warnings": [],
+    "warnings": [
+      "WARNING \u2014 term_finance TERM_FINANCE: health unknown, no lending health reader for this market"
+    ],
     "criticals": []
   }
 }

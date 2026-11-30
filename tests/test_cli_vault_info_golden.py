@@ -61,7 +61,11 @@ from ipor_fusion.readers.hypercore import (
     HyperCoreSpotLeg,
     HyperCoreVaultState,
 )
-from ipor_fusion.readers.lending_health import LendingMarketHealth, VaultLendingHealth
+from ipor_fusion.readers.lending_health import (
+    LendingMarketHealth,
+    VaultLendingHealth,
+    fetch_vault_lending_health,
+)
 from ipor_fusion.readers.morpho import MorphoPositionBreakdown
 from ipor_fusion.readers.unpriceable import MiddlewarePricedToken
 from ipor_fusion.types import (
@@ -523,6 +527,12 @@ def _term_finance_vault() -> tuple[VaultData, _Chain]:
     data.market_substrates = {
         market: [bytes.fromhex("02" + "00" * 11 + PRICE_SOURCE[2:])]
     }
+    data.lending_health = fetch_vault_lending_health(
+        Web3Context(Web3(), 1),
+        data.vault,
+        balance_fuse_market_ids=[market],
+        market_substrates=data.market_substrates,
+    )
     return data, _Chain(market_balances={market: 0})
 
 
