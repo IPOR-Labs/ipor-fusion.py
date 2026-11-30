@@ -18,6 +18,7 @@ from hypothesis import strategies as st
 from ipor_fusion import substrates
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.substrates import SubstrateInfo, decode_substrate, market_name
+from ipor_fusion.types import parse_hex_address
 
 SUSDE = "0x9d39a5de30e57443bff2a8307a4256c8797a3497"
 USDE = "0x4c9edd5852cd905f086c759e8383e09bff1e68b3"
@@ -310,9 +311,17 @@ def test_term_finance_collateral_pair_key_is_not_an_address():
 def test_term_finance_unknown_word_is_an_error(payload: bytes) -> None:
     for tag in range(2, 256):
         raw = "0x" + bytes([tag]).hex() + payload.hex()
-        assert decode_substrate(raw, market_id=52) == SubstrateInfo(
-            raw_hex=raw, type_label=f"type={tag}", is_error=True
-        )
+        if tag == 2 and payload[:11] == bytes(11):
+            # repoTokenHoldingKey: tag 0x02 with bits 247..160 zero is valid.
+            expected = SubstrateInfo(
+                address=parse_hex_address("0x" + payload[11:].hex()),
+                type_label="REPO_TOKEN_HOLDING",
+            )
+        else:
+            expected = SubstrateInfo(
+                raw_hex=raw, type_label=f"type={tag}", is_error=True
+            )
+        assert decode_substrate(raw, market_id=52) == expected
 
 
 @pytest.mark.parametrize(("type_byte", "label"), [(1, "Gauge"), (2, "Pool")])
