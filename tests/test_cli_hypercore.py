@@ -212,6 +212,11 @@ def test_the_balance_fuse_is_compared_with_what_it_should_report(
     assert found == severity
     assert f"vs {source} " in message
     assert (severity == "warning") is message.startswith("WARNING — ")
+    if severity == "warning":
+        assert (
+            f"(fuse - expected = {fuse_value - (CACHED_WAD if pending.pending else NAV_WAD)} wad)"
+            in message
+        )
 
 
 @pytest.mark.parametrize(

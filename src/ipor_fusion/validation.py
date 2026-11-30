@@ -541,7 +541,8 @@ def _hypercore_findings(state: VaultState) -> list[Finding]:
         Finding(
             "hypercore_nav",
             "warning",
-            f"WARNING — {line}: the SDK's valuation and the contract disagree; "
+            f"WARNING — {line} (fuse - expected = {fuse_value - expected} wad): "
+            "the SDK's valuation and the contract disagree; "
             "investigate before relying on totalAssets",
         )
     ]
