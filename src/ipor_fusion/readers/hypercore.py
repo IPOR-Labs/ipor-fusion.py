@@ -107,6 +107,8 @@ CORE_USER_EXISTS_PRECOMPILE = _precompile(0x810)
 #: to 65535; ``position2`` also reads the HIP-3 ones above. The fuses read
 #: ``0x800`` for native perp assets and this one for HIP-3.
 POSITION2_PRECOMPILE = _precompile(0x813)
+#: ``HyperCoreLib.PRECOMPILE_GAS``: the gas each precompile read gets on chain.
+PRECOMPILE_GAS = 100_000
 
 #: The order ``HyperCoreValuationLib`` sums the enabled HIP-3 dexes in.
 HIP3_VALUATION_ORDER = (1, 6, 8, 9, 10)

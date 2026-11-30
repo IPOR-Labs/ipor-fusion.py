@@ -19,10 +19,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TypedDict
+from typing import TypedDict, TypeGuard
 
+import requests
+from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
+from web3.exceptions import ContractLogicError, Web3Exception, Web3RPCError
 
 from ipor_fusion.core.access import AccessManager, CallPermission
 from ipor_fusion.core.context import Web3Context
@@ -32,7 +35,7 @@ from ipor_fusion.core.fuse_decoding import decode_execute_calldata, fuse_classes
 from ipor_fusion.core.multicall import Multicall3, Multicall3Batch
 from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.core.simulation import VaultSimulator, is_simulate_v1_supported
-from ipor_fusion.core.simulation_result import SimulationResult
+from ipor_fusion.core.simulation_result import SimulatedCallResult, SimulationResult
 from ipor_fusion.errors import ExecutePreflightError
 from ipor_fusion.fuse_whitelist import (
     FUSE_WHITELIST_READ_ERRORS,
@@ -40,7 +43,11 @@ from ipor_fusion.fuse_whitelist import (
     fuse_whitelist_for_chain,
     fuse_whitelist_issues,
 )
-from ipor_fusion.readers.hypercore import HYPEREVM_CHAIN_ID
+from ipor_fusion.readers.hypercore import (
+    HYPEREVM_CHAIN_ID,
+    PRECOMPILE_GAS,
+    HyperCoreReader,
+)
 from ipor_fusion.types import (
     AccessManagerAddress,
     Amount,
@@ -61,6 +68,12 @@ _MARKET_ID_SELECTOR = function_signature_to_4byte_selector("MARKET_ID()")
 _PRECOMPILE_FAILED_SELECTOR = function_signature_to_4byte_selector(
     "HyperCorePrecompileFailed(address)"
 )
+# An eth_call's gas includes the transaction's intrinsic 21000; the probe sends
+# no calldata, so the precompile gets exactly what is left.
+_PROBE_GAS = 21_000 + PRECOMPILE_GAS
+# What else a probe can fail with: any web3 error, and transport errors below it.
+_PROBE_ERRORS = (Web3Exception, requests.RequestException, OSError)
+_PRECOMPILES_UNANSWERED = "the HyperCore precompiles do not answer an eth_call either"
 _RANK: dict[Severity, int] = {"ok": 0, "warning": 1, "critical": 2}
 _BPS = 10_000
 # ERC4626 conversions and Aave's aToken mint round against the depositor, by
@@ -397,29 +410,82 @@ def _simulate(
         return simulation, _total_assets_findings(
             simulation, max_drop_bps, len(actions)
         )
-    return simulation, [_revert_finding(result, ctx.chain_id)]
+    return simulation, [_revert_finding(ctx, result)]
 
 
-def _revert_finding(result: SimulationResult, chain_id: ChainId) -> PreflightFinding:
-    # The execute is the run's only unlabeled call. eth_simulateV1 cannot run the
-    # HyperCore precompiles, so a run on HyperEVM that reverts in one is
-    # inconclusive. Elsewhere the precompiles do not exist and the revert is real.
-    execute = next((call for call in result.failed_calls if call.label is None), None)
-    if (
+def _precompile_probe_failure(ctx: Web3Context) -> str | None:
+    """Why the HyperCore precompiles fail an ``eth_call``, or ``None`` when
+    they answer.
+
+    The probe is the L1 block number read, under the gas ``HyperCoreLib``
+    gives each read: it takes no input, so a revert, running out of gas or an
+    answer that is not one ``uint64`` means the precompiles are unavailable.
+    Any other RPC or transport error means the probe could not run, which says
+    nothing about them. It runs at the chain head, whatever the base block: a
+    precompile reads live Core state at any block, and a node refuses the read
+    at a block about a hundred behind its head."""
+    probe = HyperCoreReader().l1_block_number()
+    try:
+        answer = ctx.web3.eth.call(
+            {"to": probe.to, "data": probe.data, "gas": _PROBE_GAS},
+            block_identifier="latest",
+        )
+    except ContractLogicError:
+        return _PRECOMPILES_UNANSWERED
+    except Web3RPCError as exc:
+        if "out of gas" in str(exc).lower():
+            return _PRECOMPILES_UNANSWERED
+        return _probe_not_run(exc)
+    except _PROBE_ERRORS as exc:
+        return _probe_not_run(exc)
+    if len(answer) != 32:
+        return _PRECOMPILES_UNANSWERED
+    try:
+        probe.decode(answer)
+    except DecodingError:
+        return _PRECOMPILES_UNANSWERED
+    return None
+
+
+def _probe_not_run(exc: Exception) -> str:
+    # The class only: an RPC error's text can carry the provider URL.
+    return (
+        "the probe of the HyperCore precompiles could not run"
+        f" ({type(exc).__name__}), so they may be unavailable"
+    )
+
+
+def _is_hyperevm_precompile_revert(
+    execute: SimulatedCallResult | None, chain_id: ChainId
+) -> TypeGuard[SimulatedCallResult]:
+    return (
         chain_id == HYPEREVM_CHAIN_ID
         and execute is not None
         and bytes(execute.return_data[:4]) == _PRECOMPILE_FAILED_SELECTOR
-    ):
+    )
+
+
+def _revert_finding(ctx: Web3Context, result: SimulationResult) -> PreflightFinding:
+    # The execute is the run's only unlabeled call. eth_simulateV1 cannot run the
+    # HyperCore precompiles, so on HyperEVM a run that reverts in one is
+    # inconclusive while they answer an eth_call; elsewhere they do not exist
+    # and the revert is real.
+    execute = next((call for call in result.failed_calls if call.label is None), None)
+    reverts = f"the batch reverts: {result.revert_reason or 'no reason returned'}"
+    if not _is_hyperevm_precompile_revert(execute, ctx.chain_id):
+        return PreflightFinding("simulation_failed", "critical", reverts)
+    failure = _precompile_probe_failure(ctx)
+    if failure is not None:
         return PreflightFinding(
-            "simulation_inconclusive",
-            "warning",
-            "the simulation is inconclusive: the batch reverted in a HyperCore"
-            f" precompile, which eth_simulateV1 cannot run ({execute.revert_reason})",
+            "simulation_failed", "critical", f"{reverts}; {failure}"
         )
     return PreflightFinding(
-        "simulation_failed",
-        "critical",
-        f"the batch reverts: {result.revert_reason or 'no reason returned'}",
+        "simulation_inconclusive",
+        "warning",
+        "the simulation is inconclusive: the batch reverted in a HyperCore"
+        f" precompile, which eth_simulateV1 cannot run ({execute.revert_reason});"
+        " the precompiles answer an eth_call, but a read that fails on its input"
+        " reverts the same way",
     )
 
 
@@ -443,8 +509,12 @@ def preflight_execute(
     ``simulate`` adds a capability probe and one ``eth_simulateV1`` request;
     without it, a ``simulation_skipped`` warning says the batch was not simulated.
     On HyperEVM, a revert of a HyperCore precompile
-    (``HyperCorePrecompileFailed``), which ``eth_simulateV1`` cannot run, is a
-    ``simulation_inconclusive`` warning; on any other chain it is a critical
+    (``HyperCorePrecompileFailed``), which ``eth_simulateV1`` cannot run, costs
+    one more ``eth_call`` at the chain head: an argument-free precompile read
+    under the gas ``HyperCoreLib`` gives each read. When it answers, the revert is a
+    ``simulation_inconclusive`` warning (a read that fails on its input reverts
+    the same way); when it does not answer or cannot run (an RPC or transport
+    error), and on any other chain, the revert is a critical
     ``simulation_failed``, like every other revert.
     A run that succeeds is checked for a lower ``totalAssets``: a
     ``total_assets_dropped`` warning when it falls by more than

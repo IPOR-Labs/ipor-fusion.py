@@ -4,12 +4,18 @@ simulation result becomes findings."""
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector
 from hexbytes import HexBytes
 from web3 import Web3
-from web3.exceptions import ContractLogicError
+from web3.exceptions import (
+    BadResponseFormat,
+    ContractLogicError,
+    ProviderConnectionError,
+    Web3RPCError,
+)
 
 import ipor_fusion.preflight as preflight_module
 from ipor_fusion import (
@@ -26,6 +32,7 @@ from ipor_fusion import (
 from ipor_fusion.readers.hypercore import (
     CORE_USER_EXISTS_PRECOMPILE,
     HYPEREVM_CHAIN_ID,
+    L1_BLOCK_NUMBER_PRECOMPILE,
 )
 from ipor_fusion.types import (
     Amount,
@@ -401,11 +408,7 @@ def test_a_reverted_run_is_not_judged_by_its_total_assets(
     monkeypatch, values, hypercore, check
 ):
     monkeypatch.setattr(_FakeSimulator, "values", values)
-    execute = (
-        _reverted("HyperCorePrecompileFailed(address)", CORE_USER_EXISTS_PRECOMPILE)
-        if hypercore
-        else _reverted("UnsupportedFuse()")
-    )
+    execute = _PRECOMPILE_REVERT if hypercore else _reverted("UnsupportedFuse()")
     result = _failed_run(monkeypatch, execute)
     assert [f.check for f in result.findings] == [check]
 
@@ -444,14 +447,28 @@ def _reverted(
     )
 
 
+_PROBE_ANSWER = HexBytes(encode(["uint64"], [123]))
+_PRECOMPILE_REVERT = _reverted(
+    "HyperCorePrecompileFailed(address)", CORE_USER_EXISTS_PRECOMPILE
+)
+_PRECOMPILE_REVERT_REASON = f"HyperCorePrecompileFailed({CORE_USER_EXISTS_PRECOMPILE})"
+
+
+def _checks(result) -> list[tuple[str, str]]:
+    return [(f.check, f.severity) for f in result.findings]
+
+
 def _failed_run(
     monkeypatch,
     execute: SimulatedCallResult,
     after: SimulatedCallResult | None = None,
-    chain_id: ChainId = HYPEREVM_CHAIN_ID,
+    probe: HexBytes | Exception = _PROBE_ANSWER,
+    ctx: MagicMock | None = None,
 ):
     """A run whose execute reverts, as `SimulationResult` reports it: the
-    execute's revert reason, and every failed call in queue order."""
+    execute's revert reason, and every failed call in queue order. ``ctx``
+    defaults to a HyperEVM context; ``probe`` is what the precompile probe's
+    eth_call answers or raises."""
     monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(
@@ -464,39 +481,110 @@ def _failed_run(
             failed_calls=[execute] if after is None else [execute, after],
         ),
     )
-    return preflight_execute(_ctx(chain_id=chain_id), VAULT, [_supply()], sender=SENDER)
+    if ctx is None:
+        ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    if isinstance(probe, Exception):
+        ctx.web3.eth.call.side_effect = probe
+    else:
+        ctx.web3.eth.call.return_value = probe
+    return preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
 
 
 def test_a_hypercore_precompile_revert_is_an_inconclusive_warning(monkeypatch):
-    result = _failed_run(
-        monkeypatch,
-        _reverted("HyperCorePrecompileFailed(address)", CORE_USER_EXISTS_PRECOMPILE),
-    )
-    assert [(f.check, f.severity) for f in result.findings] == [
-        ("simulation_inconclusive", "warning")
-    ]
-    assert (
-        f"HyperCorePrecompileFailed({CORE_USER_EXISTS_PRECOMPILE})"
-        in result.findings[0].message
-    )
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT)
+    assert _checks(result) == [("simulation_inconclusive", "warning")]
+    message = result.findings[0].message
+    assert _PRECOMPILE_REVERT_REASON in message
+    assert "a read that fails on its input reverts the same way" in message
     assert result.verdict == "warning"
     assert result.simulation is not None
     assert not result.simulation.success
 
 
+def test_another_revert_on_hyperevm_is_critical_without_a_probe(monkeypatch):
+    ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    result = _failed_run(monkeypatch, _reverted("UnsupportedFuse()"), ctx=ctx)
+    assert _checks(result) == [("simulation_failed", "critical")]
+    ctx.web3.eth.call.assert_not_called()
+
+
+def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
+    monkeypatch,
+):
+    ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    _failed_run(monkeypatch, _PRECOMPILE_REVERT, ctx=ctx)
+    ctx.web3.eth.call.assert_called_once_with(
+        # the intrinsic 21000, then HyperCoreLib.PRECOMPILE_GAS for the read
+        {"to": L1_BLOCK_NUMBER_PRECOMPILE, "data": b"", "gas": 21_000 + 100_000},
+        # at the head, not the base block: a node refuses older precompile reads
+        block_identifier="latest",
+    )
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        HexBytes(b""),
+        ContractLogicError("execution reverted"),
+        # HyperEVM's answer to a probe its precompile ran out of gas in
+        Web3RPCError(
+            "{'code': -32003, 'message': 'out of gas: gas exhausted during"
+            " precompiled contract execution: 21500'}"
+        ),
+        Web3RPCError("Out of gas"),
+        HexBytes(b"\x01" * 5),
+        HexBytes(b"\xff" * 32),
+        HexBytes(encode(["uint64"], [123]) + b"\x00" * 32),
+    ],
+    ids=[
+        "empty",
+        "reverted",
+        "out-of-gas",
+        "out-of-gas-capitalized",
+        "short",
+        "not-a-uint64",
+        "trailing-bytes",
+    ],
+)
+def test_a_precompile_revert_is_critical_when_the_probe_gets_no_answer(
+    monkeypatch, probe
+):
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, probe=probe)
+    assert _checks(result) == [("simulation_failed", "critical")]
+    assert _PRECOMPILE_REVERT_REASON in result.findings[0].message
+    assert "do not answer an eth_call" in result.findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("probe", "error"),
+    [
+        (Web3RPCError("rate limited, https://rpc.example/?key=secret"), "Web3RPCError"),
+        (requests.ConnectionError("connection reset"), "ConnectionError"),
+        (ProviderConnectionError("provider down"), "ProviderConnectionError"),
+        (BadResponseFormat("not JSON-RPC"), "BadResponseFormat"),
+        (OSError("socket closed"), "OSError"),
+    ],
+    ids=["rpc-error", "transport", "provider", "bad-response", "os-error"],
+)
+def test_a_precompile_revert_is_critical_when_the_probe_cannot_run(
+    monkeypatch, probe, error
+):
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, probe=probe)
+    assert _checks(result) == [("simulation_failed", "critical")]
+    (finding,) = result.findings
+    assert f"probe of the HyperCore precompiles could not run ({error})" in (
+        finding.message
+    )
+    assert "do not answer" not in finding.message
+    assert "secret" not in finding.message
+
+
 def test_a_hypercore_precompile_revert_off_hyperevm_is_critical(monkeypatch):
-    result = _failed_run(
-        monkeypatch,
-        _reverted("HyperCorePrecompileFailed(address)", CORE_USER_EXISTS_PRECOMPILE),
-        chain_id=BASE,
-    )
-    assert [(f.check, f.severity) for f in result.findings] == [
-        ("simulation_failed", "critical")
-    ]
-    assert (
-        f"HyperCorePrecompileFailed({CORE_USER_EXISTS_PRECOMPILE})"
-        in result.findings[0].message
-    )
+    ctx = _ctx(chain_id=BASE)
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, ctx=ctx)
+    ctx.web3.eth.call.assert_not_called()
+    assert _checks(result) == [("simulation_failed", "critical")]
+    assert _PRECOMPILE_REVERT_REASON in result.findings[0].message
     assert result.verdict == "critical"
 
 
@@ -512,9 +600,7 @@ def test_a_precompile_revert_outside_the_execute_leaves_its_revert_critical(
             label="totalAssets after",
         ),
     )
-    assert [(f.check, f.severity) for f in result.findings] == [
-        ("simulation_failed", "critical")
-    ]
+    assert _checks(result) == [("simulation_failed", "critical")]
     assert "UnsupportedFuse()" in result.findings[0].message
 
 
