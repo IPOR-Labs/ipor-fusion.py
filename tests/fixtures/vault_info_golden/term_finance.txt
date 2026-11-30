@@ -46,7 +46,8 @@ Balance Reconciliation:
   On-chain totalAssets: 0.0 USDC
   Delta:                +0.0 USDC   (0.00%)
 
-Position Breakdown: (no lending positions)
+Position Breakdown:
+[33m  TERM_FINANCE (52): term_finance health unknown — no lending health reader for this market[0m
 
 Health Check:
-[32m  All checks passed[0m
+[33m  WARNING — term_finance TERM_FINANCE: health unknown, no lending health reader for this market[0m
