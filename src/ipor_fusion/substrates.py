@@ -106,11 +106,16 @@ def _decode_term_finance(hex_str: str) -> SubstrateInfo:
     in the plain zero-padded form (the whole upper 96 bits zero, as the fuses'
     strict ``isServicerSubstrate`` requires); a COLLATERAL_TOKEN is type byte
     0x01 over ``keccak256(abi.encode(servicer, collateralToken))`` truncated to
-    248 bits, a pair key and not an address."""
+    248 bits, a pair key and not an address. REPO_TOKEN_HOLDING is tag 0x02
+    over the servicer address with the intervening 88 bits zero."""
     if hex_str[:24] == "0" * 24:
         return SubstrateInfo(address=_address(hex_str[24:]), type_label="SERVICER")
     if hex_str[:2] == "01":
         return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="COLLATERAL_TOKEN")
+    if hex_str[:24] == "02" + "0" * 22:
+        return SubstrateInfo(
+            address=_address(hex_str[24:]), type_label="REPO_TOKEN_HOLDING"
+        )
     return SubstrateInfo(
         raw_hex=f"0x{hex_str}",
         type_label=f"type={int(hex_str[:2], 16)}",
@@ -608,7 +613,7 @@ _register_markets(
         h, {0: "UNDEFINED", 1: "VAULT", 2: "ASSET"}
     ),
 )
-# Term Finance (TermFinanceSubstrateLib.sol): SERVICER / COLLATERAL_TOKEN
+# Term Finance: SERVICER / COLLATERAL_TOKEN / REPO_TOKEN_HOLDING
 _register_markets([52], _decode_term_finance)
 # Aave V4 (id 49 per IporFusionMarkets.sol) — typed Reserve substrates per
 # AaveV4SubstrateLib.sol; an earlier draft enum (Asset/Spoke, address in the
