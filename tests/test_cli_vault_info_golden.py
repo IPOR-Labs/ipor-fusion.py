@@ -108,6 +108,7 @@ FUSE_AAVE_DUP = _addr("f4")
 FUSE_ORPHAN = _addr("f5")
 PRICE_SOURCE = _addr("5e")
 FUSE_HYPERCORE = _addr("f6")
+FUSE_TERM_FINANCE = _addr("f7")
 A_TOKEN = _addr("a7")
 VARIABLE_DEBT_TOKEN = _addr("a8")
 STABLE_DEBT_TOKEN = _addr("a9")
@@ -513,11 +514,24 @@ def _deployment_error_vault() -> tuple[VaultData, _Chain]:
     return data, chain
 
 
+def _term_finance_vault() -> tuple[VaultData, _Chain]:
+    data, _chain = _clean_vault()
+    market = IporFusionMarkets.TERM_FINANCE
+    data.fuses = []
+    data.fuse_markets = {}
+    data.balance_fuses = [BalanceFuse(market, FUSE_TERM_FINANCE)]
+    data.market_substrates = {
+        market: [bytes.fromhex("02" + "00" * 11 + PRICE_SOURCE[2:])]
+    }
+    return data, _Chain(market_balances={market: 0})
+
+
 SCENARIOS = {
     "rich": _rich_vault,
     "clean": _clean_vault,
     "full": _full_vault,
     "deployment_error": _deployment_error_vault,
+    "term_finance": _term_finance_vault,
 }
 
 NAMES = {
@@ -527,6 +541,7 @@ NAMES = {
     FUSE_AAVE_DUP: "AaveV3BalanceFuse",
     FUSE_ORPHAN: "CompoundV3SupplyFuse",
     FUSE_HYPERCORE: "HyperCoreBalanceFuse",
+    FUSE_TERM_FINANCE: "TermFinanceBalanceFuse",
     ASSET: "FiatTokenProxy",
 }
 

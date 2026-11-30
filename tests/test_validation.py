@@ -77,6 +77,17 @@ def _substrate(address: str) -> bytes:
     return bytes(12) + bytes.fromhex(address[2:])
 
 
+def test_term_finance_holding_key_does_not_cover_the_repo_token() -> None:
+    market = IporFusionMarkets.TERM_FINANCE
+    state = State(
+        balance_fuses=[BalanceFuse(market, FUSE)],
+        market_substrates={market: [b"\x02" + bytes(11) + bytes.fromhex(OTHER[2:])]},
+    )
+    erc20 = Erc20Holdings(tokens=(holding(TOKEN, balance=WAD, price_usd=1.0),))
+    result = validate(state, 100 * WAD, erc20)
+    assert "uncovered_erc20" in [finding.check for finding in result.findings]
+
+
 @dataclass
 class Queue:
     shares_to_release: int
