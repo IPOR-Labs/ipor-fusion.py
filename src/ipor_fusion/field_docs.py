@@ -111,8 +111,10 @@ DOCS: dict[str, dict[str, str]] = {
         ),
         "nav_matches_balance_fuse": (
             "nav_wad == balance_fuse_value_wad at this block; null when the "
-            "fuse value is unavailable. A mismatch means the SDK's identity and "
-            "the contract disagree and must be investigated."
+            "fuse value is unavailable. While a HyperCore action is pending the "
+            "fuse reports the value cached when it was enqueued, so a mismatch "
+            "is expected then; with no action pending a mismatch means the "
+            "SDK's identity and the contract disagree and must be investigated."
         ),
         "spot": (
             "One entry per granted SpotToken substrate: Core balance in Core "

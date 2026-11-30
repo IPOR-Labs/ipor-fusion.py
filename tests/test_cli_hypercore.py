@@ -6,8 +6,11 @@ from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from _validation import validate
 from test_mcp_hypercore import FUSE, PENDING, _state
+from test_validation import State
 from web3 import Web3
+from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
     _print_hypercore,
@@ -69,26 +72,93 @@ def _markets(*fuses: BalanceFuse) -> MagicMock:
     return MagicMock(balance_fuses=list(fuses))
 
 
-@patch("ipor_fusion.vault_data.read_hypercore_vault_state")
+@patch("ipor_fusion.vault_data.read_hypercore_vault_state", autospec=True)
 def test_fetch_only_on_hyperevm_with_a_hypercore_balance_fuse(read_state):
     ctx = MagicMock(chain_id=999)
     hypercore = BalanceFuse(MarketId(55), FUSE)
-    assert (
-        _fetch_hypercore_state(MagicMock(chain_id=1), VAULT, _markets(hypercore))
-        is None
-    )
-    assert (
-        _fetch_hypercore_state(ctx, VAULT, _markets(BalanceFuse(MarketId(14), FUSE)))
-        is None
-    )
+    assert _fetch_hypercore_state(
+        MagicMock(chain_id=1), VAULT, _markets(hypercore)
+    ) == (None, [])
+    assert _fetch_hypercore_state(
+        ctx, VAULT, _markets(BalanceFuse(MarketId(14), FUSE))
+    ) == (None, [])
     read_state.assert_not_called()
 
-    read_state.return_value = _state(pending=None)
-    assert (
-        _fetch_hypercore_state(ctx, VAULT, _markets(hypercore))
-        is read_state.return_value
+    read_state.return_value = _state(pending=PENDING)
+    assert _fetch_hypercore_state(ctx, VAULT, _markets(hypercore)) == (
+        read_state.return_value,
+        [],
     )
     read_state.assert_called_once_with(ctx, VAULT, FUSE)
 
-    read_state.side_effect = ValueError("unsupported HIP-3 perp dex bitmap 0x4")
-    assert _fetch_hypercore_state(ctx, VAULT, _markets(hypercore)) is None
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("unsupported HIP-3 perp dex bitmap 0x4"),
+        ContractLogicError("HyperCorePrecompileFailed(0x809)"),
+    ],
+    ids=["value-error", "precompile-revert"],
+)
+@patch("ipor_fusion.vault_data.read_hypercore_vault_state", autospec=True)
+def test_an_unreadable_state_is_a_failed_read(read_state, error):
+    read_state.side_effect = error
+    hypercore = BalanceFuse(MarketId(55), FUSE)
+    assert _fetch_hypercore_state(
+        MagicMock(chain_id=999), VAULT, _markets(hypercore)
+    ) == (None, [f"hypercore: {type(error).__name__}"])
+
+
+@pytest.mark.parametrize(
+    ("fuse_value", "pending", "failed"),
+    [
+        (None, PENDING, ["hypercore_balance_fuse"]),
+        (1, None, ["hypercore_pending"]),
+        (None, None, ["hypercore_balance_fuse", "hypercore_pending"]),
+        (1, PENDING, []),
+    ],
+    ids=["fuse-value", "pending", "both", "complete"],
+)
+@patch("ipor_fusion.vault_data.read_hypercore_vault_state", autospec=True)
+def test_each_unread_part_of_the_state_is_a_failed_read(
+    read_state, fuse_value, pending, failed
+):
+    read_state.return_value = replace(
+        _state(pending=pending), balance_fuse_value_wad=fuse_value
+    )
+    hypercore = BalanceFuse(MarketId(55), FUSE)
+    state, reported = _fetch_hypercore_state(
+        MagicMock(chain_id=999), VAULT, _markets(hypercore)
+    )
+    assert state is read_state.return_value
+    assert reported == failed
+
+
+@pytest.mark.parametrize(
+    ("read", "impact"),
+    [
+        (
+            "hypercore: ContractLogicError",
+            "hypercore (ContractLogicError) could not be read: the HyperCore NAV "
+            "was not valued or compared with its balance fuse",
+        ),
+        (
+            "hypercore_balance_fuse",
+            "hypercore_balance_fuse could not be read: the HyperCore NAV was not "
+            "compared with what its balance fuse reports",
+        ),
+        (
+            "hypercore_pending",
+            "hypercore_pending could not be read: whether a HyperCore action is "
+            "pending, and so whether the balance fuse reports a cached value, is "
+            "unknown",
+        ),
+    ],
+)
+def test_a_failed_hypercore_read_warns_instead_of_a_silent_ok(read, impact):
+    state = State(failed_reads=[read])
+    assert [
+        (f.check, f.severity, f.message)
+        for f in validate(state, 100 * 10**18).findings
+        if f.check == "incomplete_read"
+    ] == [("incomplete_read", "warning", f"WARNING — {impact}")]

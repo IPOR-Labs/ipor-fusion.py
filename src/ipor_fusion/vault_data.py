@@ -18,6 +18,7 @@ from typing import TypeVar
 from eth_typing import HexAddress
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
+from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
 from web3.types import ChecksumAddress, Timestamp
 
 from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
@@ -40,6 +41,7 @@ from ipor_fusion.readers.aave_v3 import (
     AaveV3PositionBreakdown,
 )
 from ipor_fusion.readers.hypercore import (
+    HYPERCORE_PENDING_READERS,
     HYPEREVM_CHAIN_ID,
     HyperCoreVaultState,
     read_hypercore_vault_state,
@@ -106,6 +108,9 @@ GET_TOTAL_SUPPLY_CAP = "getTotalSupplyCap()"
 # Validation inputs `VaultData.failed_reads` names.
 _LENDING_HEALTH = "lending_health"
 _UNPRICEABLE_PRICED_TOKENS = "unpriceable_priced_tokens"
+_HYPERCORE = "hypercore"
+_HYPERCORE_BALANCE_FUSE = "hypercore_balance_fuse"
+_HYPERCORE_PENDING = "hypercore_pending"
 GET_PRICE_ORACLE_MIDDLEWARE = "getPriceOracleMiddleware()"
 
 _logger = logging.getLogger(__name__)
@@ -729,7 +734,7 @@ def _snapshot(
     withdraw: tuple[ChecksumAddress | None, WithdrawManagerData | None],
     fee_data: FeeData | None,
     role_accounts: list[RoleAccount] | None,
-    hypercore: HyperCoreVaultState | None,
+    hypercore: tuple[HyperCoreVaultState | None, list[str]],
     stored_markets_total: Amount | None,
 ) -> VaultData:
     """`VaultData` from the pipelines' results."""
@@ -758,7 +763,7 @@ def _snapshot(
         asset_price_usd=reads.asset_price_usd,
         fuse_markets=reads.fuse_markets,
         unimplemented_getters=reads.unimplemented_getters,
-        failed_reads=[*lending.failed, *derived.failed],
+        failed_reads=[*lending.failed, *derived.failed, *hypercore[1]],
         withdraw_manager=withdraw[0],
         withdraw_manager_data=withdraw[1],
         fee_data=fee_data,
@@ -769,7 +774,7 @@ def _snapshot(
         morpho_positions=lending.morpho_positions,
         aave_positions=lending.aave_positions,
         role_accounts=role_accounts,
-        hypercore=hypercore,
+        hypercore=hypercore[0],
         market_balances=markets.market_balances,
         token_prices_usd=derived.token_prices_usd,
         unpriceable_priced_tokens=derived.unpriceable_priced_tokens,
@@ -929,13 +934,15 @@ def _fetch_hypercore_state(
     ctx: Web3Context,
     vault_addr: PlasmaVaultAddress,
     markets: _MarketReads,
-) -> HyperCoreVaultState | None:
+) -> tuple[HyperCoreVaultState | None, list[str]]:
     """The HyperCore market's state, on HyperEVM only (the Core precompiles
-    exist nowhere else) and only when the vault has a market-55 balance fuse.
-    A failed read (a precompile, the oracle, a layout the valuation library
-    would revert on) leaves the block out rather than failing `vault info`."""
+    exist nowhere else) and only when the vault has a market-55 balance fuse,
+    with the validation inputs that could not be read. A failed read (a
+    precompile, the oracle, a layout the valuation library would revert on)
+    leaves the block out rather than failing `vault info`, and is named so
+    validation warns instead of reporting a silent ok."""
     if ctx.chain_id != HYPEREVM_CHAIN_ID:
-        return None
+        return None, []
     fuse = next(
         (
             bf.fuse
@@ -945,12 +952,24 @@ def _fetch_hypercore_state(
         None,
     )
     if fuse is None:
-        return None
+        return None, []
     try:
-        return _safe_call(partial(read_hypercore_vault_state, ctx, vault_addr, fuse))
-    except (ValueError, EmptyCallResultError) as exc:
+        state = read_hypercore_vault_state(ctx, vault_addr, fuse)
+    except (
+        ContractLogicError,
+        Web3RPCError,
+        TimeExhausted,
+        ValueError,
+        EmptyCallResultError,
+    ) as exc:
         _logger.debug("HyperCore state unavailable: %s", exc)
-        return None
+        return None, [f"{_HYPERCORE}: {type(exc).__name__}"]
+    failed = []
+    if state.balance_fuse_value_wad is None:
+        failed.append(_HYPERCORE_BALANCE_FUSE)
+    if state.pending is None and ctx.chain_id in HYPERCORE_PENDING_READERS:
+        failed.append(_HYPERCORE_PENDING)
+    return state, failed
 
 
 def fetch_deployment_info(
