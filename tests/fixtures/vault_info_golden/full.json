@@ -676,7 +676,8 @@
   },
   "health_check": {
     "ok": [
-      "Morpho wstETH/USDC: LTV 0.5000/0.8600 (58.1% usage), health_factor=1.7200"
+      "Morpho wstETH/USDC: LTV 0.5000/0.8600 (58.1% usage), health_factor=1.7200",
+      "HyperCore balance fuse 0.008240 USD vs the live NAV 0.008240 USD"
     ],
     "warnings": [
       "WARNING \u2014 vault predates getTotalSupplyCap(): it has no supply cap, reported as unlimited",
