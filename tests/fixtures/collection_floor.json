@@ -142,8 +142,40 @@
       "test_stdout_carries_only_the_protocol"
     ]
   },
+  "tests/test_mutation_corpus.py": {
+    "min_items": 19,
+    "functions": [
+      "test_corpus_has_all_named_mutations",
+      "test_named_mutant_is_killed"
+    ]
+  },
+  "tests/test_mutation_harness.py": {
+    "min_items": 24,
+    "functions": [
+      "test_child_environment_does_not_inherit_secrets_or_selectors",
+      "test_duplicate_ids_are_rejected",
+      "test_fixture_baseline_and_named_kill",
+      "test_import_outside_snapshot_is_rejected",
+      "test_invalid_failures_are_rejected",
+      "test_invalid_manifest_is_rejected",
+      "test_stale_and_ambiguous_anchors_are_rejected",
+      "test_target_import_failure_is_rejected",
+      "test_timeout_is_rejected",
+      "test_unchanged_and_surviving_mutations_are_rejected",
+      "test_wrong_enclosing_symbol_is_rejected",
+      "test_wrong_node_failure_is_rejected"
+    ]
+  },
+  "tests/test_mutation_mcp_witnesses.py": {
+    "min_items": 3,
+    "functions": [
+      "test_block_zero_reaches_tool_as_latest",
+      "test_chain_zero_is_refused_before_config_write",
+      "test_tool_failure_redacts_provider_secret"
+    ]
+  },
   "tests/test_property_encoders.py": {
-    "min_items": 182,
+    "min_items": 186,
     "functions": [
       "test_batch_calldata_round_trips",
       "test_crosschain_decoder_flags_exactly_the_grants_no_fuse_can_match",
@@ -155,6 +187,7 @@
       "test_euler_substrate_matches_solidity_layout_and_decodes_back",
       "test_euler_v2_substrate_decodes_the_solidity_layout",
       "test_euler_v2_substrate_rejects_any_length_but_32",
+      "test_morpho_offsets_match_pinned_contract",
       "test_morpho_to_assets_rounds_like_exact_division",
       "test_untrusted_calldata_decodes_or_raises_value_error"
     ]

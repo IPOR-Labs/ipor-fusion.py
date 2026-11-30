@@ -358,6 +358,49 @@ class TestIncompleteReads:
 
 
 class TestReconciliation:
+    def test_unmatched_total_assets_does_not_infer_netting(self) -> None:
+        state = State(
+            total_assets=96 * WAD,
+            underlying_balance_on_vault=10 * WAD,
+            unrealized_management_fee=3 * WAD,
+            stored_markets_total=90 * WAD,
+        )
+        recon = validate(state, 90 * WAD).reconciliation
+        assert recon.management_fee_netted == 0
+        assert recon.sum == 100 * WAD
+        assert recon.delta == 4 * WAD
+
+    @pytest.mark.parametrize(
+        "delta,severity",
+        [
+            (99, "ok"),
+            (100, "warning"),
+            (101, "warning"),
+            (-99, "ok"),
+            (-100, "warning"),
+            (-101, "warning"),
+        ],
+    )
+    def test_one_percent_boundary(self, delta: int, severity: str) -> None:
+        validation = validate(State(total_assets=10_000), 10_000 + delta)
+        assert validation.reconciliation.delta == delta
+        assert validation.reconciliation.delta_percent == pytest.approx(
+            abs(delta) / 100, rel=0, abs=1e-14
+        )
+        assert [
+            (f.check, f.severity)
+            for f in validation.findings
+            if f.check == "total_assets_reconciliation"
+        ] == [("total_assets_reconciliation", severity)]
+
+    def test_zero_total_assets_has_no_percentage_finding(self) -> None:
+        validation = validate(State(total_assets=0), 0)
+        assert validation.reconciliation.delta == 0
+        assert validation.reconciliation.delta_percent == 0
+        assert not [
+            f for f in validation.findings if f.check == "total_assets_reconciliation"
+        ]
+
     def test_the_rewards_manager_balance_is_part_of_total_assets(self):
         state = State(
             total_assets=100 * WAD,

@@ -1,0 +1,164 @@
+[
+  {
+    "id": "M01",
+    "path": "src/ipor_fusion/validation.py",
+    "symbol": "_netted_management_fee",
+    "before": "return Amount(min(fee, gross))",
+    "after": "return Amount(0)",
+    "witness": "tests/test_validation.py::TestReconciliation::test_a_netting_vault_reconciles_net_of_the_management_fee",
+    "assertion": "assert recon.management_fee_netted == 3 * WAD"
+  },
+  {
+    "id": "M02",
+    "path": "src/ipor_fusion/validation.py",
+    "symbol": "_netted_management_fee",
+    "before": "if state.total_assets == gross or state.total_assets != max(0, gross - fee):",
+    "after": "if state.total_assets == gross:",
+    "witness": "tests/test_validation.py::TestReconciliation::test_unmatched_total_assets_does_not_infer_netting",
+    "assertion": "assert recon.management_fee_netted == 0"
+  },
+  {
+    "id": "M03",
+    "path": "src/ipor_fusion/validation.py",
+    "symbol": "_reconcile",
+    "before": "fee = _netted_management_fee(state, underlying + rewards)",
+    "after": "fee = _netted_management_fee(state, underlying + rewards + balance_fuses_total - (state.stored_markets_total or 0))",
+    "witness": "tests/test_validation.py::TestReconciliation::test_market_drift_equal_to_the_fee_is_not_taken_for_the_fee",
+    "assertion": "assert recon.management_fee_netted == 0"
+  },
+  {
+    "id": "M04",
+    "path": "src/ipor_fusion/validation.py",
+    "symbol": "_netted_management_fee",
+    "before": "return Amount(min(fee, gross))",
+    "after": "return Amount(fee)",
+    "witness": "tests/test_validation.py::TestReconciliation::test_a_fee_above_gross_nets_to_zero_total_assets",
+    "assertion": "assert recon.management_fee_netted == 2 * WAD"
+  },
+  {
+    "id": "M05",
+    "path": "src/ipor_fusion/validation.py",
+    "symbol": "_reconcile",
+    "before": "gross = Amount(balance_fuses_total + underlying + rewards)",
+    "after": "gross = Amount(balance_fuses_total + underlying)",
+    "witness": "tests/test_validation.py::TestReconciliation::test_the_rewards_manager_balance_is_part_of_total_assets",
+    "assertion": "assert recon.sum == 100 * WAD"
+  },
+  {
+    "id": "M06",
+    "path": "src/ipor_fusion/core/fuse_decoding.py",
+    "symbol": "decode_execute_calldata",
+    "before": "for fuse, call in actions\n",
+    "after": "for fuse, call in reversed(actions)\n",
+    "witness": "tests/test_fuse_decoding.py::test_execute_calldata_round_trips_its_actions",
+    "assertion": "assert decode_execute_calldata(VAULT.execute(actions).calldata) == actions"
+  },
+  {
+    "id": "M07",
+    "path": "src/ipor_fusion/core/fuse_decoding.py",
+    "symbol": "decode_execute_calldata",
+    "before": "for fuse, call in actions\n",
+    "after": "for fuse, call in dict.fromkeys(actions)\n",
+    "witness": "tests/test_property_encoders.py::test_batch_calldata_round_trips",
+    "assertion": "assert decode_execute_calldata(calldata) == actions"
+  },
+  {
+    "id": "M08",
+    "path": "src/ipor_fusion/core/fuse_decoding.py",
+    "symbol": "<module>",
+    "before": "    \"claimRewards((address,bytes)[])\",\n",
+    "after": "",
+    "witness": "tests/test_fuse_decoding.py::test_claim_rewards_batch_is_supported",
+    "assertion": "assert decoded == actions"
+  },
+  {
+    "id": "M09",
+    "path": "src/ipor_fusion/substrates.py",
+    "symbol": "_decode_euler_v2",
+    "before": "    addr = _address(hex_str[0:40])\n    is_collateral",
+    "after": "    addr = _address(hex_str[24:64])\n    is_collateral",
+    "witness": "tests/test_property_encoders.py::test_euler_substrate_matches_solidity_layout_and_decodes_back",
+    "assertion": "assert info.address == vault.lower()"
+  },
+  {
+    "id": "M10",
+    "path": "src/ipor_fusion/substrates.py",
+    "symbol": "_decode_euler_v2",
+    "before": "is_collateral = (int(hex_str[40:42], 16) & 0x01) == 1\n    can_borrow = (int(hex_str[42:44], 16) & 0x01) == 1",
+    "after": "is_collateral = (int(hex_str[42:44], 16) & 0x01) == 1\n    can_borrow = (int(hex_str[40:42], 16) & 0x01) == 1",
+    "witness": "tests/test_property_encoders.py::test_euler_substrate_matches_solidity_layout_and_decodes_back",
+    "assertion": "assert info.extra['is_collateral'] == str(is_collateral)"
+  },
+  {
+    "id": "M11",
+    "path": "src/ipor_fusion/substrates.py",
+    "symbol": "_decode_strict_plain_address",
+    "before": "if hex_str[:24] != \"0\" * 24:\n        return _noncanonical(hex_str)",
+    "after": "if False:\n        return _noncanonical(hex_str)",
+    "witness": "tests/test_substrates.py::test_strict_plain_markets_flag_dirty_padding[200001]",
+    "assertion": "assert info.is_error"
+  },
+  {
+    "id": "M12",
+    "path": "src/ipor_fusion/readers/morpho.py",
+    "symbol": "to_assets_down",
+    "before": "shares * (total_assets + VIRTUAL_ASSETS) // (total_shares + VIRTUAL_SHARES)",
+    "after": "(shares * (total_assets + VIRTUAL_ASSETS) + total_shares + VIRTUAL_SHARES - 1) // (total_shares + VIRTUAL_SHARES)",
+    "witness": "tests/test_property_encoders.py::test_morpho_to_assets_rounds_like_exact_division",
+    "assertion": "assert to_assets_down(shares, total_assets, total_shares) == math.floor(exact)"
+  },
+  {
+    "id": "M13",
+    "path": "src/ipor_fusion/readers/morpho.py",
+    "symbol": "to_assets_up",
+    "before": "return Amount((numerator + denominator - 1) // denominator)",
+    "after": "return Amount(numerator // denominator)",
+    "witness": "tests/test_property_encoders.py::test_morpho_to_assets_rounds_like_exact_division",
+    "assertion": "assert to_assets_up(shares, total_assets, total_shares) == math.ceil(exact)"
+  },
+  {
+    "id": "M14",
+    "path": "src/ipor_fusion/readers/morpho.py",
+    "symbol": "<module>",
+    "before": "VIRTUAL_SHARES = 10**6",
+    "after": "VIRTUAL_SHARES = 1",
+    "witness": "tests/test_property_encoders.py::test_morpho_offsets_match_pinned_contract[1000000-0-0-1-1]",
+    "assertion": "assert to_assets_down(shares, assets, supply) == down"
+  },
+  {
+    "id": "M15",
+    "path": "src/ipor_fusion/vault_info.py",
+    "symbol": "_build_fees_json",
+    "before": "request_fee = wmd.request_fee if wmd else None\n    withdraw_fee = wmd.withdraw_fee if wmd else None",
+    "after": "request_fee = wmd.withdraw_fee if wmd else None\n    withdraw_fee = wmd.request_fee if wmd else None",
+    "witness": "tests/test_cli_helpers.py::TestBuildFeesJson::test_percent_scales",
+    "assertion": "assert fees['request_fee_percent'] == 0.1"
+  },
+  {
+    "id": "M16",
+    "path": "src/ipor_fusion/mcp/server.py",
+    "symbol": "call_tool",
+    "before": "raise ToolError(redact_provider_urls(str(exc))) from exc",
+    "after": "raise ToolError(str(exc)) from exc",
+    "witness": "tests/test_mutation_mcp_witnesses.py::test_tool_failure_redacts_provider_secret",
+    "assertion": "assert message and 'fixture-secret' not in message"
+  },
+  {
+    "id": "M17",
+    "path": "src/ipor_fusion/mcp/server.py",
+    "symbol": "config_set_provider",
+    "before": "Field(description=\"Chain ID; omitted: read from the URL's eth_chainId.\", gt=0),\n        BeforeValidator(_no_zero_sentinel(\"chain_id\")),",
+    "after": "Field(description=\"Chain ID; omitted: read from the URL's eth_chainId.\", ge=0),",
+    "witness": "tests/test_mutation_mcp_witnesses.py::test_chain_zero_is_refused_before_config_write",
+    "assertion": "assert refused and (not writes)"
+  },
+  {
+    "id": "M18",
+    "path": "src/ipor_fusion/mcp/server.py",
+    "symbol": "_zero_block_is_latest",
+    "before": "return value or None",
+    "after": "return value",
+    "witness": "tests/test_mutation_mcp_witnesses.py::test_block_zero_reaches_tool_as_latest",
+    "assertion": "assert blocks == [None]"
+  }
+]
