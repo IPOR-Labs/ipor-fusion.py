@@ -72,7 +72,9 @@ def _read_calldata(calldata: str) -> str:
     help="Warn when the batch lowers totalAssets by more than this many basis "
     "points (0 flags any drop past rounding dust, 10000 flags none). The after "
     "read includes what accrued before the batch: a loss counts as a drop, and "
-    "gains can hide one.",
+    "gains can hide one. A drop is a warning and leaves the exit status at 0: "
+    "a script that must refuse such a batch checks the findings for "
+    "total_assets_dropped.",
 )
 @click.option(
     "--json", "json_output", is_flag=True, default=False, help="Output as JSON."

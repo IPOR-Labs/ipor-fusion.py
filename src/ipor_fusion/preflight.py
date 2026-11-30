@@ -531,7 +531,9 @@ def preflight_execute(
     read includes the balance refresh of the touched markets, so a loss
     accrued before the batch counts as a drop too, and gains accrued before
     it offset a loss the batch causes: a loss smaller than those gains raises
-    no warning.
+    no warning. ``total_assets_dropped`` is a warning, so ``raise_for_failure``
+    and any gate on critical findings let the batch through: a caller that must
+    refuse a batch losing ``totalAssets`` checks for that finding too.
     ``fuse_whitelist`` adds a warning for each fuse of the batch that is not
     active in the chain's Fuse Whitelist (the ``ipor-abi`` registry plus two
     Multicall3 batches); a failure to read it is a warning too. Read-only.
