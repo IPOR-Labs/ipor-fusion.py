@@ -806,10 +806,12 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
     underlying = state.underlying_balance_on_vault
     non_underlying = erc20.value_in_asset - underlying
     cached = erc20.market_cached_value
-    if non_underlying > 0 and (
+    stale_zero = cached > 0 and _erc20_zero_value_known(state, erc20)
+    stale_nonzero = non_underlying > 0 and (
         cached == 0
         or abs(non_underlying - cached) / non_underlying > ERC20_CACHE_TOLERANCE
-    ):
+    )
+    if stale_zero or stale_nonzero:
         findings.append(
             Finding(
                 "erc20_cache_stale",
@@ -822,6 +824,26 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
         for token in erc20.unpriced_tokens
     )
     return findings
+
+
+def _erc20_zero_value_known(state: VaultState, erc20: Erc20Holdings) -> bool:
+    if state.market_substrates is None or erc20.unpriced_tokens:
+        return False
+    tokens = {token.address.lower(): token for token in erc20.tokens}
+    for substrate in state.market_substrates.get(
+        IporFusionMarkets.ERC20_VAULT_BALANCE, []
+    ):
+        address = decode_substrate(
+            substrate, market_id=IporFusionMarkets.ERC20_VAULT_BALANCE
+        ).address
+        if address is None:
+            return False
+        if address.lower() == state.asset.lower():
+            continue
+        token = tokens.get(address.lower())
+        if token is None or token.balance != 0:
+            return False
+    return True
 
 
 def _uncovered_erc20_lines(state: VaultState, erc20: Erc20Holdings) -> list[str]:
