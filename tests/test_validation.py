@@ -844,7 +844,7 @@ class TestSnapshotTokenMetadata:
             ),
             patch.object(vault_data, "_fetch_role_accounts", return_value=None),
             patch.object(vault_data, "_fetch_market_reads", return_value=markets),
-            patch.object(vault_data, "_fetch_hypercore_state", return_value=None),
+            patch.object(vault_data, "_fetch_hypercore_state", return_value=(None, [])),
         ):
             data = vault_data.fetch_vault_data(
                 ctx,
