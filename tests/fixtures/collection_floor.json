@@ -1,0 +1,291 @@
+{
+  "tests/test_cli_market_golden.py": {
+    "min_items": 10,
+    "functions": [
+      "test_cli_json_matches_fixture",
+      "test_mcp_text_matches_fixture"
+    ]
+  },
+  "tests/test_cli_mcp_parity.py": {
+    "min_items": 19,
+    "functions": [
+      "test_a_negative_block_is_rejected",
+      "test_a_required_chain_is_positive",
+      "test_a_tool_takes_the_arguments_of_its_command",
+      "test_a_zero_chain_is_rejected_by_both_surfaces",
+      "test_block_zero_reads_the_latest_block",
+      "test_chain_and_block_are_optional_and_never_a_sentinel",
+      "test_cli_block_zero_reads_the_latest_block",
+      "test_cli_refuses_chain_zero",
+      "test_cli_rejects_a_negative_block",
+      "test_every_command_has_a_tool_and_every_tool_a_command",
+      "test_mcp_refuses_the_old_zero_sentinel",
+      "test_the_block_schema_accepts_zero_for_latest"
+    ]
+  },
+  "tests/test_cli_oracle_mapping_golden.py": {
+    "min_items": 3,
+    "functions": [
+      "test_cli_json_matches_fixture",
+      "test_fixture_covers_every_source_detail_kind",
+      "test_mcp_text_matches_fixture"
+    ]
+  },
+  "tests/test_cli_vault_info_golden.py": {
+    "min_items": 28,
+    "functions": [
+      "test_mcp_vault_info_matches_fixture",
+      "test_public_builder_names_nothing_without_a_resolver",
+      "test_public_builder_renders_the_cli_json",
+      "test_vault_info_output_matches_fixture",
+      "test_vault_info_reads_only_the_injected_cache"
+    ]
+  },
+  "tests/test_collection_floor.py": {
+    "min_items": 9,
+    "functions": [
+      "test_a_collapsed_parametrization_fails",
+      "test_a_collection_at_the_floor_passes",
+      "test_a_missing_file_fails",
+      "test_a_partial_run_is_refused",
+      "test_a_renamed_gate_test_fails_even_above_the_count",
+      "test_every_floor_names_a_file_that_exists",
+      "test_the_whole_suite_meets_its_floor"
+    ]
+  },
+  "tests/test_crosschain_layering.py": {
+    "min_items": 35,
+    "functions": [
+      "test_cycle_detection_sees_a_package_namespace_reentry",
+      "test_every_import_is_at_module_level",
+      "test_fuses_package_holds_no_crosschain_code",
+      "test_import_graph_is_acyclic",
+      "test_package_does_not_import",
+      "test_relative_imports_are_resolved"
+    ]
+  },
+  "tests/test_error_hierarchy.py": {
+    "min_items": 30,
+    "functions": [
+      "test_builtin_bases_are_kept",
+      "test_chain_and_remote_failures_are_not_bad_input",
+      "test_empty_call_result_is_no_longer_an_abi_decoding_error",
+      "test_every_sdk_exception_derives_from_the_base",
+      "test_every_sdk_exception_is_exported",
+      "test_every_sdk_exception_lives_in_the_errors_module"
+    ]
+  },
+  "tests/test_mcp_abuse_corpus.py": {
+    "min_items": 656,
+    "functions": [
+      "test_a_stored_provider_url_is_never_fetched_on_set",
+      "test_an_unregistered_prompt_name_is_refused",
+      "test_an_unregistered_resource_uri_is_refused",
+      "test_an_unregistered_tool_name_is_refused",
+      "test_every_injected_argument_is_real",
+      "test_every_prompt_is_declared",
+      "test_every_resource_is_probed",
+      "test_every_tool_has_every_category",
+      "test_lookup_answers_a_payload_query_with_no_match",
+      "test_payload_is_contained",
+      "test_prompt_arguments_stay_literal"
+    ]
+  },
+  "tests/test_mcp_models.py": {
+    "min_items": 58,
+    "functions": [
+      "test_address_registry",
+      "test_amount_rejects_unknown_field",
+      "test_config_show_round_trip",
+      "test_debt_without_ltv_passes_through_the_published_model",
+      "test_documented_fields_carry_their_docs_string",
+      "test_every_docs_key_has_a_note_field",
+      "test_every_note_field_is_documented",
+      "test_execute_preflight",
+      "test_from_mapping_maps_recursive_dependencies",
+      "test_full_dict_validates",
+      "test_meta_morpho_blocks",
+      "test_meta_morpho_unknown_field_rejected",
+      "test_meta_morpho_v1_validates",
+      "test_meta_morpho_v2_validates",
+      "test_meta_morpho_versions_share_one_model",
+      "test_meta_morpho_without_a_curator_validates",
+      "test_minimal_dict_validates",
+      "test_model_dump_matches_to_dict",
+      "test_morpho_blue_market",
+      "test_morpho_blue_market_full_dict",
+      "test_morpho_blue_market_minimal_no_api",
+      "test_morpho_blue_unknown_field_rejected",
+      "test_oracle_mapping",
+      "test_partial_node_fields",
+      "test_reconciliation_with_no_usd_in_implied_market_total",
+      "test_rejects_unknown_field",
+      "test_rejects_unknown_status_values",
+      "test_role_accounts",
+      "test_role_filter_echo",
+      "test_round_trip_preserves_shape",
+      "test_runtime_imports_are_whitelisted",
+      "test_server_info_defaults_to_the_package_preview_features",
+      "test_the_shared_document_maps_and_sorts",
+      "test_unknown_amount_field_rejected",
+      "test_unknown_top_level_key_rejected",
+      "test_vault_info",
+      "test_vault_info_blocks",
+      "test_vault_list_entry_round_trip",
+      "test_vault_validation"
+    ]
+  },
+  "tests/test_mcp_stdio.py": {
+    "min_items": 1,
+    "functions": [
+      "test_stdout_carries_only_the_protocol"
+    ]
+  },
+  "tests/test_property_encoders.py": {
+    "min_items": 182,
+    "functions": [
+      "test_batch_calldata_round_trips",
+      "test_crosschain_decoder_flags_exactly_the_grants_no_fuse_can_match",
+      "test_crosschain_substrate_matches_solidity_layout_and_decodes_back",
+      "test_decode_substrate_flags_text_that_is_not_a_word",
+      "test_decode_substrate_never_raises_on_any_word",
+      "test_decode_substrate_reads_hex_text_like_bytes",
+      "test_decoder_dispatches_every_declared_signature",
+      "test_euler_substrate_matches_solidity_layout_and_decodes_back",
+      "test_euler_v2_substrate_decodes_the_solidity_layout",
+      "test_euler_v2_substrate_rejects_any_length_but_32",
+      "test_morpho_to_assets_rounds_like_exact_division",
+      "test_untrusted_calldata_decodes_or_raises_value_error"
+    ]
+  },
+  "tests/test_provider_url_redaction.py": {
+    "min_items": 25,
+    "functions": [
+      "test_cli",
+      "test_cli_role_accounts",
+      "test_failed_lending_read",
+      "test_invalid_config_echoes_no_value",
+      "test_mcp_role_accounts",
+      "test_mcp_tool",
+      "test_text",
+      "test_unavailable_scan",
+      "test_undecodable_revert",
+      "test_unparsable_authority_is_masked_whole",
+      "test_usage_error_with_a_url"
+    ]
+  },
+  "tests/test_public_api.py": {
+    "min_items": 80,
+    "functions": [
+      "test_all_matches_snapshot",
+      "test_every_all_name_resolves",
+      "test_module_path_snapshot_lists_every_defined_name",
+      "test_no_exported_name_hides_a_submodule",
+      "test_no_stable_package_exports_a_name_a_preview_module_defines",
+      "test_preview_names_are_not_in_the_top_level",
+      "test_public_module_paths_resolve",
+      "test_subpackage_all_lists_every_exported_name_it_defines",
+      "test_subpackage_names_are_exported_from_the_top_level"
+    ]
+  },
+  "tests/test_public_type_reachability.py": {
+    "min_items": 4,
+    "functions": [
+      "test_public_signatures_reference_only_exported_types",
+      "test_the_walk_sees_a_generic_return_of_a_public_method",
+      "test_the_walk_sees_classes_newtypes_and_aliases",
+      "test_the_walk_sees_generic_origins_callback_params_and_newtypes"
+    ]
+  },
+  "tests/test_redaction_properties.py": {
+    "min_items": 3,
+    "functions": [
+      "test_no_key_survives_in_a_quoted_request_target",
+      "test_no_key_survives_in_a_tool_error",
+      "test_no_key_survives_in_text"
+    ]
+  },
+  "tests/test_sdk_layering.py": {
+    "min_items": 23,
+    "functions": [
+      "test_core_imports_neither_fuses_nor_crosschain",
+      "test_core_modules_import_without_the_cli_layer",
+      "test_mcp_server_loads_only_the_cli_config"
+    ]
+  },
+  "tests/test_solidity_mirrors.py": {
+    "min_items": 8,
+    "functions": [
+      "test_balance_proposed_event_mirrors_the_contract",
+      "test_declared_signature_ignores_comments",
+      "test_declared_types_ignores_comments",
+      "test_market_ids_mirror_ipor_fusion_markets_sol",
+      "test_no_argument_calldata_matches_the_contract",
+      "test_pending_proposal_struct_mirrors_the_contract",
+      "test_roles_mirror_roles_sol"
+    ]
+  },
+  "tests/test_substrates.py": {
+    "min_items": 75,
+    "functions": [
+      "test_a_market_without_a_decoder_is_labelled_not_guessed",
+      "test_aave_v4_non_reserve_types_stay_raw",
+      "test_aave_v4_not_decoded_from_the_low_bytes",
+      "test_aave_v4_reserve",
+      "test_aave_v4_reserve_id_and_flags",
+      "test_agua_typed_substrates",
+      "test_async_action_allowed_amount_to_outside",
+      "test_async_action_allowed_exit_slippage",
+      "test_async_action_allowed_targets",
+      "test_async_action_not_decoded_as_plain_address",
+      "test_async_action_unknown_type_byte_falls_back_to_raw",
+      "test_bytes_and_hex_str_inputs_are_equivalent",
+      "test_every_market_has_a_decoder_or_a_reason",
+      "test_external_state_address_types",
+      "test_external_state_and_async_action_target_layouts_are_mirrored",
+      "test_external_state_is_market_50",
+      "test_external_state_scalar_guards",
+      "test_external_state_target",
+      "test_external_state_undefined_type_is_named",
+      "test_external_state_unknown_type_byte_falls_back_to_raw",
+      "test_hypercore_typed_substrates",
+      "test_hypercore_words_the_library_rejects_are_errors",
+      "test_market_id_registrations_follow_ipor_fusion_markets_sol",
+      "test_market_ids_52_and_53_follow_ipor_fusion_markets_sol",
+      "test_morpho_flash_loan_substrate_is_a_token_address",
+      "test_morpho_market_is_raw",
+      "test_no_market_context_returns_raw",
+      "test_plain_address_market",
+      "test_spol_unstake_follows_ipor_fusion_markets_sol",
+      "test_strict_plain_markets_flag_dirty_padding",
+      "test_strict_typed_markets_flag_noncanonical_words",
+      "test_substrate_as_asset_markets_decode_plain_addresses",
+      "test_term_finance_collateral_pair_key_is_not_an_address",
+      "test_term_finance_dirty_servicer_padding_is_an_error",
+      "test_term_finance_servicer_is_the_plain_address",
+      "test_term_finance_unknown_word_is_an_error",
+      "test_uniswap_v4_pool_currency_is_a_plain_address",
+      "test_uniswap_v4_pool_id_is_labelled_raw",
+      "test_universal_token_swapper_v2_shares_the_v1_layout",
+      "test_velodrome_superchain_shares_the_slipstream_layout",
+      "test_wrong_length_or_malformed_input_is_error"
+    ]
+  },
+  "tests/test_tool_config.py": {
+    "min_items": 17,
+    "functions": [
+      "test_a_loosened_setting_is_drift",
+      "test_a_new_file_level_directive_is_drift",
+      "test_a_shadowing_config_file_is_drift",
+      "test_the_configuration_is_the_reviewed_one"
+    ]
+  },
+  "tests/test_vault_info_fetched_golden.py": {
+    "min_items": 3,
+    "functions": [
+      "test_cli_json_matches_golden",
+      "test_fetched_document_matches_golden",
+      "test_mcp_vault_info_matches_golden"
+    ]
+  }
+}

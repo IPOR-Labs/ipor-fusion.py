@@ -304,7 +304,7 @@ def _token(**overrides) -> MiddlewarePricedToken:
 
 def _findings(*tokens: MiddlewarePricedToken) -> tuple[list[str], list[str]]:
     data = SimpleNamespace(unpriceable_priced_tokens=list(tokens))
-    findings = _unpriceable_token_findings(data)  # type: ignore[arg-type]
+    findings = _unpriceable_token_findings(data)
     assert {f.check for f in findings} <= {"unpriceable_token"}
     return (
         [f.message for f in findings if f.severity == "critical"],
@@ -368,4 +368,4 @@ class TestFindings:
 
     def test_none_when_not_run(self):
         data = SimpleNamespace(unpriceable_priced_tokens=None)
-        assert _unpriceable_token_findings(data) == []  # type: ignore[arg-type]
+        assert _unpriceable_token_findings(data) == []

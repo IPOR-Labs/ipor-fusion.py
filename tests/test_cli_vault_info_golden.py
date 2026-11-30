@@ -156,7 +156,7 @@ class _Chain:
         }
         self.prices = {ASSET: WAD, TOKEN_STALE: 2 * WAD, TOKEN_EMPTY: WAD}
 
-    def handle(self, to: str, data: bytes) -> bytes:  # noqa: C901
+    def handle(self, to: str, data: bytes) -> bytes:
         to = Web3.to_checksum_address(to)
         selector, args = data[:4], data[4:]
         if to == VAULT and selector == _selector("totalAssetsInMarket(uint256)"):
@@ -248,10 +248,10 @@ def _rich_vault() -> tuple[VaultData, _Chain]:
         asset_price_usd=1.0,
         fuses=[FUSE_AAVE, FUSE_MORPHO, FUSE_ORPHAN],
         balance_fuses=[
-            BalanceFuse(AAVE, FUSE_AAVE),  # type: ignore[arg-type]
-            BalanceFuse(MORPHO, FUSE_MORPHO),  # type: ignore[arg-type]
-            BalanceFuse(ERC20_MARKET, FUSE_ERC20),  # type: ignore[arg-type]
-            BalanceFuse(AAVE, FUSE_AAVE_DUP),  # type: ignore[arg-type]
+            BalanceFuse(AAVE, FUSE_AAVE),
+            BalanceFuse(MORPHO, FUSE_MORPHO),
+            BalanceFuse(ERC20_MARKET, FUSE_ERC20),
+            BalanceFuse(AAVE, FUSE_AAVE_DUP),
         ],
         instant_fuses=[],
         underlying_balance_on_vault=50 * USDC,
@@ -269,21 +269,21 @@ def _rich_vault() -> tuple[VaultData, _Chain]:
         unpriceable_priced_tokens=[
             MiddlewarePricedToken(
                 market_id=MORPHO,
-                token=TOKEN_UNPRICED,  # type: ignore[arg-type]
+                token=TOKEN_UNPRICED,
                 via="collateral token",
                 zero_balance_reverts=True,
             ),
             MiddlewarePricedToken(
                 market_id=MORPHO,
-                token=TOKEN_UNPRICED,  # type: ignore[arg-type]
+                token=TOKEN_UNPRICED,
                 via="loan token",
                 zero_balance_reverts=False,
                 position_open=True,
-                price_source=PRICE_SOURCE,  # type: ignore[arg-type]
+                price_source=PRICE_SOURCE,
             ),
             MiddlewarePricedToken(
                 market_id=AAVE,
-                token=TOKEN_EMPTY,  # type: ignore[arg-type]
+                token=TOKEN_EMPTY,
                 via="reserve",
                 zero_balance_reverts=False,
                 position_open=False,
@@ -291,7 +291,7 @@ def _rich_vault() -> tuple[VaultData, _Chain]:
             ),
             MiddlewarePricedToken(
                 market_id=AAVE,
-                token=TOKEN_STALE,  # type: ignore[arg-type]
+                token=TOKEN_STALE,
                 via="reserve",
                 zero_balance_reverts=False,
             ),
@@ -341,7 +341,7 @@ def _clean_vault() -> tuple[VaultData, _Chain]:
         withdraw_manager=None,
         asset_price_usd=None,
         fuses=[FUSE_AAVE],
-        balance_fuses=[BalanceFuse(AAVE, FUSE_AAVE)],  # type: ignore[arg-type]
+        balance_fuses=[BalanceFuse(AAVE, FUSE_AAVE)],
         instant_fuses=[],
         fuse_markets={FUSE_AAVE: AAVE},
         market_substrates={AAVE: [_substrate(ASSET)]},
@@ -370,7 +370,7 @@ def _hypercore() -> HyperCoreVaultState:
     )
     return HyperCoreVaultState(
         market_id=MarketId(55),
-        balance_fuse=FUSE_HYPERCORE,  # type: ignore[arg-type]
+        balance_fuse=FUSE_HYPERCORE,
         nav=nav,
         balance_fuse_value_wad=nav.value_wad,
         pending=HyperCorePendingState(
@@ -450,13 +450,13 @@ def _full_vault() -> tuple[VaultData, _Chain]:
         last_release_funds_timestamp=Timestamp(1_729_900_000),
         pending_requests=[
             AccountRequest(
-                account=USER_READY,  # type: ignore[arg-type]
+                account=USER_READY,
                 shares=Shares(25 * 10**8),
                 end_withdraw_window_timestamp=Timestamp(1_730_050_000),
                 can_withdraw=True,
             ),
             AccountRequest(
-                account=USER_WAITING,  # type: ignore[arg-type]
+                account=USER_WAITING,
                 shares=Shares(15 * 10**8),
                 end_withdraw_window_timestamp=Timestamp(1_730_090_000),
                 can_withdraw=False,
@@ -468,17 +468,17 @@ def _full_vault() -> tuple[VaultData, _Chain]:
         management_fee_vault_bps=Fee(100),
         management_fee_last_update=Timestamp(1_729_990_000),
         unrealized_management_fee=Amount(12 * USDC),
-        fee_manager=FEE_MANAGER,  # type: ignore[arg-type]
-        ipor_dao_fee_recipient=DAO,  # type: ignore[arg-type]
+        fee_manager=FEE_MANAGER,
+        ipor_dao_fee_recipient=DAO,
         deposit_fee_wad=Fee(5 * 10**15),
         performance_fee_manager_bps=Fee(1_000),
         management_fee_manager_bps=Fee(90),
         performance_fee_recipients=[
-            RecipientFee(recipient=DAO, fee_value=Fee(200)),  # type: ignore[arg-type]
-            RecipientFee(recipient=ATOMIST, fee_value=Fee(800)),  # type: ignore[arg-type]
+            RecipientFee(recipient=DAO, fee_value=Fee(200)),
+            RecipientFee(recipient=ATOMIST, fee_value=Fee(800)),
         ],
         management_fee_recipients=[
-            RecipientFee(recipient=ATOMIST, fee_value=Fee(90)),  # type: ignore[arg-type]
+            RecipientFee(recipient=ATOMIST, fee_value=Fee(90)),
         ],
         high_water_mark=HighWaterMarkPerformanceFee(
             high_water_mark=1_020_000,
@@ -489,13 +489,13 @@ def _full_vault() -> tuple[VaultData, _Chain]:
     data.hypercore = _hypercore()
     data.role_accounts = [
         RoleAccount(
-            account=ATOMIST,  # type: ignore[arg-type]
+            account=ATOMIST,
             role_id=RoleId(Roles.ATOMIST_ROLE),
             is_member=True,
             execution_delay=Period(0),
         ),
         RoleAccount(
-            account=ALPHA,  # type: ignore[arg-type]
+            account=ALPHA,
             role_id=RoleId(Roles.ALPHA_ROLE),
             is_member=True,
             execution_delay=Period(3_600),
@@ -567,16 +567,16 @@ def _snapshot(
     assets and token metadata."""
     data, chain = SCENARIOS[scenario]()
     ctx = Web3Context(web3=MagicMock(), chain_id=ChainId(1), cache=cache)
-    ctx.call = multicall_aware(chain.handle)  # type: ignore[method-assign]
-    vault = PlasmaVault(VAULT)  # type: ignore[arg-type]
+    ctx.call = multicall_aware(chain.handle)
+    vault = PlasmaVault(VAULT)
     data.market_balances = {
         bf.market_id: vault.total_assets_in_market(bf.market_id).call(ctx)
         for bf in data.balance_fuses
     }
     data.token_symbols, data.token_decimals = vault_data._token_metadata(
         ctx,
-        SimpleNamespace(market_substrates=data.market_substrates or {}),  # type: ignore[arg-type]
-        SimpleNamespace(  # type: ignore[arg-type]
+        SimpleNamespace(market_substrates=data.market_substrates or {}),
+        SimpleNamespace(
             morpho_positions=data.morpho_positions, aave_positions=data.aave_positions
         ),
     )

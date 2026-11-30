@@ -405,13 +405,13 @@ def _empty_validation():
     zero = dict.fromkeys(Reconciliation.__dataclass_fields__, 0)
     zero["on_chain_total_assets_usd"] = None
     return VaultValidation(
-        vault=_addr("11"),  # type: ignore[arg-type]
+        vault=_addr("11"),
         chain_id=ChainId(42161),
         block_number=7,
-        block_timestamp=0,  # type: ignore[arg-type]
+        block_timestamp=0,
         asset=_addr("12"),
         asset_symbol="USDC",
-        asset_decimals=6,  # type: ignore[arg-type]
+        asset_decimals=6,
         asset_price_usd=None,
         findings=(),
         reconciliation=Reconciliation(**zero),

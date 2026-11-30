@@ -113,6 +113,11 @@ jobs:
         run: uv build
         id: build
 
+      - name: Collection floor
+        if: inputs.test-enabled
+        run: uv run pytest --collect-only -q --no-cov --collection-floor
+        id: collection-floor
+
       - name: Tests
         if: inputs.test-enabled
         run: |

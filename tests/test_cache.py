@@ -277,8 +277,8 @@ class TestTokenResolvers:
         ):
             symbols, decimals = vault_data._token_metadata(
                 _ctx(cache, BASE),
-                SimpleNamespace(market_substrates={}),  # type: ignore[arg-type]
-                SimpleNamespace(morpho_positions=[], aave_positions=[]),  # type: ignore[arg-type]
+                SimpleNamespace(market_substrates={}),
+                SimpleNamespace(morpho_positions=[], aave_positions=[]),
             )
         assert (symbols, decimals) == ({LOWER: "BASE"}, {LOWER: 6})
         assert _on_disk(path) == {

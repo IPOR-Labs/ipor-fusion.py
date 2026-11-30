@@ -19,7 +19,7 @@ SELECTOR = bytes.fromhex("70a08231")
 
 def _uint_call(ctx: MagicMock, target: str, arg: int) -> Call[int]:
     return Call(
-        to=target,  # type: ignore[arg-type]
+        to=target,
         data=SELECTOR + encode(["uint256"], [arg]),
         output_types=["uint256"],
     )
@@ -216,7 +216,7 @@ class TestPinnedContext:
 
 def _str_call(target: str, arg: int) -> Call[str]:
     return Call(
-        to=target,  # type: ignore[arg-type]
+        to=target,
         data=SELECTOR + encode(["uint256"], [arg]),
         output_types=["uint256"],
         decoder=str,

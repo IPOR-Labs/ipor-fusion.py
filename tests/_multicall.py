@@ -88,7 +88,7 @@ class SequentialMulticall:
         return None
 
     def batch(self) -> Multicall3Batch:
-        return Multicall3Batch(self)  # pyright: ignore[reportArgumentType]
+        return Multicall3Batch(self)
 
     def aggregate(self, calls: Sequence[Any]) -> list[Any]:
         return [call.call(self._ctx) for call in calls]

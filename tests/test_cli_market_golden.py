@@ -153,7 +153,7 @@ def recorded_chain(tmp_path, monkeypatch) -> Iterator[None]:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / ".cache"))
     save_config(FusionConfig(providers={"1": "https://rpc.example.invalid"}))
     ctx = Web3Context(web3=MagicMock(), chain_id=CHAIN, cache=NullCache())
-    ctx.call = multicall_aware(_morpho_blue)  # type: ignore[method-assign]
+    ctx.call = multicall_aware(_morpho_blue)
     monkeypatch.setattr(Web3Context, "from_url", staticmethod(lambda *_, **__: ctx))
     yield
 

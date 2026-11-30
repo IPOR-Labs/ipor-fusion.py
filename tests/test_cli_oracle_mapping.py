@@ -35,10 +35,10 @@ def tmp_config(tmp_path, monkeypatch):
 
 def _resolved_node() -> OracleNode:
     return OracleNode(
-        asset=USDC,  # type: ignore[arg-type]
+        asset=USDC,
         symbol="USDC",
         decimals=6,
-        source=FEED,  # type: ignore[arg-type]
+        source=FEED,
         price=OraclePrice(
             raw="99980000",
             decimals=8,
@@ -65,10 +65,10 @@ def _resolved_node() -> OracleNode:
 
 def _dual_xref_node() -> OracleNode:
     return OracleNode(
-        asset=WSR,  # type: ignore[arg-type]
+        asset=WSR,
         symbol="wstETH",
         decimals=18,
-        source=FEED,  # type: ignore[arg-type]
+        source=FEED,
         price=OraclePrice(
             raw=str(2_600 * 10**8),
             decimals=8,
@@ -93,7 +93,7 @@ def _dual_xref_node() -> OracleNode:
 
 def _partial_node() -> OracleNode:
     return OracleNode(
-        asset=WSR,  # type: ignore[arg-type]
+        asset=WSR,
         symbol="wsrUSD",
         decimals=18,
         source=None,
@@ -126,14 +126,14 @@ def _partials(nodes: list[OracleNode]) -> list[OracleNode]:
 
 def _mapping(nodes: list[OracleNode]) -> OracleMapping:
     return OracleMapping(
-        vault=VAULT,  # type: ignore[arg-type]
+        vault=VAULT,
         vault_name="Reservoir",
         asset=OracleAsset(
-            address=USDC,  # type: ignore[arg-type]
+            address=USDC,
             symbol="USDC",
             decimals=6,
         ),
-        price_oracle=ORACLE,  # type: ignore[arg-type]
+        price_oracle=ORACLE,
         block_number=12345,
         asset_source="getConfiguredAssets",
         status=_rollup(nodes),

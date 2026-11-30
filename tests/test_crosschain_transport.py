@@ -345,7 +345,7 @@ class TestStargateTransport:
             )
 
 
-def StargateChain_(**overrides):  # noqa: N802 - test helper that fills the boring fields
+def StargateChain_(**overrides):
     defaults = dict(
         endpoint=LAYERZERO_ENDPOINT,
         token_messaging=ETHEREUM_TOKEN_MESSAGING
@@ -803,7 +803,7 @@ class TestCrosschainSimulator:
     def test_add_chain_validation_and_empty_relay(self):
         sim = CrosschainSimulator(ScriptedTransport())
         with pytest.raises(ValueError, match="requires a numeric block pin"):
-            sim.add_chain(CHAIN_A, _web3(CHAIN_A, {}), block="latest")  # type: ignore[arg-type]
+            sim.add_chain(CHAIN_A, _web3(CHAIN_A, {}), block="latest")
         with pytest.raises(ValueError, match="not configured on the transport"):
             sim.add_chain(ChainId(3), _web3(3, {}), block=300)
         sim.add_chain(CHAIN_A, _web3(CHAIN_A, {}), block=100)

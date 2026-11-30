@@ -527,7 +527,7 @@ def _nested(hint: object, accept: Callable[[object], bool]) -> list[type]:
 
 
 def _keys(document: type) -> frozenset[str]:
-    return document.__required_keys__ | document.__optional_keys__  # type: ignore[attr-defined]
+    return document.__required_keys__ | document.__optional_keys__
 
 
 def _pair(
@@ -576,7 +576,7 @@ def _assert_mirrors(
     keys = _keys(document)
     fields = model.model_fields
     assert keys <= set(fields), f"{path}: {sorted(keys - set(fields))}"
-    for key in document.__optional_keys__ | (set(fields) - keys):  # type: ignore[attr-defined]
+    for key in document.__optional_keys__ | (set(fields) - keys):
         assert not fields[key].is_required(), f"{path}.{key}"
     hints = typing.get_type_hints(document)
     for key in sorted(keys):
@@ -1054,7 +1054,7 @@ class TestSimpleResponseContracts:
 
 def _role_account(role_id: int, account: str, delay: int = 0) -> RoleAccount:
     return RoleAccount(
-        account=account,  # type: ignore[arg-type]
+        account=account,
         role_id=RoleId(role_id),
         is_member=True,
         execution_delay=Period(delay),
@@ -1071,8 +1071,8 @@ class TestRoleAccountsResponse:
 
         document = build_role_accounts_json(
             accounts,
-            vault="0xVAULT",  # type: ignore[arg-type]
-            access_manager="0xAM",  # type: ignore[arg-type]
+            vault="0xVAULT",
+            access_manager="0xAM",
             chain_id=ChainId(1),
         )
         resp = RoleAccountsResponse.model_validate(document)
@@ -1092,8 +1092,8 @@ class TestRoleAccountsResponse:
         resp = RoleAccountsResponse.model_validate(
             build_role_accounts_json(
                 [],
-                vault="0xVAULT",  # type: ignore[arg-type]
-                access_manager="0xAM",  # type: ignore[arg-type]
+                vault="0xVAULT",
+                access_manager="0xAM",
                 chain_id=ChainId(1),
                 role=Roles.ATOMIST_ROLE,
             )
@@ -1117,10 +1117,10 @@ class TestRoleAccountsResponse:
 
 def _chainlink_node() -> OracleNode:
     return OracleNode(
-        asset="0xUSDC",  # type: ignore[arg-type]
+        asset="0xUSDC",
         symbol="USDC",
         decimals=6,
-        source="0xFEED",  # type: ignore[arg-type]
+        source="0xFEED",
         price=OraclePrice(
             raw="99980000",
             decimals=8,
@@ -1147,17 +1147,17 @@ def _chainlink_node() -> OracleNode:
 
 def _erc4626_node() -> OracleNode:
     return OracleNode(
-        asset="0xWSR",  # type: ignore[arg-type]
+        asset="0xWSR",
         symbol="wsrUSD",
         decimals=18,
-        source="0xFEEDW",  # type: ignore[arg-type]
+        source="0xFEEDW",
         price=OraclePrice(raw=str(10**18), decimals=18, normalized_wad=str(10**18)),
         source_type="ERC4626PriceFeed",
         path=["wsrUSD", "convertToAssets(1 share)", "USDC", "Chainlink feed"],
         status="resolved",
         source_detail={
-            "vault": "0xV",  # type: ignore[typeddict-item]
-            "underlying": "0xUSDC",  # type: ignore[typeddict-item]
+            "vault": "0xV",
+            "underlying": "0xUSDC",
             "share_decimals": 18,
             "rate": str(10**18),
         },
@@ -1167,7 +1167,7 @@ def _erc4626_node() -> OracleNode:
 
 def _partial_node() -> OracleNode:
     return OracleNode(
-        asset="0xNOPE",  # type: ignore[arg-type]
+        asset="0xNOPE",
         symbol=None,
         decimals=None,
         source=None,
@@ -1181,14 +1181,14 @@ def _partial_node() -> OracleNode:
 def _oracle_mapping() -> OracleMapping:
     partial = _partial_node()
     return OracleMapping(
-        vault="0xVAULT",  # type: ignore[arg-type]
+        vault="0xVAULT",
         vault_name="Reservoir",
         asset=OracleAsset(
-            address="0xUSDC",  # type: ignore[arg-type]
+            address="0xUSDC",
             symbol="USDC",
             decimals=6,
         ),
-        price_oracle="0xORACLE",  # type: ignore[arg-type]
+        price_oracle="0xORACLE",
         block_number=12345,
         asset_source="events",
         status="partially_resolved",

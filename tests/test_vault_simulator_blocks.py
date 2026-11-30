@@ -654,4 +654,4 @@ def test_a_rich_run_sends_the_pinned_request_bytes():
 def test_a_block_override_must_be_an_int_or_a_string():
     sim, _ = _simulator()
     with pytest.raises(TypeError, match="block override gasLimit"):
-        sim.with_block_override(gasLimit=1.5)  # pyright: ignore[reportArgumentType]
+        sim.with_block_override(gasLimit=1.5)

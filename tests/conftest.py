@@ -5,6 +5,7 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
+import _collection_floor
 import pytest
 from _live import provider_url, unavailable
 from _multicall import SequentialMulticall
@@ -35,6 +36,11 @@ def pytest_addoption(parser):
         "--rpc-cache-clear",
         action="store_true",
         help="empty the on-disk test caches (RPC responses included) first",
+    )
+    parser.addoption(
+        _collection_floor.OPTION,
+        action="store_true",
+        help="fail unless the whole collection meets fixtures/collection_floor.json",
     )
 
 
@@ -86,6 +92,11 @@ def sequential_multicall():
         patch("ipor_fusion.vault_erc20.Multicall3", SequentialMulticall),
     ):
         yield
+
+
+def pytest_collection_finish(session):
+    if session.config.getoption(_collection_floor.OPTION):
+        _collection_floor.check(session)
 
 
 def pytest_collection_modifyitems(config, items):

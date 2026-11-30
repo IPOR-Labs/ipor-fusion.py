@@ -293,7 +293,7 @@ class TestCreationBlock:
         def no_history(address: str, block_identifier: int) -> bytes:
             raise Web3RPCError("missing trie node")
 
-        eth.get_code = no_history  # type: ignore[method-assign]
+        eth.get_code = no_history
 
         result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, chunk_hint=500)
 
@@ -451,7 +451,7 @@ class TestTransientErrors:
 class TestWeb3Context:
     def test_get_logs_passes_chain_hint_and_budget(self):
         web3 = MagicMock()
-        ctx = Web3Context(web3, chain_id=130, log_scan_timeout_s=12.0)  # type: ignore[arg-type]
+        ctx = Web3Context(web3, chain_id=130, log_scan_timeout_s=12.0)
 
         with patch(
             "ipor_fusion.core.context.get_logs_adaptive", return_value=[]
@@ -471,7 +471,7 @@ class TestWeb3Context:
         )
 
     def test_no_hint_on_chains_serving_wide_ranges(self):
-        ctx = Web3Context(MagicMock(), chain_id=1)  # type: ignore[arg-type]
+        ctx = Web3Context(MagicMock(), chain_id=1)
 
         with patch(
             "ipor_fusion.core.context.get_logs_adaptive", return_value=[]

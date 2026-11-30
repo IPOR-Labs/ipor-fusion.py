@@ -128,7 +128,7 @@ class TestPositionEventAddresses:
             [lower, 1, 2, 3, 4, lower, lower, 500, -10, 10],
         )
         receipt = {"logs": [{"topics": [Web3.keccak(text=signature)], "data": data}]}
-        (event,) = UniswapV3Events.extract_new_position_events(receipt)  # type: ignore[arg-type]
+        (event,) = UniswapV3Events.extract_new_position_events(receipt)
         checksum = Web3.to_checksum_address(lower)
         assert (event.version, event.sender, event.recipient) == (checksum,) * 3
         assert event.token_id == 1
