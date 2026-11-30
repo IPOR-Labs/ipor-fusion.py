@@ -12,6 +12,8 @@ import re
 import pytest
 from eth_abi import encode
 from eth_utils import keccak
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from ipor_fusion import substrates
 from ipor_fusion.market_ids import IporFusionMarkets
@@ -63,9 +65,11 @@ def test_async_action_allowed_targets():
 
 def test_async_action_allowed_exit_slippage():
     info = decode_substrate(ASYNC_EXIT_SLIPPAGE, market_id=40)
-    assert info.type_label == "ALLOWED_EXIT_SLIPPAGE"
-    assert info.address is None
-    assert info.extra == {"slippage": str(10**15)}  # 0.1% WAD
+    assert info == SubstrateInfo(
+        raw_hex=ASYNC_EXIT_SLIPPAGE,
+        type_label="ALLOWED_EXIT_SLIPPAGE",
+        extra={"slippage": str(10**15)},
+    )
 
 
 def test_async_action_unknown_type_byte_falls_back_to_raw():
@@ -95,28 +99,36 @@ def test_aave_v4_reserve():
     assert not info.is_error
 
 
-def test_aave_v4_reserve_id_and_flags():
-    # spoke | reserveId=7 | flags=0x03 (isCollateral + canBorrow)
-    raw = "0x01" + SUSDE[2:] + "00000007" + "03" + "00" * 6
-    info = decode_substrate(raw, market_id=49)
-    assert info.address == SUSDE
-    assert info.extra == {
-        "reserve_id": "7",
-        "is_collateral": "True",
-        "can_borrow": "True",
-    }
+@example(spoke=0, reserve=0)
+@example(spoke=(1 << 160) - 1, reserve=(1 << 32) - 1)
+@given(spoke=st.integers(0, (1 << 160) - 1), reserve=st.integers(0, (1 << 32) - 1))
+def test_aave_v4_reserve_id_and_flags(spoke: int, reserve: int) -> None:
+    for flags in range(4):
+        raw = ((1 << 248) | (spoke << 88) | (reserve << 56) | (flags << 48)).to_bytes(
+            32, "big"
+        )
+        assert decode_substrate(raw, market_id=49) == SubstrateInfo(
+            address=f"0x{spoke:040x}",
+            type_label="AAVE_V4_RESERVE",
+            extra={
+                "reserve_id": str(reserve),
+                "is_collateral": str(flags in (1, 3)),
+                "can_borrow": str(flags in (2, 3)),
+            },
+        )
 
 
-def test_aave_v4_non_reserve_types_stay_raw():
-    undefined = "0x" + "00" * 32
-    info = decode_substrate(undefined, market_id=49)
-    assert info.type_label == "Undefined"
-    assert info.address is None
-
-    unknown = "0x05" + "00" * 31
-    info = decode_substrate(unknown, market_id=49)
-    assert info.type_label == "type=5"
-    assert info.address is None
+@example(payload=bytes(31))
+@example(payload=b"\xff" * 31)
+@given(payload=st.binary(min_size=31, max_size=31))
+def test_aave_v4_non_reserve_types_stay_raw(payload: bytes) -> None:
+    for tag in (0, *range(2, 256)):
+        raw = "0x" + bytes([tag]).hex() + payload.hex()
+        assert decode_substrate(raw, market_id=49) == SubstrateInfo(
+            raw_hex=raw,
+            type_label="Undefined" if tag == 0 else f"type={tag}",
+            is_error=True,
+        )
 
 
 def test_aave_v4_not_decoded_from_the_low_bytes():
@@ -159,9 +171,9 @@ def test_external_state_scalar_guards():
     ):
         raw = f"0x0{type_byte}" + f"{3600:062x}"
         info = decode_substrate(raw, market_id=50)
-        assert info.type_label == label
-        assert info.address is None
-        assert info.extra == {unit: "3600"}
+        assert info == SubstrateInfo(
+            raw_hex=raw, type_label=label, extra={unit: "3600"}
+        )
 
 
 def test_external_state_unknown_type_byte_falls_back_to_raw():
@@ -292,11 +304,15 @@ def test_term_finance_collateral_pair_key_is_not_an_address():
     assert info == SubstrateInfo(raw_hex=raw, type_label="COLLATERAL_TOKEN")
 
 
-def test_term_finance_unknown_word_is_an_error():
-    info = decode_substrate("0x02" + "11" * 31, market_id=52)
-    assert info.is_error
-    assert info.address is None
-    assert info.type_label == "type=2"
+@example(payload=bytes(31))
+@example(payload=b"\xff" * 31)
+@given(payload=st.binary(min_size=31, max_size=31))
+def test_term_finance_unknown_word_is_an_error(payload: bytes) -> None:
+    for tag in range(2, 256):
+        raw = "0x" + bytes([tag]).hex() + payload.hex()
+        assert decode_substrate(raw, market_id=52) == SubstrateInfo(
+            raw_hex=raw, type_label=f"type={tag}", is_error=True
+        )
 
 
 @pytest.mark.parametrize(("type_byte", "label"), [(1, "Gauge"), (2, "Pool")])
@@ -335,18 +351,19 @@ def test_term_finance_dirty_servicer_padding_is_an_error():
 
 
 @pytest.mark.parametrize("market_id", [31, 51])
-@pytest.mark.parametrize(
-    "raw",
-    [
-        # dirty bits above the type byte: Solidity converts the whole word >> 160
-        "0x01" + "00" * 10 + "01" + USDE[2:],
-        # out-of-range enum value: Solidity reverts on it
-        "0x" + "00" * 11 + "03" + USDE[2:],
-    ],
-)
-def test_strict_typed_markets_flag_noncanonical_words(market_id, raw):
-    info = decode_substrate(raw, market_id=market_id)
-    assert info == SubstrateInfo(raw_hex=raw, type_label="noncanonical", is_error=True)
+@pytest.mark.parametrize("dirty_padding", [False, True])
+@example(address=bytes(20))
+@example(address=b"\xff" * 20)
+@given(address=st.binary(min_size=20, max_size=20))
+def test_strict_typed_markets_flag_noncanonical_words(
+    market_id: int, dirty_padding: bool, address: bytes
+) -> None:
+    for tag in range(3) if dirty_padding else range(3, 256):
+        padding = b"\x01" + bytes(10) if dirty_padding else bytes(11)
+        raw = "0x" + (padding + bytes([tag]) + address).hex()
+        assert decode_substrate(raw, market_id=market_id) == SubstrateInfo(
+            raw_hex=raw, type_label="noncanonical", is_error=True
+        )
 
 
 @pytest.mark.parametrize(
@@ -360,8 +377,7 @@ def test_strict_typed_markets_flag_noncanonical_words(market_id, raw):
 def test_strict_plain_markets_flag_dirty_padding(market_id):
     raw = "0x" + "00" * 11 + "01" + USDE[2:]
     info = decode_substrate(raw, market_id=market_id)
-    assert info.is_error
-    assert info.address is None
+    assert info == SubstrateInfo(raw_hex=raw, type_label="noncanonical", is_error=True)
 
 
 def test_every_market_has_a_decoder_or_a_reason():
@@ -410,7 +426,10 @@ def test_no_market_context_returns_raw():
     ["0x1234", "0x" + "00" * 33, "not-hex", b"\x00" * 31],
 )
 def test_wrong_length_or_malformed_input_is_error(bad: str | bytes):
-    assert decode_substrate(bad, market_id=1).is_error
+    raw = "0x" + bad.hex() if isinstance(bad, bytes) else bad
+    assert decode_substrate(bad, market_id=1) == SubstrateInfo(
+        raw_hex=raw, is_error=True
+    )
 
 
 def test_market_id_registrations_follow_ipor_fusion_markets_sol():

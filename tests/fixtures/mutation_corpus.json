@@ -96,7 +96,7 @@
     "before": "if hex_str[:24] != \"0\" * 24:\n        return _noncanonical(hex_str)",
     "after": "if False:\n        return _noncanonical(hex_str)",
     "witness": "tests/test_substrates.py::test_strict_plain_markets_flag_dirty_padding[200001]",
-    "assertion": "assert info.is_error"
+    "assertion": "assert info == SubstrateInfo(raw_hex=raw, type_label='noncanonical', is_error=True)"
   },
   {
     "id": "M12",
