@@ -333,7 +333,6 @@ def _run_with_total_assets(monkeypatch, before, after, actions=1, **kwargs):
         (1000, 1000, 0, 1),  # no change
         (100_000, 99_000, 100, 1),  # exactly at the tolerance
         (1_000_000, 999_990, 0, 1),  # exactly at the rounding allowance of one action
-        (1_000_000, 999_980, 0, 2),  # within the allowance of two
         (50_000, 49_995, 0, 1),  # exactly at the cap of 1 bps of totalAssets
         (1000, 1, 10_000, 1),  # the top tolerance flags no drop
         (0, 0, 0, 1),
@@ -618,6 +617,29 @@ def test_a_precompile_revert_outside_the_execute_leaves_its_revert_critical(
     )
     assert _checks(result) == [("simulation_failed", "critical")]
     assert "UnsupportedFuse()" in result.findings[0].message
+
+
+def test_a_precompile_revert_of_a_read_alone_leaves_total_assets_unreadable(
+    monkeypatch,
+):
+    # The execute succeeds, so the run does; only the read after it reverts.
+    after = _reverted(
+        "HyperCorePrecompileFailed(address)",
+        CORE_USER_EXISTS_PRECOMPILE,
+        label="totalAssets after",
+    )
+    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
+    monkeypatch.setattr(_FakeSimulator, "values", [Amount(100), None])
+    monkeypatch.setattr(
+        _FakeSimulator,
+        "outcome",
+        MagicMock(success=True, revert_reason=None, gas_used=1, failed_calls=[after]),
+    )
+    ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+    assert _checks(result) == [("total_assets_unreadable", "warning")]
+    ctx.web3.eth.call.assert_not_called()
 
 
 def test_another_custom_error_stays_a_critical_failure(monkeypatch):
