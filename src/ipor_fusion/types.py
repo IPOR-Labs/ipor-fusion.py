@@ -108,6 +108,7 @@ Check: TypeAlias = Literal[
     "erc20_cache_stale",
     "missing_price_feed",
     "fuse_whitelist",
+    "hypercore_nav",
 ]
 
 # Execute-preflight vocabulary of `ipor_fusion.preflight`, here so the MCP models

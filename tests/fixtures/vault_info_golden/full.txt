@@ -136,6 +136,7 @@ HyperCore (HYPERCORE (55)):
 
 Health Check:
 [32m  Morpho wstETH/USDC: LTV 0.5000/0.8600 (58.1% usage), health_factor=1.7200[0m
+[32m  HyperCore balance fuse 0.008240 USD vs the live NAV 0.008240 USD[0m
 [31m[1m  CRITICAL — action fuse(s) registered for market COMPOUND_V3_USDC (2) but no balance fuse — positions via these fuses will not contribute to totalAssets: 0x00000000000000000000000000000000000000F5[0m
 [31m[1m  CRITICAL — market MORPHO (14) has a balance fuse but its dependency graph omits ERC20_VAULT_BALANCE — updateMarketsBalances(14) will not refresh the ERC20 cache, causing totalAssets drift after deposits/withdrawals through this market[0m
 [31m[1m  CRITICAL — market MORPHO (14): collateral token — PriceOracleMiddleware.getAssetPrice(0x00000000000000000000000000000000000000b2) reverts (it has no price source) — balanceOf() reverts even with no position, which blocks updateMarketsBalances and every execute on this market[0m

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol, TypeVar
+from typing import Protocol, TypeVar, runtime_checkable
 
 from eth_typing import ChecksumAddress
 from web3.types import Timestamp
@@ -31,6 +31,7 @@ from ipor_fusion.fuse_whitelist import (
     fuse_whitelist_issues,
 )
 from ipor_fusion.market_ids import IporFusionMarkets
+from ipor_fusion.readers.hypercore import HyperCoreVaultState
 from ipor_fusion.readers.lending_health import VaultLendingHealth
 from ipor_fusion.substrates import decode_substrate, format_market_label
 from ipor_fusion.types import (
@@ -365,6 +366,7 @@ def validate_vault_state(
         *_reconciliation_findings(state, reconciliation),
         *_erc20_findings(state, state.erc20),
         *_fuse_whitelist_findings(state, fuse_whitelist),
+        *_hypercore_findings(state),
     ]
     return VaultValidation(
         vault=state.vault,
@@ -501,6 +503,47 @@ def _rewards_manager_findings(state: VaultState) -> list[Finding]:
             "WARNING — the rewards claim manager or its balanceOf() could not be "
             "read: totalAssets includes that balance, so the reconciliation "
             "leaves it out and its delta may be that balance",
+        )
+    ]
+
+
+@runtime_checkable
+class _HyperCoreSnapshot(Protocol):
+    """A snapshot that carries the HyperCore market state (`VaultData` does);
+    `VaultState` itself does not require it."""
+
+    @property
+    def hypercore(self) -> HyperCoreVaultState | None: ...
+
+
+def _hypercore_findings(state: VaultState) -> list[Finding]:
+    """The balance fuse against the SDK's valuation. ``balanceOf()`` returns
+    the value cached at enqueue while an action is pending and the live NAV
+    otherwise, so the expected figure depends on the pending state; with any
+    of the three unread there is nothing to compare (an incomplete read)."""
+    if not isinstance(state, _HyperCoreSnapshot) or state.hypercore is None:
+        return []
+    hypercore = state.hypercore
+    fuse_value, pending = hypercore.balance_fuse_value_wad, hypercore.pending
+    if fuse_value is None or pending is None:
+        return []
+    if pending.pending:
+        expected, source = pending.cached_value_wad, "the value cached at enqueue"
+    else:
+        expected, source = hypercore.nav.value_wad, "the live NAV"
+    line = (
+        f"HyperCore balance fuse {fuse_value / 10**18:.6f} USD vs {source} "
+        f"{expected / 10**18:.6f} USD"
+    )
+    if fuse_value == expected:
+        return [Finding("hypercore_nav", "ok", line)]
+    return [
+        Finding(
+            "hypercore_nav",
+            "warning",
+            f"WARNING — {line} (fuse - expected = {fuse_value - expected} wad): "
+            "the SDK's valuation and the contract disagree; "
+            "investigate before relying on totalAssets",
         )
     ]
 

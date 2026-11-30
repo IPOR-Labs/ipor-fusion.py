@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -16,7 +16,7 @@ from ipor_fusion.cli.vault_info_view import (
     _print_hypercore,
 )
 from ipor_fusion.core.plasma_vault import BalanceFuse
-from ipor_fusion.hypercore import HyperCoreActionClass
+from ipor_fusion.hypercore import HyperCoreActionClass, HyperCoreVaultState
 from ipor_fusion.types import MarketId
 from ipor_fusion.vault_data import _fetch_hypercore_state
 
@@ -162,3 +162,75 @@ def test_a_failed_hypercore_read_warns_instead_of_a_silent_ok(read, impact):
         for f in validate(state, 100 * 10**18).findings
         if f.check == "incomplete_read"
     ] == [("incomplete_read", "warning", f"WARNING — {impact}")]
+
+
+@dataclass
+class HyperCoreSnapshot(State):
+    """A validation snapshot that carries the HyperCore market state."""
+
+    hypercore: HyperCoreVaultState | None = None
+
+
+NAV_WAD = _state(pending=None).nav.value_wad
+CACHED_WAD = PENDING.cached_value_wad
+
+
+def _nav_findings(fuse_value: int | None, pending: object) -> list[tuple[str, str]]:
+    hypercore = replace(_state(pending=pending), balance_fuse_value_wad=fuse_value)
+    snapshot = HyperCoreSnapshot(hypercore=hypercore)
+    return [
+        (f.severity, f.message)
+        for f in validate(snapshot, 100 * 10**18).findings
+        if f.check == "hypercore_nav"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pending", "fuse_value", "severity", "source"),
+    [
+        (PENDING, NAV_WAD, "ok", "the live NAV"),
+        (PENDING, NAV_WAD + 1, "warning", "the live NAV"),
+        (
+            replace(PENDING, pending=True, settled=False),
+            CACHED_WAD,
+            "ok",
+            "the value cached at enqueue",
+        ),
+        (
+            replace(PENDING, pending=True, settled=False),
+            NAV_WAD,
+            "warning",
+            "the value cached at enqueue",
+        ),
+    ],
+    ids=["settled-match", "settled-mismatch", "pending-cached", "pending-live"],
+)
+def test_the_balance_fuse_is_compared_with_what_it_should_report(
+    pending, fuse_value, severity, source
+):
+    ((found, message),) = _nav_findings(fuse_value, pending)
+    assert found == severity
+    assert f"vs {source} " in message
+    assert (severity == "warning") is message.startswith("WARNING — ")
+    if severity == "warning":
+        assert (
+            f"(fuse - expected = {fuse_value - (CACHED_WAD if pending.pending else NAV_WAD)} wad)"
+            in message
+        )
+
+
+@pytest.mark.parametrize(
+    ("fuse_value", "pending"),
+    [(None, PENDING), (NAV_WAD, None)],
+    ids=["fuse-value-unread", "pending-unread"],
+)
+def test_nothing_is_compared_without_both_sides(fuse_value, pending):
+    assert _nav_findings(fuse_value, pending) == []
+
+
+def test_a_snapshot_without_hypercore_gets_no_check():
+    assert not [
+        f
+        for f in validate(State(), 100 * 10**18).findings
+        if f.check == "hypercore_nav"
+    ]
