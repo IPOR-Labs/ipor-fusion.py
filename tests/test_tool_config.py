@@ -170,8 +170,8 @@ def _repo_files(root: Path) -> list[Path]:
 def _file_directives(root: Path) -> dict[str, tuple[str, ...]]:
     directives: dict[str, tuple[str, ...]] = {}
     for top in _PYRIGHT_ROOTS:
-        for path in sorted((root / top).rglob("*.py")):
-            if _skipped(path.relative_to(root)):
+        for path in sorted((root / top).rglob("*.py*")):
+            if path.suffix not in {".py", ".pyi"} or _skipped(path.relative_to(root)):
                 continue
             found = _FILE_DIRECTIVE.findall(path.read_text(errors="replace"))
             if found:
@@ -300,3 +300,13 @@ def test_a_new_file_level_directive_is_drift(fixture_repo: Path):
     drift = config_drift(fixture_repo)
     assert len(drift) == 1
     assert "'src/module.py': ('basic',)" in drift[0]
+
+
+def test_a_directive_in_a_stub_is_drift(fixture_repo: Path):
+    (fixture_repo / "src").mkdir()
+    (fixture_repo / "src" / "probe.pyi").write_text(
+        "# pyright: reportUnnecessaryTypeIgnoreComment=false\nx: int\n"
+    )
+    drift = config_drift(fixture_repo)
+    assert len(drift) == 1
+    assert "src/probe.pyi" in drift[0]

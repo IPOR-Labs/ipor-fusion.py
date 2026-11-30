@@ -306,9 +306,10 @@
     ]
   },
   "tests/test_tool_config.py": {
-    "min_items": 30,
+    "min_items": 31,
     "functions": [
       "test_a_directive_before_a_reviewed_one_is_drift",
+      "test_a_directive_in_a_stub_is_drift",
       "test_a_loosened_setting_is_drift",
       "test_a_new_file_level_directive_is_drift",
       "test_another_checker_config_is_drift",
