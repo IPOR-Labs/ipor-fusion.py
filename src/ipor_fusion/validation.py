@@ -397,7 +397,7 @@ def _reconcile(state: VaultState) -> Reconciliation:
 
     underlying = state.underlying_balance_on_vault
     underlying_usd = 0.0
-    if underlying > 0 and price:
+    if underlying > 0 and price is not None:
         underlying_usd = (underlying / 10**decimals) * price
 
     rewards = state.rewards_manager_balance or Amount(0)
@@ -410,7 +410,9 @@ def _reconcile(state: VaultState) -> Reconciliation:
     total = Amount(gross - fee)
     total_usd = balance_fuses_usd + underlying_usd + rewards_usd - fee_usd
     delta = Amount(total - on_chain)
-    delta_usd = abs(total_usd - (on_chain / 10**decimals * price)) if price else 0.0
+    delta_usd = (
+        abs(total_usd - (on_chain / 10**decimals * price)) if price is not None else 0.0
+    )
     delta_percent = abs(delta / on_chain * 100) if on_chain else 0.0
 
     # totalAssets reads the global market total while balance fuses report
@@ -423,7 +425,7 @@ def _reconcile(state: VaultState) -> Reconciliation:
         assets = queue.shares_to_release_assets
         if assets is not None:
             pending = assets
-            if price:
+            if price is not None:
                 pending_usd = (assets / 10**decimals) * price
 
     return Reconciliation(
@@ -440,7 +442,9 @@ def _reconcile(state: VaultState) -> Reconciliation:
         sum=total,
         sum_usd=total_usd,
         on_chain_total_assets=on_chain,
-        on_chain_total_assets_usd=(on_chain / 10**decimals * price) if price else None,
+        on_chain_total_assets_usd=(on_chain / 10**decimals * price)
+        if price is not None
+        else None,
         delta=delta,
         delta_usd=delta_usd,
         delta_percent=delta_percent,
@@ -451,7 +455,7 @@ def _reconcile(state: VaultState) -> Reconciliation:
 
 
 def _usd(amount: int, decimals: int, price: float | None) -> float:
-    return (amount / 10**decimals) * price if amount and price else 0.0
+    return (amount / 10**decimals) * price if amount and price is not None else 0.0
 
 
 def _netted_management_fee(state: VaultState, outside_markets: int) -> Amount:
