@@ -253,7 +253,14 @@ checkout's default profile), the pending reader included.
   absence (no code, no answer): it can change at a later block.
   `preflight.py` — `preflight_execute`: an execute batch checked as its sender would
   send it (canCall, registered fuses, MARKET_ID, balance fuses, one eth_simulateV1
-  run), `ExecutePreflight` and the `fusion vault preflight` document;
+  run), `ExecutePreflight` and the `fusion vault preflight` document. A run without
+  the simulation is a `simulation_skipped` warning. A successful run compares
+  `totalAssets` before and after the batch: a drop past `max_total_assets_drop_bps`
+  and a per-action rounding allowance (capped at 1 bps) is a `total_assets_dropped`
+  warning, which a critical-only gate lets through. On HyperEVM a
+  `HyperCorePrecompileFailed` revert is `simulation_inconclusive` only when one
+  `eth_call` to a HyperCore precompile at the chain head answers; otherwise, and on
+  every other chain, it is a critical `simulation_failed`;
   `registry.py` the ipor-abi address registry (`fetch_address_registry` →
   `AddressRegistry`, one raw-GitHub file per chain in `REGISTRY_CHAIN_IDS`, cached ten
   minutes in the process, for good at a commit ref) and the `fusion address` documents;
