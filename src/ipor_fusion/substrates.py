@@ -60,9 +60,12 @@ def _decode_type_lshift160(hex_str: str, types: dict[int, str]) -> SubstrateInfo
 
 
 def _decode_type_lshift248(hex_str: str, types: dict[int, str]) -> SubstrateInfo:
-    """Decode type<<248 | address_or_value (Odos, Velora, UTS, Aave V4)."""
+    """Decode type<<248 | address_or_value (Odos, Velora, UTS)."""
     type_byte = int(hex_str[0:2], 16)
-    if (label := types.get(type_byte, f"type={type_byte}")) == "Slippage":
+    if type_byte not in types:
+        return _noncanonical(hex_str)
+    label = types[type_byte]
+    if label == "Slippage":
         value = int(hex_str[2:], 16)
         return SubstrateInfo(
             raw_hex=f"0x{hex_str}", type_label=label, extra={"slippage": str(value)}
@@ -235,7 +238,9 @@ def _decode_async_action(hex_str: str) -> SubstrateInfo:
             type_label="ALLOWED_EXIT_SLIPPAGE",
             extra={"slippage": str(int(hex_str[2:64], 16))},
         )
-    return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label=f"type={type_byte}")
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}", type_label=f"type={type_byte}", is_error=True
+    )
 
 
 _EXTERNAL_STATE_ADDRESS_TYPES = {1: "ASSET", 3: "CUSTODIAN", 4: "BALANCE_ACCOUNT"}
@@ -284,7 +289,9 @@ def _decode_external_state(hex_str: str) -> SubstrateInfo:
             type_label=label,
             extra={unit: str(int(hex_str[2:], 16))},
         )
-    return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label=f"type={type_byte}")
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}", type_label=f"type={type_byte}", is_error=True
+    )
 
 
 _CROSSCHAIN_TYPES = {0: "UNDEFINED", 1: "EXECUTOR", 2: "REMOTE_VAULT"}
@@ -302,7 +309,9 @@ def _decode_crosschain(hex_str: str) -> SubstrateInfo:
     type_byte = int(hex_str[0:2], 16)
     label = _CROSSCHAIN_TYPES.get(type_byte, f"type={type_byte}")
     if type_byte not in (1, 2):
-        return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label=label)
+        return SubstrateInfo(
+            raw_hex=f"0x{hex_str}", type_label=label, is_error=type_byte > 2
+        )
     chain_id = int(hex_str[2:24], 16)
     if (type_byte == 1 and chain_id != 0) or (type_byte == 2 and chain_id == 0):
         return SubstrateInfo(
