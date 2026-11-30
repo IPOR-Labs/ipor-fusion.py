@@ -7,6 +7,8 @@ mainnet by tx 0x9321732ec456e44a46d6f10ba9eee956333c13f5a45fec3bd242218ce8c3ce93
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from eth_abi import encode
 from eth_utils import keccak
@@ -547,3 +549,25 @@ def test_hypercore_words_the_library_rejects_are_errors(word, label):
     assert info.address is None
     assert info.raw_hex == word
     assert info.extra == {"error": "invalid HyperCore substrate"}
+
+
+def test_market_names_are_exactly_the_public_constants():
+    """Every public uppercase integer of ``IporFusionMarkets`` names its id, and
+    nothing else does: no class machinery (``__firstlineno__`` is an int on
+    Python 3.13) and no private helper."""
+    public = {
+        name: value
+        for name, value in vars(IporFusionMarkets).items()
+        if re.fullmatch(r"[A-Z][A-Z0-9_]*", name) and isinstance(value, int)
+    }
+    assert {market_name(value): value for value in public.values()} == {
+        name: value for name, value in public.items()
+    }
+    assert substrates._MARKET_LOOKUP == {value: name for name, value in public.items()}
+
+
+def test_the_uint256_max_sentinel_is_named():
+    assert (
+        substrates.format_market_label(2**256 - 1)
+        == "ZERO_BALANCE_MARKET (uint256.max)"
+    )

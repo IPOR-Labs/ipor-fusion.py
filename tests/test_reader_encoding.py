@@ -94,6 +94,16 @@ class TestMorphoReaderPosition:
         assert result.borrow_shares == 100
         assert result.collateral == 200
 
+    def test_position_calls_morpho_with_the_market_and_user(self):
+        reader, _ = _make_reader(MorphoReader)
+
+        call = reader.position(MARKET_ID, USER_ADDR)
+
+        assert call.to == CONTRACT_ADDR
+        assert call.calldata == function_signature_to_4byte_selector(
+            "position(bytes32,address)"
+        ) + encode(["bytes32", "address"], [bytes.fromhex(MARKET_ID), USER_ADDR])
+
 
 class TestMorphoReaderMarketParams:
     def test_market_params_decodes_addresses_and_lltv(self):
@@ -581,6 +591,32 @@ class TestMorphoReaderRequireMarket:
 
 
 class TestMorphoReaderRates:
+    def test_one_unit_of_supply_can_be_fully_utilized(self):
+        """Utilization is borrow / supply down to one raw unit of supply."""
+        reader, ctx = _make_reader(MorphoReader)
+        market = MorphoMarket(
+            total_supply_assets=Amount(1),
+            total_supply_shares=1,
+            total_borrow_assets=Amount(1),
+            total_borrow_shares=1,
+            last_update=1700000000,
+            fee=10**17,
+        )
+        params = MorphoMarketParams(
+            loan_token=TOKEN_A,
+            collateral_token=TOKEN_B,
+            oracle=ORACLE,
+            irm=IRM,
+            lltv=860000000000000000,
+        )
+        ctx.call.return_value = encode(["uint256"], [10**9])
+
+        result = reader.read_rates_from(ctx, market, params)
+
+        assert result.utilization == 1.0
+        assert result.borrow_apy > 0
+        assert result.supply_apy == pytest.approx(result.borrow_apy * 0.9)
+
     def test_zero_irm_market_has_zero_rates_without_calling_irm(self):
         """Morpho skips the IRM for irm == address(0) (MetaMorpho idle markets)."""
         reader, ctx = _make_reader(MorphoReader)
