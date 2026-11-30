@@ -167,8 +167,10 @@ def _decode_aave_v4(hex_str: str) -> SubstrateInfo:
     type_byte = int(hex_str[0:2], 16)
     if type_byte != 1:
         label = "Undefined" if type_byte == 0 else f"type={type_byte}"
-        return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label=label)
+        return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label=label, is_error=True)
     flags = int(hex_str[50:52], 16)
+    if flags & ~0x03 or int(hex_str[52:], 16):
+        return _noncanonical(hex_str)
     return SubstrateInfo(
         address=_address(hex_str[2:42]),
         type_label="AAVE_V4_RESERVE",
@@ -553,12 +555,14 @@ _register_markets([14, 22, 41], _decode_morpho)
 # Ebisu
 _register_markets(
     [39],
-    lambda h: _decode_type_lshift160(h, {0: "UNDEFINED", 1: "ZAPPER", 2: "REGISTRY"}),
+    lambda h: _decode_strict_type_lshift160(
+        h, {0: "UNDEFINED", 1: "ZAPPER", 2: "REGISTRY"}
+    ),
 )
 # Midas
 _register_markets(
     [45],
-    lambda h: _decode_type_lshift160(
+    lambda h: _decode_strict_type_lshift160(
         h,
         {
             0: "UNDEFINED",
@@ -573,14 +577,14 @@ _register_markets(
 # Balancer
 _register_markets(
     [36],
-    lambda h: _decode_type_lshift160(
+    lambda h: _decode_strict_type_lshift160(
         h, {0: "UNDEFINED", 1: "GAUGE", 2: "POOL", 3: "TOKEN"}
     ),
 )
 # Velodrome Superchain Slipstream
 _register_markets(
     [32],
-    lambda h: _decode_type_lshift160(h, {0: "UNDEFINED", 1: "Gauge", 2: "Pool"}),
+    lambda h: _decode_strict_type_lshift160(h, {0: "UNDEFINED", 1: "Gauge", 2: "Pool"}),
 )
 # Velodrome Superchain (VelodromeSuperchainLib.sol): the same type<<160 Gauge /
 # Pool layout, decoded strictly
