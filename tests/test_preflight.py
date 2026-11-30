@@ -23,8 +23,17 @@ from ipor_fusion import (
     parse_execute_actions,
     preflight_execute,
 )
-from ipor_fusion.readers.hypercore import CORE_USER_EXISTS_PRECOMPILE
-from ipor_fusion.types import Amount, FuseAddress, MarketId, PlasmaVaultAddress
+from ipor_fusion.readers.hypercore import (
+    CORE_USER_EXISTS_PRECOMPILE,
+    HYPEREVM_CHAIN_ID,
+)
+from ipor_fusion.types import (
+    Amount,
+    ChainId,
+    FuseAddress,
+    MarketId,
+    PlasmaVaultAddress,
+)
 
 VAULT = PlasmaVaultAddress(Web3.to_checksum_address("0x" + "11" * 20))
 MANAGER = Web3.to_checksum_address("0x" + "22" * 20)
@@ -33,6 +42,7 @@ ASSET = Web3.to_checksum_address("0x" + "44" * 20)
 FUSE = FuseAddress(Web3.to_checksum_address("0x" + "55" * 20))
 STRANGER = FuseAddress(Web3.to_checksum_address("0x" + "66" * 20))
 BLOCK = 1234
+BASE = ChainId(8453)
 
 
 def _sel(signature: str) -> bytes:
@@ -56,6 +66,7 @@ def _ctx(
     markets=None,
     graph=None,
     scheduled=0,
+    chain_id=BASE,
 ):
     markets = {FUSE: 1} if markets is None else markets
     graph = graph or {}
@@ -85,7 +96,7 @@ def _ctx(
 
     ctx = MagicMock()
     ctx.default_block = BLOCK
-    ctx.chain_id = 8453
+    ctx.chain_id = chain_id
     ctx.at_block.return_value = ctx
     ctx.call.side_effect = multicall_aware(handler)
     ctx.web3.eth.get_block.return_value = {"number": BLOCK, "timestamp": NOW}
@@ -437,6 +448,7 @@ def _failed_run(
     monkeypatch,
     execute: SimulatedCallResult,
     after: SimulatedCallResult | None = None,
+    chain_id: ChainId = HYPEREVM_CHAIN_ID,
 ):
     """A run whose execute reverts, as `SimulationResult` reports it: the
     execute's revert reason, and every failed call in queue order."""
@@ -452,7 +464,7 @@ def _failed_run(
             failed_calls=[execute] if after is None else [execute, after],
         ),
     )
-    return preflight_execute(_ctx(), VAULT, [_supply()], sender=SENDER)
+    return preflight_execute(_ctx(chain_id=chain_id), VAULT, [_supply()], sender=SENDER)
 
 
 def test_a_hypercore_precompile_revert_is_an_inconclusive_warning(monkeypatch):
@@ -470,6 +482,22 @@ def test_a_hypercore_precompile_revert_is_an_inconclusive_warning(monkeypatch):
     assert result.verdict == "warning"
     assert result.simulation is not None
     assert not result.simulation.success
+
+
+def test_a_hypercore_precompile_revert_off_hyperevm_is_critical(monkeypatch):
+    result = _failed_run(
+        monkeypatch,
+        _reverted("HyperCorePrecompileFailed(address)", CORE_USER_EXISTS_PRECOMPILE),
+        chain_id=BASE,
+    )
+    assert [(f.check, f.severity) for f in result.findings] == [
+        ("simulation_failed", "critical")
+    ]
+    assert (
+        f"HyperCorePrecompileFailed({CORE_USER_EXISTS_PRECOMPILE})"
+        in result.findings[0].message
+    )
+    assert result.verdict == "critical"
 
 
 def test_a_precompile_revert_outside_the_execute_leaves_its_revert_critical(

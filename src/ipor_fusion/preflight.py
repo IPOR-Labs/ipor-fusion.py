@@ -40,6 +40,7 @@ from ipor_fusion.fuse_whitelist import (
     fuse_whitelist_for_chain,
     fuse_whitelist_issues,
 )
+from ipor_fusion.readers.hypercore import HYPEREVM_CHAIN_ID
 from ipor_fusion.types import (
     AccessManagerAddress,
     Amount,
@@ -396,15 +397,17 @@ def _simulate(
         return simulation, _total_assets_findings(
             simulation, max_drop_bps, len(actions)
         )
-    return simulation, [_revert_finding(result)]
+    return simulation, [_revert_finding(result, ctx.chain_id)]
 
 
-def _revert_finding(result: SimulationResult) -> PreflightFinding:
+def _revert_finding(result: SimulationResult, chain_id: ChainId) -> PreflightFinding:
     # The execute is the run's only unlabeled call. eth_simulateV1 cannot run the
-    # HyperCore precompiles, so a run that reverts in one is inconclusive.
+    # HyperCore precompiles, so a run on HyperEVM that reverts in one is
+    # inconclusive. Elsewhere the precompiles do not exist and the revert is real.
     execute = next((call for call in result.failed_calls if call.label is None), None)
     if (
-        execute is not None
+        chain_id == HYPEREVM_CHAIN_ID
+        and execute is not None
         and bytes(execute.return_data[:4]) == _PRECOMPILE_FAILED_SELECTOR
     ):
         return PreflightFinding(
@@ -439,9 +442,10 @@ def preflight_execute(
     caller with an execution delay, the schedule of this exact calldata;
     ``simulate`` adds a capability probe and one ``eth_simulateV1`` request;
     without it, a ``simulation_skipped`` warning says the batch was not simulated.
-    A revert of a HyperCore precompile (``HyperCorePrecompileFailed``), which
-    ``eth_simulateV1`` cannot run, is a ``simulation_inconclusive`` warning
-    rather than a critical ``simulation_failed``.
+    On HyperEVM, a revert of a HyperCore precompile
+    (``HyperCorePrecompileFailed``), which ``eth_simulateV1`` cannot run, is a
+    ``simulation_inconclusive`` warning; on any other chain it is a critical
+    ``simulation_failed``, like every other revert.
     A run that succeeds is checked for a lower ``totalAssets``: a
     ``total_assets_dropped`` warning when it falls by more than
     ``max_total_assets_drop_bps`` basis points (0 to 10000; 10000 flags no drop)
