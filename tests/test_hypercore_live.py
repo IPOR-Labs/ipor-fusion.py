@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from _live import hypercore_context
 from click.testing import CliRunner
 from web3 import Web3
 from web3.exceptions import ContractLogicError
@@ -74,13 +75,8 @@ cancel_fuse = HyperCoreCancelFuse(CREATED["HyperCoreCancelFuse"])
 
 @pytest.fixture(scope="module")
 def ctx() -> Web3Context:
-    url = os.environ.get("HYPEREVM_PROVIDER_URL")
-    if not url:
-        pytest.skip("HYPEREVM_PROVIDER_URL not set")
-    w3 = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": 30}))
-    if not w3.is_connected() or w3.eth.chain_id != 999:
-        pytest.skip("HYPEREVM_PROVIDER_URL is not a reachable HyperEVM node")
-    return Web3Context(w3, 999, signer=SIGNER).at_block(w3.eth.block_number)
+    pinned = hypercore_context("HYPEREVM_PROVIDER_URL")
+    return Web3Context(pinned.web3, 999, signer=SIGNER).at_block(pinned.default_block)
 
 
 @pytest.fixture(scope="module")
