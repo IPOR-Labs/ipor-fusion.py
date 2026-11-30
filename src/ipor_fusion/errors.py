@@ -11,7 +11,10 @@ from web3 import Web3
 from web3.exceptions import TimeExhausted
 from web3.types import Nonce, TxParams, TxReceipt
 
-from ipor_fusion.fusion_errors import FUSION_ERROR_SIGNATURES
+from ipor_fusion.fusion_errors import (
+    FUSION_ERROR_SIGNATURES,
+    RETIRED_FUSION_ERROR_SIGNATURES,
+)
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.redaction import redact_provider_urls
 from ipor_fusion.types import TxHash
@@ -54,7 +57,17 @@ def register_custom_errors(signatures: Iterable[str]) -> None:
         CUSTOM_ERRORS[function_signature_to_4byte_selector(canonical)] = (name, types)
 
 
-register_custom_errors(FUSION_ERROR_SIGNATURES)
+def _register_fusion_errors(*, retired: Iterable[str], current: Iterable[str]) -> None:
+    # Current last: it keeps a selector shared with a retired error.  The
+    # shipped tuples share none (test_every_signature_is_canonical_and_registered
+    # fails on one).
+    register_custom_errors(retired)
+    register_custom_errors(current)
+
+
+_register_fusion_errors(
+    retired=RETIRED_FUSION_ERROR_SIGNATURES, current=FUSION_ERROR_SIGNATURES
+)
 
 
 def decode_custom_error(selector: bytes, payload: bytes) -> str | None:
