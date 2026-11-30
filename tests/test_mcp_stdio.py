@@ -11,13 +11,15 @@ from __future__ import annotations
 
 import json
 import os
-import select
+import queue
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import IO
 
+import pytest
 from mcp.types import LATEST_PROTOCOL_VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,22 +77,33 @@ def _environment(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def _read_line(stream: IO[str], deadline: float) -> str:
+def _pump(stream: IO[str], sink: queue.Queue[str | None]) -> None:
+    for line in stream:
+        sink.put(line)
+    sink.put(None)
+
+
+def _next_line(lines: queue.Queue[str | None], deadline: float) -> str | None:
     remaining = deadline - time.monotonic()
     assert remaining > 0, "the server did not answer in time"
-    ready, _, _ = select.select([stream], [], [], remaining)
-    assert ready, "the server did not answer in time"
-    return stream.readline()
+    try:
+        return lines.get(timeout=remaining)
+    except queue.Empty:
+        raise AssertionError("the server did not answer in time") from None
 
 
-def _run_session(tmp_path: Path) -> tuple[list[str], int, str]:
-    """Send each message and wait for its answer; ``communicate`` then closes stdin.
+def _run_session(tmp_path: Path, command: list[str]) -> tuple[list[str], int, str]:
+    """Send each message, wait for its answer, close stdin and read stdout to EOF.
 
-    Returns every stdout line, the exit code and stderr."""
+    One thread reads stdout for the whole session, so a line written after the
+    last answer is collected too. Returns every stdout line, the exit code and
+    stderr."""
     deadline = time.monotonic() + 120
     lines: list[str] = []
+    stdout: queue.Queue[str | None] = queue.Queue()
+    stderr: queue.Queue[str | None] = queue.Queue()
     with subprocess.Popen(  # noqa: S603 - fixed argv, the test's own interpreter
-        [sys.executable, "-c", _ENTRY],
+        command,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -99,20 +112,31 @@ def _run_session(tmp_path: Path) -> tuple[list[str], int, str]:
         text=True,
     ) as process:
         assert process.stdin and process.stdout and process.stderr
+        readers = [
+            threading.Thread(target=_pump, args=(process.stdout, stdout), daemon=True),
+            threading.Thread(target=_pump, args=(process.stderr, stderr), daemon=True),
+        ]
+        for reader in readers:
+            reader.start()
         for message in _SESSION:
             process.stdin.write(json.dumps(message) + "\n")
             process.stdin.flush()
             if "id" not in message:
                 continue
             while True:
-                line = _read_line(process.stdout, deadline)
-                assert line, "stdout closed before the answer"
+                line = _next_line(stdout, deadline)
+                assert line is not None, "stdout closed before the answer"
                 lines.append(line)
                 if json.loads(line).get("id") == message["id"]:
                     break
-        rest, stderr = process.communicate(timeout=max(deadline - time.monotonic(), 1))
-        lines += rest.splitlines()
-        return lines, process.returncode, stderr
+        process.stdin.close()
+        while (line := _next_line(stdout, deadline)) is not None:
+            lines.append(line)
+        returncode = process.wait(timeout=max(deadline - time.monotonic(), 1))
+        for reader in readers:
+            reader.join(timeout=max(deadline - time.monotonic(), 1))
+        errors = "".join(iter(stderr.get_nowait, None))
+        return lines, returncode, errors
 
 
 def _responses(lines: list[str]) -> dict[object, dict[str, object]]:
@@ -134,7 +158,7 @@ def _result(message: dict[str, object]) -> dict[str, object]:
 
 
 def test_stdout_carries_only_the_protocol(tmp_path: Path):
-    lines, returncode, stderr = _run_session(tmp_path)
+    lines, returncode, stderr = _run_session(tmp_path, [sys.executable, "-c", _ENTRY])
     assert returncode == 0, stderr[-2000:]
 
     responses = _responses(lines)
@@ -146,3 +170,28 @@ def test_stdout_carries_only_the_protocol(tmp_path: Path):
     names = {tool["name"] for tool in tools}
     assert {"server_info", "config_show", "vault_info"} <= names
     assert [results[id_]["isError"] for id_ in (3, 4, 5)] == [False, False, True]
+
+
+# A peer that answers every request correctly but writes a stray line in the
+# same write as its last answer, so both arrive in one read.
+_PEER_WITH_TRAILING_LINE = """
+import json, os, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    answer = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {}}) + "\\n"
+    if message["id"] == 5:
+        answer += "stray\\n"
+    os.write(1, answer.encode())
+"""
+
+
+def test_a_stray_line_after_the_last_answer_is_caught(tmp_path: Path):
+    lines, returncode, stderr = _run_session(
+        tmp_path, [sys.executable, "-c", _PEER_WITH_TRAILING_LINE]
+    )
+    assert returncode == 0, stderr
+    assert lines[-1] == "stray\n"
+    with pytest.raises(json.JSONDecodeError):
+        _responses(lines)

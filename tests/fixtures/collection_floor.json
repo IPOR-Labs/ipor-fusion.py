@@ -42,7 +42,7 @@
     ]
   },
   "tests/test_collection_floor.py": {
-    "min_items": 9,
+    "min_items": 11,
     "functions": [
       "test_a_collapsed_parametrization_fails",
       "test_a_collection_at_the_floor_passes",
@@ -136,8 +136,9 @@
     ]
   },
   "tests/test_mcp_stdio.py": {
-    "min_items": 1,
+    "min_items": 2,
     "functions": [
+      "test_a_stray_line_after_the_last_answer_is_caught",
       "test_stdout_carries_only_the_protocol"
     ]
   },
@@ -272,11 +273,12 @@
     ]
   },
   "tests/test_tool_config.py": {
-    "min_items": 17,
+    "min_items": 30,
     "functions": [
+      "test_a_directive_before_a_reviewed_one_is_drift",
       "test_a_loosened_setting_is_drift",
       "test_a_new_file_level_directive_is_drift",
-      "test_a_shadowing_config_file_is_drift",
+      "test_another_checker_config_is_drift",
       "test_the_configuration_is_the_reviewed_one"
     ]
   },

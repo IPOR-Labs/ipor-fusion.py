@@ -25,6 +25,19 @@ import pytest
 
 FLOOR_FILE = Path(__file__).parent / "fixtures" / "collection_floor.json"
 OPTION = "--collection-floor"
+# The ini settings that decide which files, classes and functions are tests.
+# pytest's own flags (--strict-markers) also land in override_ini, so only
+# these keys are refused.
+_COLLECTION_SETTINGS = {
+    "testpaths",
+    "python_files",
+    "python_classes",
+    "python_functions",
+    "norecursedirs",
+    "collect_imported_tests",
+    "confcutdir",
+    "addopts",
+}
 
 
 @dataclass(frozen=True)
@@ -86,6 +99,19 @@ def selection_errors(config: pytest.Config) -> list[str]:
     ]
     if config.args_source is not pytest.Config.ArgsSource.TESTPATHS:
         errors.append(f"explicit paths {config.args} select a partial run")
+    # -o can narrow what is collected, and -c or a nearer config file can
+    # replace pytest.ini; the floor holds only for the reviewed configuration.
+    narrowing = [
+        entry
+        for entry in option.override_ini or []
+        if entry.split("=", 1)[0].strip() in _COLLECTION_SETTINGS
+    ]
+    if narrowing:
+        errors.append(f"-o {narrowing} overrides how tests are collected")
+    if config.inipath != config.rootpath / "pytest.ini":
+        errors.append(f"configuration {config.inipath} is not the reviewed pytest.ini")
+    if config.args != [str(config.rootpath / "tests")] and config.args != ["tests"]:
+        errors.append(f"collection roots {config.args} are not tests/")
     return errors
 
 

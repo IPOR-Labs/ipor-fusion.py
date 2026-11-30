@@ -86,9 +86,12 @@ def test_the_whole_suite_meets_its_floor():
         (("-k", "abuse"), "-k selects a partial run"),
         (("-m", "mcp"), "-m selects a partial run"),
         (("tests/test_substrates.py",), "explicit paths"),
+        (("-o", "testpaths=tests/test_substrates.py"), "-o"),
+        (("-o", "python_files=test_sub*.py"), "-o"),
     ],
 )
 def test_a_partial_run_is_refused(args: tuple[str, ...], reason: str):
     result = _collect(*args)
-    assert result.returncode == pytest.ExitCode.USAGE_ERROR
-    assert f"collection floor: {reason}" in result.stdout + result.stderr
+    output = result.stdout[-1000:] + result.stderr[-1000:]
+    assert result.returncode == pytest.ExitCode.USAGE_ERROR, output
+    assert f"collection floor: {reason}" in result.stderr, output
