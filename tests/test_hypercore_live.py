@@ -48,6 +48,7 @@ from ipor_fusion.hypercore import (
     read_hypercore_vault_state,
 )
 from ipor_fusion.mcp import server
+from ipor_fusion.preflight import _precompile_probe_failure
 from ipor_fusion.types import MarketId
 
 FIXTURE = json.loads(
@@ -135,6 +136,12 @@ def test_the_earlier_reader_is_refused_by_name(ctx: Web3Context):
     earlier = HyperCorePendingReader(VAULT, CREATED["HyperCorePendingReader"])
     with pytest.raises(UnsupportedContractVersionError, match="returned 576 bytes"):
         earlier.pending_state().call(ctx)
+
+
+def test_the_preflight_probe_gets_an_answer(ctx: Web3Context):
+    # The probe's gas (intrinsic 21000 plus HyperCoreLib.PRECOMPILE_GAS) and its
+    # block (the head) are what a real node needs to answer it.
+    assert _precompile_probe_failure(ctx) is None
 
 
 def test_precompiles_batch_through_multicall3(ctx: Web3Context):

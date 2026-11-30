@@ -4,11 +4,18 @@ simulation result becomes findings."""
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector
+from hexbytes import HexBytes
 from web3 import Web3
-from web3.exceptions import ContractLogicError
+from web3.exceptions import (
+    BadResponseFormat,
+    ContractLogicError,
+    ProviderConnectionError,
+    Web3RPCError,
+)
 
 import ipor_fusion.preflight as preflight_module
 from ipor_fusion import (
@@ -17,11 +24,23 @@ from ipor_fusion import (
     BalanceFuse,
     ExecutePreflightError,
     PlasmaVault,
+    SimulatedCallResult,
     build_execute_preflight_json,
     parse_execute_actions,
     preflight_execute,
 )
-from ipor_fusion.types import Amount, FuseAddress, MarketId, PlasmaVaultAddress
+from ipor_fusion.readers.hypercore import (
+    CORE_USER_EXISTS_PRECOMPILE,
+    HYPEREVM_CHAIN_ID,
+    L1_BLOCK_NUMBER_PRECOMPILE,
+)
+from ipor_fusion.types import (
+    Amount,
+    ChainId,
+    FuseAddress,
+    MarketId,
+    PlasmaVaultAddress,
+)
 
 VAULT = PlasmaVaultAddress(Web3.to_checksum_address("0x" + "11" * 20))
 MANAGER = Web3.to_checksum_address("0x" + "22" * 20)
@@ -30,6 +49,7 @@ ASSET = Web3.to_checksum_address("0x" + "44" * 20)
 FUSE = FuseAddress(Web3.to_checksum_address("0x" + "55" * 20))
 STRANGER = FuseAddress(Web3.to_checksum_address("0x" + "66" * 20))
 BLOCK = 1234
+BASE = ChainId(8453)
 
 
 def _sel(signature: str) -> bytes:
@@ -53,6 +73,7 @@ def _ctx(
     markets=None,
     graph=None,
     scheduled=0,
+    chain_id=BASE,
 ):
     markets = {FUSE: 1} if markets is None else markets
     graph = graph or {}
@@ -82,7 +103,7 @@ def _ctx(
 
     ctx = MagicMock()
     ctx.default_block = BLOCK
-    ctx.chain_id = 8453
+    ctx.chain_id = chain_id
     ctx.at_block.return_value = ctx
     ctx.call.side_effect = multicall_aware(handler)
     ctx.web3.eth.get_block.return_value = {"number": BLOCK, "timestamp": NOW}
@@ -114,9 +135,12 @@ def test_a_clean_batch_passes_the_static_checks():
         _ctx(), VAULT, [_supply()], sender=SENDER, simulate=False
     )
 
-    assert result.verdict == "ok"
+    assert result.verdict == "warning"
     assert result.block_number == BLOCK
-    assert result.findings == ()
+    (skipped,) = result.findings
+    assert (skipped.check, skipped.severity) == ("simulation_skipped", "warning")
+    assert skipped.message == "the batch was not simulated: only the static checks ran"
+    assert result.simulation is None
     (action,) = result.actions
     assert (action.registered, action.market_id) == (True, 1)
     assert "AaveV3SupplyFuse" in action.candidates
@@ -139,7 +163,10 @@ def test_the_sender_must_be_allowed_now(delay, scheduled, message):
         sender=SENDER,
         simulate=False,
     )
-    assert [f.check for f in result.findings] == ["execute_permission"]
+    assert [f.check for f in result.findings] == [
+        "execute_permission",
+        "simulation_skipped",
+    ]
     assert message in result.findings[0].message
     with pytest.raises(ExecutePreflightError, match=message):
         result.raise_for_failure()
@@ -153,7 +180,7 @@ def test_a_ready_scheduled_operation_may_be_executed_directly():
         sender=SENDER,
         simulate=False,
     )
-    assert result.findings == ()
+    assert [f.check for f in result.findings] == ["simulation_skipped"]
     assert result.scheduled_at == NOW
     assert build_execute_preflight_json(result)["execute_scheduled_at"] == NOW
 
@@ -162,7 +189,7 @@ def test_market_zero_needs_no_balance_fuse():
     result = preflight_execute(
         _ctx(markets={FUSE: 0}), VAULT, [_supply()], sender=SENDER, simulate=False
     )
-    assert result.findings == ()
+    assert [f.check for f in result.findings] == ["simulation_skipped"]
 
 
 def test_dependency_markets_need_balance_fuses_once_each():
@@ -170,18 +197,19 @@ def test_dependency_markets_need_balance_fuses_once_each():
     result = preflight_execute(
         _ctx(graph=graph), VAULT, [_supply()], sender=SENDER, simulate=False
     )
-    assert [f.message for f in result.findings] == [
+    assert [f.message for f in result.findings if f.check != "simulation_skipped"] == [
         "market 2, a balance dependency of market 1, has no balance fuse;"
         " execute reverts AddressEmptyCode after the actions",
         "market 3, a balance dependency of market 1, has no balance fuse;"
         " execute reverts AddressEmptyCode after the actions",
     ]
+    assert result.findings[-1].check == "simulation_skipped"
 
 
 def test_market_zero_is_never_followed_in_the_dependency_graph():
     ctx = _ctx(graph={1: [0], 0: [2]})
     result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER, simulate=False)
-    assert result.findings == ()
+    assert [f.check for f in result.findings] == ["simulation_skipped"]
     graph_reads = [
         data
         for call in ctx.call.call_args_list
@@ -201,14 +229,22 @@ def test_an_unregistered_fuse_without_market_or_balance_fuse_is_critical():
     assert [f.check for f in result.findings] == [
         "fuse_not_registered",
         "no_balance_fuse",
+        "simulation_skipped",
     ]
-    assert all("action 1" in f.message for f in result.findings)
+    assert all(
+        "action 1" in f.message
+        for f in result.findings
+        if f.check != "simulation_skipped"
+    )
     assert result.verdict == "critical"
 
     unreadable = preflight_execute(
         _ctx(markets={}), VAULT, [_supply()], sender=SENDER, simulate=False
     )
-    assert [f.check for f in unreadable.findings] == ["fuse_market_unreadable"]
+    assert [f.check for f in unreadable.findings] == [
+        "fuse_market_unreadable",
+        "simulation_skipped",
+    ]
 
 
 class _FakeObservation:
@@ -275,6 +311,343 @@ def test_the_simulation_reports_total_assets_and_a_revert(monkeypatch):
     assert document["verdict"] == "critical"
     assert document["simulation"] is not None
     assert document["simulation"]["revert_reason"] == "UnsupportedFuse()"
+
+
+def _run_with_total_assets(monkeypatch, before, after, actions=1, **kwargs):
+    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
+    monkeypatch.setattr(_FakeSimulator, "values", [before, after])
+    batch = [_supply()] * actions
+
+    def execute(self, queued):
+        assert queued == batch
+
+    monkeypatch.setattr(_FakeSimulator, "execute", execute)
+    return preflight_execute(_ctx(), VAULT, batch, sender=SENDER, **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "bps", "actions"),
+    [
+        (1000, 1001, 0, 1),  # a rise
+        (1000, 1000, 0, 1),  # no change
+        (100_000, 99_000, 100, 1),  # exactly at the tolerance
+        (1_000_000, 999_990, 0, 1),  # exactly at the rounding allowance of one action
+        (50_000, 49_995, 0, 1),  # exactly at the cap of 1 bps of totalAssets
+        (1000, 1, 10_000, 1),  # the top tolerance flags no drop
+        (0, 0, 0, 1),
+    ],
+)
+def test_total_assets_within_the_tolerance_add_no_finding(
+    monkeypatch, before, after, bps, actions
+):
+    result = _run_with_total_assets(
+        monkeypatch,
+        Amount(before),
+        Amount(after),
+        actions=actions,
+        max_total_assets_drop_bps=bps,
+    )
+    assert result.findings == ()
+    assert result.verdict == "ok"
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "kwargs"),
+    [
+        (1_000_000, 999_989, {}),  # the default: one raw unit over the allowance
+        (100_000, 98_999, {"max_total_assets_drop_bps": 100}),
+    ],
+)
+def test_a_total_assets_drop_over_the_tolerance_is_a_warning(
+    monkeypatch, before, after, kwargs
+):
+    bps = kwargs.get("max_total_assets_drop_bps", 0)
+    result = _run_with_total_assets(
+        monkeypatch, Amount(before), Amount(after), **kwargs
+    )
+    ((check, severity, message),) = [
+        (f.check, f.severity, f.message) for f in result.findings
+    ]
+    assert (check, severity) == ("total_assets_dropped", "warning")
+    assert f"from {before} to {after} (by {before - after} raw units" in message
+    assert f"tolerance of {bps} bps" in message
+    assert "a loss accrued before the batch" in message
+    assert "gains accrued before it offset a loss" in message
+    assert result.verdict == "warning"
+
+
+@pytest.mark.parametrize(("after", "warns"), [(999_980, False), (999_979, True)])
+def test_the_rounding_allowance_grows_with_the_batch(monkeypatch, after, warns):
+    result = _run_with_total_assets(
+        monkeypatch, Amount(1_000_000), Amount(after), actions=2
+    )
+    assert [f.check for f in result.findings] == (
+        ["total_assets_dropped"] if warns else []
+    )
+    if warns:
+        assert "rounding allowance of 20 raw units" in result.findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "allowance"), [(50_000, 49_994, 5), (10, 0, 0)]
+)
+def test_the_rounding_allowance_is_at_most_1_bps(monkeypatch, before, after, allowance):
+    result = _run_with_total_assets(monkeypatch, Amount(before), Amount(after))
+    (finding,) = result.findings
+    assert finding.check == "total_assets_dropped"
+    assert (
+        f"rounding allowance of {allowance} raw units"
+        " (10 per action, at most 1 bps of totalAssets)"
+    ) in finding.message
+
+
+@pytest.mark.parametrize(
+    ("before", "after"), [(None, Amount(10)), (Amount(10), None), (None, None)]
+)
+def test_an_unreadable_total_assets_is_a_warning(monkeypatch, before, after):
+    result = _run_with_total_assets(monkeypatch, before, after)
+    ((check, severity, message),) = [
+        (f.check, f.severity, f.message) for f in result.findings
+    ]
+    assert (check, severity) == ("total_assets_unreadable", "warning")
+    assert "the drop was not checked" in message
+
+
+@pytest.mark.parametrize("values", [[Amount(1000), Amount(1)], [None, None]])
+@pytest.mark.parametrize(
+    ("hypercore", "check"),
+    [(False, "simulation_failed"), (True, "simulation_inconclusive")],
+)
+def test_a_reverted_run_is_not_judged_by_its_total_assets(
+    monkeypatch, values, hypercore, check
+):
+    monkeypatch.setattr(_FakeSimulator, "values", values)
+    execute = _PRECOMPILE_REVERT if hypercore else _reverted("UnsupportedFuse()")
+    result = _failed_run(monkeypatch, execute)
+    assert [f.check for f in result.findings] == [check]
+
+
+@pytest.mark.parametrize(
+    ("bps", "error"),
+    [
+        (-1, ValueError),
+        (10_001, ValueError),
+        (True, TypeError),
+        (1.5, TypeError),
+        ("5", TypeError),
+    ],
+)
+def test_an_invalid_drop_tolerance_raises_before_any_read(bps, error):
+    ctx = _ctx()
+    with pytest.raises(error, match="max_total_assets_drop_bps"):
+        preflight_execute(
+            ctx, VAULT, [_supply()], sender=SENDER, max_total_assets_drop_bps=bps
+        )
+    ctx.call.assert_not_called()
+    ctx.web3.eth.get_block.assert_not_called()
+
+
+def _reverted(
+    signature: str, *args: object, label: str | None = None
+) -> SimulatedCallResult:
+    types = signature[signature.index("(") + 1 : -1].split(",") if args else []
+    return SimulatedCallResult(
+        label=label,
+        success=False,
+        return_data=HexBytes(_sel(signature) + encode(types, list(args))),
+        gas_used=1,
+        error=None,
+        logs=[],
+    )
+
+
+_PROBE_ANSWER = HexBytes(encode(["uint64"], [123]))
+_PRECOMPILE_REVERT = _reverted(
+    "HyperCorePrecompileFailed(address)", CORE_USER_EXISTS_PRECOMPILE
+)
+_PRECOMPILE_REVERT_REASON = f"HyperCorePrecompileFailed({CORE_USER_EXISTS_PRECOMPILE})"
+
+
+def _checks(result) -> list[tuple[str, str]]:
+    return [(f.check, f.severity) for f in result.findings]
+
+
+def _failed_run(
+    monkeypatch,
+    execute: SimulatedCallResult,
+    after: SimulatedCallResult | None = None,
+    probe: HexBytes | Exception = _PROBE_ANSWER,
+    ctx: MagicMock | None = None,
+):
+    """A run whose execute reverts, as `SimulationResult` reports it: the
+    execute's revert reason, and every failed call in queue order. ``ctx``
+    defaults to a HyperEVM context; ``probe`` is what the precompile probe's
+    eth_call answers or raises."""
+    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
+    monkeypatch.setattr(
+        _FakeSimulator,
+        "outcome",
+        MagicMock(
+            success=False,
+            revert_reason=execute.revert_reason,
+            gas_used=1,
+            failed_calls=[execute] if after is None else [execute, after],
+        ),
+    )
+    if ctx is None:
+        ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    if isinstance(probe, Exception):
+        ctx.web3.eth.call.side_effect = probe
+    else:
+        ctx.web3.eth.call.return_value = probe
+    return preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+
+
+def test_a_hypercore_precompile_revert_is_an_inconclusive_warning(monkeypatch):
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT)
+    assert _checks(result) == [("simulation_inconclusive", "warning")]
+    message = result.findings[0].message
+    assert _PRECOMPILE_REVERT_REASON in message
+    assert "a read that fails on its input reverts the same way" in message
+    assert result.verdict == "warning"
+    assert result.simulation is not None
+    assert not result.simulation.success
+
+
+def test_another_revert_on_hyperevm_is_critical_without_a_probe(monkeypatch):
+    ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    result = _failed_run(monkeypatch, _reverted("UnsupportedFuse()"), ctx=ctx)
+    assert _checks(result) == [("simulation_failed", "critical")]
+    ctx.web3.eth.call.assert_not_called()
+
+
+def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
+    monkeypatch,
+):
+    ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    _failed_run(monkeypatch, _PRECOMPILE_REVERT, ctx=ctx)
+    ctx.web3.eth.call.assert_called_once_with(
+        # the intrinsic 21000, then HyperCoreLib.PRECOMPILE_GAS for the read
+        {"to": L1_BLOCK_NUMBER_PRECOMPILE, "data": b"", "gas": 21_000 + 100_000},
+        # at the head, not the base block: a node refuses older precompile reads
+        block_identifier="latest",
+    )
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        HexBytes(b""),
+        ContractLogicError("execution reverted"),
+        # HyperEVM's answer to a probe its precompile ran out of gas in
+        Web3RPCError(
+            "{'code': -32003, 'message': 'out of gas: gas exhausted during"
+            " precompiled contract execution: 21500'}"
+        ),
+        Web3RPCError("Out of gas"),
+        HexBytes(b"\x01" * 5),
+        HexBytes(b"\xff" * 32),
+        HexBytes(encode(["uint64"], [123]) + b"\x00" * 32),
+    ],
+    ids=[
+        "empty",
+        "reverted",
+        "out-of-gas",
+        "out-of-gas-capitalized",
+        "short",
+        "not-a-uint64",
+        "trailing-bytes",
+    ],
+)
+def test_a_precompile_revert_is_critical_when_the_probe_gets_no_answer(
+    monkeypatch, probe
+):
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, probe=probe)
+    assert _checks(result) == [("simulation_failed", "critical")]
+    assert _PRECOMPILE_REVERT_REASON in result.findings[0].message
+    assert "do not answer an eth_call" in result.findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("probe", "error"),
+    [
+        (Web3RPCError("rate limited, https://rpc.example/?key=secret"), "Web3RPCError"),
+        (requests.ConnectionError("connection reset"), "ConnectionError"),
+        (ProviderConnectionError("provider down"), "ProviderConnectionError"),
+        (BadResponseFormat("not JSON-RPC"), "BadResponseFormat"),
+        (OSError("socket closed"), "OSError"),
+    ],
+    ids=["rpc-error", "transport", "provider", "bad-response", "os-error"],
+)
+def test_a_precompile_revert_is_critical_when_the_probe_cannot_run(
+    monkeypatch, probe, error
+):
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, probe=probe)
+    assert _checks(result) == [("simulation_failed", "critical")]
+    (finding,) = result.findings
+    assert f"probe of the HyperCore precompiles could not run ({error})" in (
+        finding.message
+    )
+    assert "do not answer" not in finding.message
+    assert "secret" not in finding.message
+
+
+def test_a_hypercore_precompile_revert_off_hyperevm_is_critical(monkeypatch):
+    ctx = _ctx(chain_id=BASE)
+    result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, ctx=ctx)
+    ctx.web3.eth.call.assert_not_called()
+    assert _checks(result) == [("simulation_failed", "critical")]
+    assert _PRECOMPILE_REVERT_REASON in result.findings[0].message
+    assert result.verdict == "critical"
+
+
+def test_a_precompile_revert_outside_the_execute_leaves_its_revert_critical(
+    monkeypatch,
+):
+    result = _failed_run(
+        monkeypatch,
+        _reverted("UnsupportedFuse()"),
+        after=_reverted(
+            "HyperCorePrecompileFailed(address)",
+            CORE_USER_EXISTS_PRECOMPILE,
+            label="totalAssets after",
+        ),
+    )
+    assert _checks(result) == [("simulation_failed", "critical")]
+    assert "UnsupportedFuse()" in result.findings[0].message
+
+
+def test_a_precompile_revert_of_a_read_alone_leaves_total_assets_unreadable(
+    monkeypatch,
+):
+    # The execute succeeds, so the run does; only the read after it reverts.
+    after = _reverted(
+        "HyperCorePrecompileFailed(address)",
+        CORE_USER_EXISTS_PRECOMPILE,
+        label="totalAssets after",
+    )
+    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
+    monkeypatch.setattr(_FakeSimulator, "values", [Amount(100), None])
+    monkeypatch.setattr(
+        _FakeSimulator,
+        "outcome",
+        MagicMock(success=True, revert_reason=None, gas_used=1, failed_calls=[after]),
+    )
+    ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+    assert _checks(result) == [("total_assets_unreadable", "warning")]
+    ctx.web3.eth.call.assert_not_called()
+
+
+def test_another_custom_error_stays_a_critical_failure(monkeypatch):
+    result = _failed_run(monkeypatch, _reverted("HyperCorePriceOverflow(uint64)", 7))
+    assert [(f.check, f.severity) for f in result.findings] == [
+        ("simulation_failed", "critical")
+    ]
+    assert "HyperCorePriceOverflow(7)" in result.findings[0].message
 
 
 def test_no_simulate_v1_is_a_warning_not_a_failure(monkeypatch):
