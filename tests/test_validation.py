@@ -18,6 +18,8 @@ from _multicall import multicall_aware
 from _validation import holding, validate
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector
+from hypothesis import given
+from hypothesis import strategies as st
 from web3 import Web3
 from web3.exceptions import ContractLogicError, Web3RPCError
 
@@ -634,6 +636,103 @@ def _erc20_state(**overrides: Any) -> State:
         ),
         **overrides,
     )
+
+
+class TestZeroTotalAssets:
+    """totalAssets of zero has no percentage to compare against, yet the
+    reconstructed sum can still disagree with it: the check stays silent only
+    when the sum is zero too."""
+
+    @staticmethod
+    def _reconciliation(validation: VaultValidation) -> list[Finding]:
+        return [
+            f for f in validation.findings if f.check == "total_assets_reconciliation"
+        ]
+
+    @pytest.mark.parametrize(
+        "state,balance",
+        [
+            (State(total_assets=0), 2 * WAD),
+            (State(total_assets=0, underlying_balance_on_vault=2 * WAD), 0),
+            (State(total_assets=0, rewards_manager_balance=2 * WAD), 0),
+        ],
+        ids=["balance-fuses", "underlying", "rewards"],
+    )
+    def test_a_positive_term_against_zero_warns(self, state: State, balance: int):
+        (finding,) = self._reconciliation(validate(state, balance))
+        assert finding.severity == "warning"
+        assert finding.message.endswith("vs totalAssets 0.0 USDC (n/a)")
+
+    def test_a_fee_exhausting_gross_with_matching_caches_is_silent(self):
+        state = State(
+            total_assets=0,
+            unrealized_management_fee=5 * WAD,
+            stored_markets_total=2 * WAD,
+        )
+        validation = validate(state, 2 * WAD)
+        assert validation.reconciliation.sum == 0
+        assert self._reconciliation(validation) == []
+
+    @pytest.mark.parametrize("per_market", [1 * WAD, 3 * WAD])
+    def test_cache_drift_under_fee_exhaustion_warns_either_way(self, per_market: int):
+        state = State(
+            total_assets=0,
+            unrealized_management_fee=5 * WAD,
+            stored_markets_total=2 * WAD,
+        )
+        validation = validate(state, per_market)
+        assert validation.reconciliation.sum == per_market - 2 * WAD
+        (finding,) = self._reconciliation(validation)
+        assert finding.severity == "warning"
+        assert "unrealized management fee" in finding.message
+
+    def test_storage_drift_is_still_reported(self):
+        state = State(
+            total_assets=0,
+            unrealized_management_fee=5 * WAD,
+            stored_markets_total=2 * WAD,
+        )
+        checks = _checks(validate(state, 5 * WAD))
+        assert ("total_assets_reconciliation", "warning") in checks
+        assert ("market_storage_drift", "warning") in checks
+
+    @given(
+        per_market=st.integers(0, 10**6),
+        underlying=st.integers(0, 10**6),
+        rewards=st.integers(0, 10**6),
+        stored=st.one_of(st.none(), st.integers(0, 10**6)),
+        fee=st.one_of(st.none(), st.integers(0, 10**6)),
+        exhausting=st.booleans(),
+    )
+    def test_silent_exactly_when_the_sum_is_zero(
+        self,
+        per_market: int,
+        underlying: int,
+        rewards: int,
+        stored: int | None,
+        fee: int | None,
+        exhausting: bool,
+    ):
+        # A fee at least the stored gross is the only way totalAssets nets to
+        # zero; reach it on purpose, with caches that may or may not agree.
+        if exhausting and stored is not None:
+            fee = stored + underlying + rewards + (fee or 0)
+        state = State(
+            total_assets=0,
+            asset_decimals=6,
+            underlying_balance_on_vault=underlying,
+            rewards_manager_balance=rewards,
+            stored_markets_total=stored,
+            unrealized_management_fee=fee,
+        )
+        validation = validate(state, per_market)
+        findings = self._reconciliation(validation)
+        if validation.reconciliation.sum == 0:
+            assert findings == []
+        else:
+            assert [(f.severity, f.message.endswith("(n/a)")) for f in findings] == [
+                ("warning", True)
+            ]
 
 
 class TestReadErc20Holdings:
