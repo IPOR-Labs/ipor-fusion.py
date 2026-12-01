@@ -9,7 +9,7 @@ from eth_abi.packed import encode_packed
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 
-from ipor_fusion.core.contract import _parse_param_types
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.fuses.aave_v3 import AaveV3BorrowFuse, AaveV3SupplyFuse
 from ipor_fusion.fuses.async_action import AsyncActionFuse, AsyncActionSubstrates
@@ -1385,45 +1385,48 @@ class TestUniversalSwapEdgeCases:
             )
 
 
-# ── _parse_param_types ────────────────────────────────────────────────
+# ── split_param_types ──────────────────────────────────────────────────
 
 
-class TestParseParamTypes:
+class TestSplitParamTypes:
     def test_simple_types(self):
-        assert _parse_param_types("transfer(address,uint256)") == [
+        assert split_param_types("transfer(address,uint256)") == [
             "address",
             "uint256",
         ]
 
     def test_empty_params(self):
-        assert not _parse_param_types("doSomething()")
+        assert not split_param_types("doSomething()")
 
     def test_single_param(self):
-        assert _parse_param_types("foo(uint256)") == ["uint256"]
+        assert split_param_types("foo(uint256)") == ["uint256"]
 
     def test_nested_tuple(self):
-        assert _parse_param_types("enter((address,uint256))") == ["(address,uint256)"]
+        assert split_param_types("enter((address,uint256))") == ["(address,uint256)"]
 
     def test_tuple_array(self):
-        assert _parse_param_types("execute((address,bytes)[])") == ["(address,bytes)[]"]
+        assert split_param_types("execute((address,bytes)[])") == ["(address,bytes)[]"]
 
     def test_multiple_params_with_tuple(self):
-        assert _parse_param_types("foo(uint256,(address,uint256),bool)") == [
+        assert split_param_types("foo(uint256,(address,uint256),bool)") == [
             "uint256",
             "(address,uint256)",
             "bool",
         ]
 
     def test_deeply_nested_tuple(self):
-        assert _parse_param_types("enter((address,uint256,(uint256,address)))") == [
+        assert split_param_types("enter((address,uint256,(uint256,address)))") == [
             "(address,uint256,(uint256,address))"
         ]
 
     def test_multiple_tuples(self):
-        assert _parse_param_types("foo((uint256,address),(bool,bytes))") == [
+        assert split_param_types("foo((uint256,address),(bool,bytes))") == [
             "(uint256,address)",
             "(bool,bytes)",
         ]
+
+    def test_nested_tuple_array(self):
+        assert split_param_types("((uint256)[],bool)") == ["(uint256)[]", "bool"]
 
 
 # ── Euler V2 ──────────────────────────────────────────────────────────
