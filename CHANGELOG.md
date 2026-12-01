@@ -2,6 +2,267 @@
 
 <!-- version list -->
 
+## v4.4.0 (2026-12-01)
+
+### Bug Fixes
+
+- **sdk**: Cap preflight's rounding allowance at 1 bps of totalAssets
+  ([`52a8336`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/52a8336c7b10c967cb15df0a72967fca025f5a31))
+
+- **sdk**: Carry the tx hash when a send's outcome is unknown
+  ([`f8c4b61`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f8c4b610eaccde894938ad0ba9b40471842fadf0))
+
+- **sdk**: Decode Term Finance REPO_TOKEN_HOLDING substrates
+  ([`d5e8cbf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/d5e8cbfd3104d31ce646a1c70a8372fdb9eca87b))
+
+- **sdk**: Detect stale ERC20 caches with zero live holdings
+  ([`2cd7307`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2cd73077f407b187a38531d52b67fbb425838607))
+
+- **sdk**: Downgrade a precompile revert only on HyperEVM
+  ([`a9e3ee4`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a9e3ee49d13cb83b734a25a02b9bafba46ba4178))
+
+- **sdk**: Flag unknown substrate type tags instead of decoding them
+  ([`bab3319`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bab33198646880bb032b6a3a2272312b96fe1edf))
+
+- **sdk**: Map unrecognized reverts at gas estimation
+  ([`13406d5`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/13406d56d9978fe293e2db29e6ad5b4e7c6473c1))
+
+- **sdk**: Never re-post a raw transaction on an HTTP retry
+  ([`58d9ed2`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/58d9ed2beb2613a6d7f7756a81e3904e65427f33))
+
+- **sdk**: Preserve known zero USD prices in reconciliation
+  ([`f10a716`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f10a71697f7178b74cd42b12068a4e7b4673891d))
+
+- **sdk**: Probe the HyperCore precompiles before calling it inconclusive
+  ([`c5bfc29`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c5bfc29d977a73fceb516a25d9c0dd240cb30ad5))
+
+- **sdk**: Raise ValueError for calldata with an overflowing ABI length
+  ([`613c577`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/613c577d3dd86dd39133152d6d3b7e6e43d9784b))
+
+- **sdk**: Reject noncanonical substrate words instead of decoding an address
+  ([`bc69698`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bc69698cb46281ee81e7082a9fb965f38987ed71))
+
+- **sdk**: Report HyperCore precompile reverts as unsimulatable
+  ([`e8aa818`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/e8aa8184e8a3af9b37c1622447dc5f0bc7c4262b))
+
+- **sdk**: Report Term Finance lending health as unknown instead of skipping it
+  ([`74e58e8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/74e58e8e67aedc74bb6e3ea24f9dcd655cae7c98))
+
+- **sdk**: Treat a retrying provider's RPC error as an unknown outcome
+  ([`84ee1c9`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/84ee1c9296bcf8b61f892f79b3d279b0a374bf76))
+
+- **sdk**: Warn when preflight skips the simulation
+  ([`7c84732`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7c8473221e8b1bd13e0275974c3727a5d9eb4435))
+
+- **sdk**: Warn when the HyperCore pending state is unknown
+  ([`1ceae2a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/1ceae2af40d5d56f461e6300d20d877197ad39e3))
+
+- **sdk**: Warn when the HyperCore state or its balance fuse value cannot be read
+  ([`e1ab510`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/e1ab5106668705a290292f057e88df7579817b19))
+
+- **sdk**: Warn when totalAssets is zero but the reconstructed sum is not
+  ([`53993e5`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/53993e5807c0844d83025c7e72d886f3af426cea))
+
+### Continuous Integration
+
+- Install the publish job's dependencies with --locked
+  ([`9777086`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/9777086e1140fe39e7d7cadbb8be3c9c7c236b4e))
+
+### Documentation
+
+- Describe preflight's simulation findings in AGENTS.md
+  ([`40e1b16`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/40e1b1679f53f9b7c93b304c835c6eeb947c24fb))
+
+- Install the HyperCore preview beside hyperliquid-python-sdk
+  ([`a2c9ea4`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a2c9ea498537df36034a8d1ebb8f1e9ca9637358))
+
+- List from_url first for a context that can send
+  ([`2b9479b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2b9479b46057f8f111653bd2d5b37ba329301ade))
+
+- Map each swapper ABI revision to its deployments
+  ([`6364060`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/63640601d43e56f14ba235fd22e08360ce42565a))
+
+- Name the Hyperliquid SDK method for evmUserModify
+  ([`ea4e0ab`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ea4e0abc24356444d362095f0e96c6003a54f6f8))
+
+- Say that a totalAssets drop passes a critical-only gate
+  ([`8fce1e3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/8fce1e368a8fb5ae6482fcd3a68bba26babb039b))
+
+- Say that pip reports the eth-utils conflict on install
+  ([`2af01c3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2af01c36cb7e682921549b5f35f00b2e9d2d8e54))
+
+- **cli**: Say that a totalAssets drop does not set the exit status
+  ([`fc07052`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fc07052a1801b069cb23aa7ca34df4b1b6677cb5))
+
+- **sdk**: Add a timelock example on Arbitrum
+  ([`5fcbbf7`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/5fcbbf72decb0f693adfa7795830069f269e8bc1))
+
+- **sdk**: Cancel a queued change in the timelock example
+  ([`6c594d7`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6c594d75fc3ccb8600c939c806085df6da83daf1))
+
+- **sdk**: Check the Aave example against the aToken
+  ([`6061ec8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6061ec891a98e9e3b5a63fe8eee8d7e314e0c0e8))
+
+- **sdk**: Credit the 7-day expiry to OpenZeppelin
+  ([`00205af`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/00205af14870a606e437c19619173bdb0e10c0d7))
+
+- **sdk**: Derive the Euler examples' sub-account from the substrate
+  ([`3db9b92`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3db9b923f8e3f02702000dbe6910211e8d577436))
+
+- **sdk**: Describe how a lowered delay takes effect
+  ([`fc06faa`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fc06faa031f90900671c3306da51ef3b733f7353))
+
+- **sdk**: Drop the false self-grant claim from examples
+  ([`bcd338d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bcd338d1a90614a0e198e9e7c58ffcd2cf74adac))
+
+- **sdk**: Label the actor collapse in the timelock example
+  ([`9567baf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/9567baf20d29c16ac3896dc740cef786f8dd4aad))
+
+- **sdk**: Point the Period(0) grants at the timelock example
+  ([`b2bbc1b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/b2bbc1b304afc6817a32c3e39ee06ec7bd30f00d))
+
+- **sdk**: Read Euler debt through EulerV2VaultReader
+  ([`c483285`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c483285939f080dce1bed913541a0fafcc4490e9))
+
+- **sdk**: Require a year of interest in the Aave example
+  ([`027c2d8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/027c2d8bd5ba2c8f71653d37f32f6b613561138a))
+
+- **sdk**: Say which provider retries send detects
+  ([`442e82b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/442e82b35a41e24388e5e1f2ab45905db7c7fdc0))
+
+- **sdk**: Say why a crosschain chain slot is rejected, per substrate type
+  ([`4fad0df`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4fad0dfad0976e7092ba98b0a6b30c2999e6f6e6))
+
+- **sdk**: Tie the guardian's zero delay to pausing
+  ([`58ed3f7`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/58ed3f76205a4a2c821c73e77f2e874d328c908f))
+
+- **sdk**: Tighten the resend guidance in the send docstrings
+  ([`e541265`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/e541265b6d23761c3afc36485cda8f0b9b3b6c48))
+
+### Features
+
+- **cli**: Take the totalAssets drop tolerance in preflight
+  ([`90f634e`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/90f634e28730d28c34393d9a7ba5fe89ec2d2693))
+
+- **sdk**: Accept an explicit nonce when sending
+  ([`2150113`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/21501139498a75c94dd860714e1fef11e3b5116a))
+
+- **sdk**: Carry the nonce on an unknown send outcome
+  ([`2984949`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2984949e2c03e4fe0af2b5c4265c5d0b862dcf96))
+
+- **sdk**: Catch a swapped HyperCore pre-hook pair
+  ([`58d43c4`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/58d43c41d6575c79ce6027201586872a713dfd53))
+
+- **sdk**: Check the HyperCore balance fuse against what it should report
+  ([`ee51294`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ee51294c5c437a784747c5425399b49dcec739a1))
+
+- **sdk**: Deprecate UniversalTokenSwapperFuse's implicit ABI
+  ([`e8acc20`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/e8acc201da2358c84295d7bf792469c8f4387b5f))
+
+- **sdk**: Export the Euler V2 vault reader
+  ([`91336c2`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/91336c2cbedcafacceedd6d497b7bb2e1d246a33))
+
+- **sdk**: Give the exact HyperCore fuse difference in a mismatch
+  ([`7d7635f`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7d7635f40ca38df76187784571eb83b8429e07cc))
+
+- **sdk**: Warn when a preflighted batch lowers totalAssets
+  ([`e6a11d5`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/e6a11d50bc0597ef39b4c88f20dfed00ccf477d4))
+
+### Refactoring
+
+- **mcp**: Type preflight finding checks with PreflightCheck
+  ([`6ebe043`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6ebe0430ab303fbdd4fd77357d25a363d904afb8))
+
+- **sdk**: Type Aave V3's LTV and threshold as LtvBps
+  ([`bac7541`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bac7541748bd541865fbce509f0ee181ae7fe2e9))
+
+### Testing
+
+- **mcp**: Extend the abuse corpus with injection and oversize classes
+  ([`fd868a3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fd868a3fd55c0b4f2a6c37b1e5585334ef4cd8a6))
+
+- **mcp**: Injection abuse corpus with a per-tool coverage gate
+  ([`9daceab`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/9daceab4719f53a4774410f51fe7d7efbd302bb6))
+
+- **mcp**: Non-hex oversize payload
+  ([`50e7ed2`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/50e7ed25575a4474e4e309245eda6a3e7f564bc7))
+
+- **sdk**: Add property-based tests for encoders and decoders
+  ([`f6347cf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f6347cfe5045621fba0bcb8d68f2b06474161cf9))
+
+- **sdk**: Admit the valid Term Finance tag 2 in the unknown-word property
+  ([`7d4130b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7d4130bffd5a07468050b9f3dfeb2e5c2f03aa53))
+
+- **sdk**: Check the guide's README anchors against the headings
+  ([`7bea8ef`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7bea8eff9060abc09cfa70a63e5459a52749b5e7))
+
+- **sdk**: Check the HyperCore fetch mock against its signature
+  ([`53e5b6b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/53e5b6b9ef0c89efca59fe643292ed0d57a10697))
+
+- **sdk**: Close gaps in the gate checks found in review
+  ([`2a1b3ae`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2a1b3ae15f0c86789c3789c46cf1921eedc79f98))
+
+- **sdk**: Cover gas estimation's error paths
+  ([`fb92305`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fb923051fae0e1a05af8f568cc2847a741ab3678))
+
+- **sdk**: Drop a redundant package import from the property tests
+  ([`ead68b2`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ead68b2d5771fe6902c202dc5059c6116d56c623))
+
+- **sdk**: Gate the gates with a collection floor, config ratchet and stdio check
+  ([`141d490`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/141d490a03dfaaa7731a1589f59c94458c99ba72))
+
+- **sdk**: Gate the HyperCore live tests on Core state at the pinned block
+  ([`ad53411`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ad534118511a6e64fe971e03032a4a7bcf76b3ae))
+
+- **sdk**: Hold pyright directives in stubs to the config snapshot
+  ([`74cc1ec`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/74cc1eca09b9ae937379e6850de397c561a2c1c3))
+
+- **sdk**: Named mutation corpus with attributed kills
+  ([`0c58ec1`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/0c58ec14059422db7822ae29a9e24da38a744612))
+
+- **sdk**: Pin a precompile revert of a read alone in preflight
+  ([`4e4b947`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4e4b947fadc2086186a090b75f83a5417732d588))
+
+- **sdk**: Pin Morpho position calldata, one-unit utilization and market names
+  ([`d8da4d3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/d8da4d388295dad6b186f235eccc82f1c69c1ad7))
+
+- **sdk**: Pin the accepted Euler sub-account boundaries
+  ([`5641c6d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/5641c6d0f874225f1cf0f755f396bc4d8680de4a))
+
+- **sdk**: Pin the looping example's 2% swap slippage
+  ([`b07a968`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/b07a9681262e8fed999b5b70f3f2aa39fda29fd3))
+
+- **sdk**: Pin the looping example's fail-loud helpers
+  ([`dbf828f`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/dbf828fa2dd337c386b6790cb99841a3677722a8))
+
+- **sdk**: Pin the send path's connection and retry checks
+  ([`6677e19`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6677e19aa247f67b0236634d40b59fc05be559e5))
+
+- **sdk**: Property-test the Euler V2 substrate decoder
+  ([`884153b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/884153bd38c1f5c1c426887b94cd1205b4468e79))
+
+- **sdk**: Share the fake simulation builders with crosschain tests
+  ([`f00b8b0`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f00b8b0331755dea4e781593c1f96e6bdea314c6))
+
+- **sdk**: Slug repeated README headings as GitHub does
+  ([`f96f786`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f96f78634ee7b5dd5a49ef627edba49ad89fa295))
+
+- **sdk**: Strengthen the property tests after review
+  ([`b35212a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/b35212a1b023d603f3016d69814c35819979a2db))
+
+- **sdk**: Substrate decoders against independently packed words
+  ([`79cfea5`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/79cfea5e755c2100dd406f3282426abc1f7b12e1))
+
+- **sdk**: Tell XOR from OR in the Euler account test
+  ([`9b1103f`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/9b1103f9379ef9c17cf8086af9d39b2a760e794a))
+
+- **sdk**: Witnesses for validation behavior the examples left open
+  ([`4cf58b7`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4cf58b73be7f1084ca4d56571ff13cb062422c47))
+
+- **sdk**: Word the corrupted-batch generator docstring precisely
+  ([`257048c`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/257048c545e5f3ed791d55e9ebc8517d27305aa6))
+
+
 ## v4.3.0 (2026-11-19)
 
 ### Bug Fixes
