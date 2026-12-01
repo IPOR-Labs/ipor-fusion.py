@@ -27,6 +27,12 @@ SCRIPT = (
     Path(__file__).resolve().parent.parent / "scripts" / "fusion_error_signatures.py"
 )
 CALLER = "0x48d3615d78B152819ea0367adF7b9944e399ac9a"
+MOONWELL_REDEEM_FAILED = "MoonwellSupplyFuseRedeemFailed(uint256)"
+NAV_ZERO_BASELINE_CAP_EXCEEDED = "HyperCoreNavZeroBaselineCapExceeded(uint256,uint256)"
+DAO_FEE_PACKAGE_MISMATCH = (
+    "DaoFeePackageMismatch(uint256,(uint256,uint256,address),(uint256,uint256,address))"
+)
+AAVE_V4_NEGATIVE_BALANCE = "AaveV4BalanceFuseNegativeBalance(int256)"
 
 
 def _revert(signature: str, *args: object) -> bytes:
@@ -97,11 +103,41 @@ def test_retired_and_current_errors_both_decode_by_name(
             _revert("ERC20InsufficientBalance(address,uint256,uint256)", CALLER, 1, 2),
             f"ERC20InsufficientBalance({CALLER}, 1, 2)",
         ),
+        (
+            _revert(MOONWELL_REDEEM_FAILED, 9),
+            "MoonwellSupplyFuseRedeemFailed(9)",
+        ),
+        (
+            _revert(NAV_ZERO_BASELINE_CAP_EXCEEDED, 3, 2),
+            "HyperCoreNavZeroBaselineCapExceeded(3, 2)",
+        ),
+        (
+            _revert(DAO_FEE_PACKAGE_MISMATCH, 1, (2, 3, CALLER), (4, 5, CALLER)),
+            f"DaoFeePackageMismatch(1, (2, 3, {CALLER}), (4, 5, {CALLER}))",
+        ),
+        pytest.param(
+            _revert(AAVE_V4_NEGATIVE_BALANCE, -7),
+            "AaveV4BalanceFuseNegativeBalance(-7)",
+            id="retired",
+        ),
     ],
 )
 def test_vault_reverts_decode_by_name(data: bytes, expected: str):
     assert _decode_revert_reason(data) == expected
     assert _decode_revert(HexBytes(data), "execution reverted") == expected
+
+
+@pytest.mark.parametrize(
+    ("signature", "selector"),
+    [
+        (MOONWELL_REDEEM_FAILED, "4baee721"),
+        (NAV_ZERO_BASELINE_CAP_EXCEEDED, "e0f7ebe8"),
+        (DAO_FEE_PACKAGE_MISMATCH, "3fea9c06"),
+        (AAVE_V4_NEGATIVE_BALANCE, "edfe0763"),
+    ],
+)
+def test_the_signature_has_the_compiled_selector(signature: str, selector: str):
+    assert keccak(text=signature)[:4].hex() == selector
 
 
 def _load_script():
