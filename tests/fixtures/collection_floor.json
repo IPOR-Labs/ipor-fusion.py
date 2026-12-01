@@ -64,6 +64,19 @@
       "test_relative_imports_are_resolved"
     ]
   },
+  "tests/test_dependency_cutoff.py": {
+    "min_items": 12,
+    "functions": [
+      "test_a_lock_stays_valid_as_newer_versions_age_in",
+      "test_adding_the_cutoff_invalidates_a_lock_made_without_it",
+      "test_every_workflow_and_the_release_container_pin_one_uv",
+      "test_every_workflow_uvx_applies_the_cutoff",
+      "test_the_cutoff_locks_artifacts_older_than_it",
+      "test_the_cutoff_refuses_a_fresh_or_undated_artifact",
+      "test_the_repository_sets_a_rolling_fourteen_day_cutoff",
+      "test_without_the_cutoff_the_same_index_resolves_the_newest"
+    ]
+  },
   "tests/test_error_hierarchy.py": {
     "min_items": 30,
     "functions": [
@@ -306,7 +319,7 @@
     ]
   },
   "tests/test_tool_config.py": {
-    "min_items": 31,
+    "min_items": 34,
     "functions": [
       "test_a_directive_before_a_reviewed_one_is_drift",
       "test_a_directive_in_a_stub_is_drift",

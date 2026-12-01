@@ -183,6 +183,18 @@ checkout's default profile), the pending reader included.
 - Dependencies: `>=x,<next-major` ranges in `pyproject.toml`, resolved by
   `uv.lock`; `pyright` is pinned exactly. `certifi` is the deliberate exception: it
   is calendar-versioned, and its floor only forces a CA bundle with recent revocations.
+- Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
+  resolution in the project (`uv lock`, `uv add`, the build requirements of `uv
+  build`) take only artifacts uploaded at least 14 days earlier, and refuse an
+  artifact without an upload time; `tests/test_dependency_cutoff.py` proves it
+  against a local index. `uv.lock` records the span, not a date, so it stays
+  valid as time passes. A release fixing a critical vulnerability that is younger
+  than that goes in through `exclude-newer-package` for that one package, with
+  the advisory in the PR, never by dropping the cutoff. It covers PyPI packages
+  resolved by uv in this project only: not `uvx` (which ignores `[tool.uv]`, so
+  each workflow `uvx` passes `--exclude-newer` itself), not the uv binary, GitHub
+  actions, container images or pre-commit hooks; those are pinned and dated by
+  hand.
 - English only, US spelling, in code, comments, docstrings and user-facing
   strings (`field_docs.py` ships as API documentation). Comments only for edge
   cases and non-obvious logic.
@@ -216,6 +228,7 @@ checkout's default profile), the pending reader included.
 | Value | Where it lives |
 |---|---|
 | ruff version | `uv.lock` dev group and `rev` in `.pre-commit-config.yaml` |
+| uv version | `version` of every `astral-sh/setup-uv` step in `.github/workflows/` and `pip install uv==` in `[tool.semantic_release] build_command`; `tests/test_dependency_cutoff.py` enforces one version |
 | Python 3.12 runtime, 3.11 floor | `.python-version` + CI `python-version` default; `requires-python`, ruff `target-version`, pyright `pythonVersion` |
 | `IporFusionMarkets`, `Roles` | `market_ids.py`, `config/roles.py` mirror `IporFusionMarkets.sol`, `Roles.sol` in `ipor-fusion/contracts/libraries/`; drift-gated by `tests/test_solidity_mirrors.py` — bump its pinned ref in the same change that syncs the mirrors An id sourced from a contracts feature branch ahead of the pinned ref goes in the test's `_AHEAD_OF_UPSTREAM` allowlist and is removed when the ref catches up |
 | substrate decoders | `substrates.py` registry mirrors each market's `contracts/fuses/<protocol>/*SubstrateLib.sol` or `*FuseLib.sol` |

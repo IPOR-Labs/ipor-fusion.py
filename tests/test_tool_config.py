@@ -1,9 +1,9 @@
 """The checkers' configuration as reviewed: loosening it is a visible change here.
 
 A rule dropped from ruff's selection, a pyright diagnostic switched off, a
-narrower coverage source, a lower ``fail_under``, a new checker config file
-that would take precedence, or a new file-level pyright directive each fail
-these tests. Tightening fails them too, and is recorded by updating the
+narrower coverage source, a lower ``fail_under``, a shorter dependency cutoff,
+a new checker config file that would take precedence, or a new file-level
+pyright directive each fail these tests. Tightening fails them too, and is recorded by updating the
 snapshot in the same change. This catches an accidental weakening; it cannot
 stop a change that edits the configuration and the snapshot together.
 """
@@ -86,6 +86,7 @@ REVIEWED_TOOL = {
         "run": {"source": ["src/ipor_fusion"], "data_file": ".coverage_data/.coverage"},
         "report": {"show_missing": True, "fail_under": 98},
     },
+    "uv": {"exclude-newer": "14 days"},
 }
 
 REVIEWED_PYTEST = {
@@ -123,6 +124,7 @@ _CHECKER_CONFIGS = {
     ".ruff.toml",
     "pyrightconfig.json",
     ".coveragerc",
+    "uv.toml",
 }
 _REVIEWED_CONFIGS = {"pyproject.toml", "pytest.ini"}
 _PYRIGHT_ROOTS = ("src", "tests", "examples", "scripts")
@@ -253,6 +255,12 @@ def _replace(path: Path, old: str, new: str) -> None:
             'source = ["src/ipor_fusion"]',
             'source = ["src/ipor_fusion/core"]',
             "[tool.coverage]",
+        ),
+        (
+            "pyproject.toml",
+            'exclude-newer = "14 days"',
+            'exclude-newer = "1 day"',
+            "[tool.uv]",
         ),
         ("pytest.ini", "xfail_strict = true\n", "", "pytest.ini"),
         ("pytest.ini", "--strict-markers ", "", "pytest.ini"),
