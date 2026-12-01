@@ -9,6 +9,8 @@ def split_param_types(signature: str) -> list[str]:
     """Split the parameter types of ``signature`` at top-level commas.
 
     A tuple type stays one entry, nested tuples and tuple arrays included.
+    A tuple type such as ``(uint256,address)`` works as ``signature`` too and
+    yields its component types.
     """
     if not (params := signature[signature.index("(") + 1 : signature.rindex(")")]):
         return []

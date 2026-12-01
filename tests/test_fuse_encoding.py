@@ -1425,6 +1425,12 @@ class TestSplitParamTypes:
             "(bool,bytes)",
         ]
 
+    def test_bare_tuple_type_yields_its_components(self):
+        assert split_param_types("(uint256,(address,bytes)[])") == [
+            "uint256",
+            "(address,bytes)[]",
+        ]
+
     def test_nested_tuple_array(self):
         assert split_param_types("((uint256)[],bool)") == ["(uint256)[]", "bool"]
 

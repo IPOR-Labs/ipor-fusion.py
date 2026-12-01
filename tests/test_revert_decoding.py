@@ -1,11 +1,14 @@
 # pyright: reportOperatorIssue=false
 from unittest.mock import MagicMock
 
+import pytest
 from _simulate import run_with_response, simulate_response
 from eth_abi import encode as abi_encode
+from eth_utils import function_signature_to_4byte_selector, keccak
 from web3 import Web3
 
 from ipor_fusion import VaultSimulator
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.errors import (
     TransactionError,
@@ -269,11 +272,8 @@ def test_parse_response_plain_string_error_passthrough():
 
 
 def _custom(signature: str, *args) -> bytes:
-    from eth_utils import keccak
-
-    types = signature[signature.index("(") + 1 : -1]
     return keccak(text=signature)[:4] + abi_encode(
-        types.split(",") if types else [], list(args)
+        split_param_types(signature), list(args)
     )
 
 
@@ -286,6 +286,87 @@ def test_registered_custom_error_decodes_every_argument_kind():
     data = _custom(signature, 42, owner, b"\x01" * 32, True, "why")
     assert _decode_revert_reason(data) == (
         f'SdkTestError(42, {Web3.to_checksum_address(owner)}, 0x{"01" * 32}, true, "why")'
+    )
+
+
+def test_registered_custom_error_keeps_a_tuple_parameter_whole():
+    from ipor_fusion.errors import CUSTOM_ERRORS, register_custom_errors
+
+    signature = "SdkTestTuple((uint256,address),bool)"
+    register_custom_errors([signature])
+    selector = function_signature_to_4byte_selector(signature)
+    assert CUSTOM_ERRORS[selector] == ("SdkTestTuple", ("(uint256,address)", "bool"))
+    owner = "0x" + "ab" * 20
+    data = _custom(signature, (5, owner), True)
+    assert _decode_revert_reason(data) == (
+        f"SdkTestTuple((5, {Web3.to_checksum_address(owner)}), true)"
+    )
+
+
+def test_registered_custom_error_decodes_a_nested_tuple():
+    from ipor_fusion.errors import register_custom_errors
+
+    signature = "SdkTestNested((uint256,(address,bytes32)))"
+    register_custom_errors([signature])
+    owner = "0x" + "cd" * 20
+    data = _custom(signature, (9, (owner, b"\x03" * 32)))
+    assert _decode_revert_reason(data) == (
+        f"SdkTestNested((9, ({Web3.to_checksum_address(owner)}, 0x{'03' * 32})))"
+    )
+
+
+def test_registered_custom_error_sanitizes_its_strings():
+    from ipor_fusion.errors import register_custom_errors
+
+    signature = "SdkTestText(string,(uint256,string))"
+    register_custom_errors([signature])
+    data = _custom(signature, "a\x1b[31mb\nc", (1, "d\re"))
+    assert _decode_revert_reason(data) == 'SdkTestText("a[31mb c", (1, "d e"))'
+
+
+def test_registered_custom_error_formats_array_elements():
+    from ipor_fusion.errors import register_custom_errors
+
+    signature = "SdkTestArrays(address[],(uint256,string)[],bytes2[2])"
+    register_custom_errors([signature])
+    owner = "0x" + "ef" * 20
+    data = _custom(signature, [owner], [(1, "a\nb")], [b"\x01\x02", b"\x03\x04"])
+    assert _decode_revert_reason(data) == (
+        f'SdkTestArrays([{Web3.to_checksum_address(owner)}], [(1, "a b")], '
+        "[0x0102, 0x0304])"
+    )
+
+
+def test_registered_custom_error_formats_nested_arrays():
+    from ipor_fusion.errors import register_custom_errors
+
+    signature = "SdkTestDims(uint256[2][],(uint256,string)[2])"
+    register_custom_errors([signature])
+    data = _custom(signature, [[1, 2], [3, 4]], [(5, "a"), (6, "b")])
+    assert _decode_revert_reason(data) == (
+        'SdkTestDims([[1, 2], [3, 4]], [(5, "a"), (6, "b")])'
+    )
+
+
+def test_register_ignores_spaces_around_brackets():
+    from ipor_fusion.errors import CUSTOM_ERRORS, register_custom_errors
+
+    register_custom_errors(["SdkTestBrackets(uint256 [ 2 ] [], bool)"])
+    selector = function_signature_to_4byte_selector(
+        "SdkTestBrackets(uint256[2][],bool)"
+    )
+    assert CUSTOM_ERRORS[selector] == ("SdkTestBrackets", ("uint256[2][]", "bool"))
+
+
+def test_registered_custom_error_normalizes_a_type_alias():
+    from ipor_fusion.errors import CUSTOM_ERRORS, register_custom_errors
+
+    register_custom_errors(["SdkTestAlias( uint , (int)[] )"])
+    canonical = "SdkTestAlias(uint256,(int256)[])"
+    selector = function_signature_to_4byte_selector(canonical)
+    assert CUSTOM_ERRORS[selector] == ("SdkTestAlias", ("uint256", "(int256)[]"))
+    assert _decode_revert_reason(_custom(canonical, 7, [(-1,)])) == (
+        "SdkTestAlias(7, [(-1)])"
     )
 
 
@@ -313,6 +394,26 @@ def test_register_rejects_a_non_signature():
         assert "not a signature" in str(exc)
     else:
         raise AssertionError("expected ValueError")
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "SdkTestEmpty(uint256,,bool)",
+        "SdkTestOpen((uint256)",
+        "SdkTestNamed(uint256 amount)",
+        "SdkTestUnknown(foo)",
+        "SdkTestTrailing(uint256,)",
+        "SdkTestSpaced(uint 256)",
+    ],
+)
+def test_register_rejects_a_malformed_parameter_type(signature: str):
+    from ipor_fusion.errors import CUSTOM_ERRORS, register_custom_errors
+
+    before = dict(CUSTOM_ERRORS)
+    with pytest.raises(ValueError, match="not a custom error signature"):
+        register_custom_errors([signature])
+    assert before == CUSTOM_ERRORS
 
 
 def test_get_revert_reason_uses_the_registry():

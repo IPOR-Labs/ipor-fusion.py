@@ -15,6 +15,7 @@ from eth_utils import keccak
 from hexbytes import HexBytes
 
 from ipor_fusion import errors
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.simulation_result import _decode_revert
 from ipor_fusion.errors import CUSTOM_ERRORS, _decode_revert_reason
 from ipor_fusion.fusion_errors import (
@@ -22,7 +23,6 @@ from ipor_fusion.fusion_errors import (
     RETIRED_FUSION_ERROR_SIGNATURES,
 )
 
-SIGNATURE = re.compile(r"^[A-Za-z_]\w*\((\w+(,\w+)*)?\)$")
 SCRIPT = (
     Path(__file__).resolve().parent.parent / "scripts" / "fusion_error_signatures.py"
 )
@@ -30,8 +30,7 @@ CALLER = "0x48d3615d78B152819ea0367adF7b9944e399ac9a"
 
 
 def _revert(signature: str, *args: object) -> bytes:
-    types = signature[signature.index("(") + 1 : -1]
-    payload = abi_encode(types.split(",") if types else [], list(args))
+    payload = abi_encode(split_param_types(signature), list(args))
     return keccak(text=signature)[:4] + payload
 
 
@@ -44,8 +43,9 @@ def _revert(signature: str, *args: object) -> bytes:
 )
 def test_every_signature_is_canonical_and_registered(signatures: tuple[str, ...]):
     assert list(signatures) == sorted(set(signatures))
+    canonical = _load_script()._CANONICAL
     for signature in signatures:
-        assert SIGNATURE.fullmatch(signature), signature
+        assert canonical.fullmatch(signature), signature
         # Also the selector-collision gate.  A failure here means two errors
         # share a selector: drop the retired one from the generated file.
         name, types = CUSTOM_ERRORS[keccak(text=signature)[:4]]
