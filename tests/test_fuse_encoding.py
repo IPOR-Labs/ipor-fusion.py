@@ -45,6 +45,7 @@ from ipor_fusion.fuses.fluid_instadapp import (
 )
 from ipor_fusion.fuses.gearbox_v3 import GearboxStakeFuse, GearboxSupplyFuse
 from ipor_fusion.fuses.hypercore import (
+    SUPPORTED_HIP3_DEXES,
     USDC_SYSTEM_ADDRESS,
     HyperCoreBuilderFeeFuse,
     HyperCoreCancelFuse,
@@ -2299,6 +2300,37 @@ class TestExternalStateSubstrates:
             encoder("0x1234")
 
 
+_UINT64_MAX = (1 << 64) - 1
+# (key, lowest accepted, highest accepted), per HyperCoreSubstrates.config: a
+# second copy, taken from the contracts' checks (contracts/fuses/hypercore/),
+# so an edit to the source table alone fails here.
+_HYPERCORE_CONFIG_RANGES = [
+    (HyperCoreConfigKey.WINDOW_TRANSFER_SECONDS, 2, _UINT64_MAX),
+    (HyperCoreConfigKey.MAX_USD_CLASS_TRANSFER_USD6, 1, (1 << 240) - 1),
+    (HyperCoreConfigKey.TRANSFER_TIMEOUT_SECONDS, 60, _UINT64_MAX),
+    (HyperCoreConfigKey.ACTIVATION_FEE_ALLOWANCE_USDC_WEI, 0, _UINT64_MAX),
+    (HyperCoreConfigKey.MAX_NAV_JUMP_BPS, 1, _UINT64_MAX),
+    (HyperCoreConfigKey.MAX_MARK_ORACLE_DEVIATION_BPS, 1, _UINT64_MAX),
+    (HyperCoreConfigKey.NAV_JUMP_FLOOR_USD6, 0, _UINT64_MAX),
+    (HyperCoreConfigKey.NAV_ZERO_BASELINE_CAP_USD6, 1, _UINT64_MAX),
+]
+_HYPERCORE_CONFIG_OUTSIDE = [
+    (key, value)
+    for key, low, high in _HYPERCORE_CONFIG_RANGES
+    for value in (low - 1, high + 1)
+]
+# Keys whose value config() leaves unchecked.
+_HYPERCORE_UNRANGED_CONFIG_KEYS = [
+    HyperCoreConfigKey.WINDOW_ORDER_SECONDS,
+    HyperCoreConfigKey.SETTLEMENT_MODE,
+    HyperCoreConfigKey.SPOT_SEND_BRIDGE_ENABLED,
+]
+
+
+def _config_word(key: HyperCoreConfigKey, value: int) -> bytes:
+    return bytes([5, key]) + value.to_bytes(30, "big")
+
+
 class TestHyperCoreFuses:
     """Selectors match the live HyperEVM run (see test_hypercore_flow.py for
     the byte-level parity); here each method round-trips and validates."""
@@ -2478,3 +2510,55 @@ class TestHyperCoreFuses:
             HyperCoreSubstrates.perp_market(1, 1 << 88)
         with pytest.raises(ValueError, match="destination"):
             HyperCoreSubstrates.destination(ZERO_ADDRESS)
+
+    def test_config_key_12_encodes(self):
+        assert HyperCoreSubstrates.config(
+            HyperCoreConfigKey.NAV_ZERO_BASELINE_CAP_USD6, 7
+        ).hex() == ("050c000000000000000000000000000000000000000000000000000000000007")
+
+    @pytest.mark.parametrize(
+        ("key", "low", "high"),
+        _HYPERCORE_CONFIG_RANGES,
+        ids=[key.name for key, _, _ in _HYPERCORE_CONFIG_RANGES],
+    )
+    def test_config_accepts_the_bounds_of_its_range(self, key, low, high):
+        for value in (low, high):
+            assert HyperCoreSubstrates.config(key, value) == _config_word(key, value)
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        _HYPERCORE_CONFIG_OUTSIDE,
+        ids=[f"{key.name}={value}" for key, value in _HYPERCORE_CONFIG_OUTSIDE],
+    )
+    def test_config_rejects_a_value_next_to_its_range(self, key, value):
+        # Below 0 or above uint240 the width check fires first.
+        in_width = 0 <= value < 1 << 240
+        match = key.name if in_width else "value must fit uint240"
+        with pytest.raises(ValueError, match=match):
+            HyperCoreSubstrates.config(key, value)
+
+    @pytest.mark.parametrize("key", _HYPERCORE_UNRANGED_CONFIG_KEYS)
+    def test_config_leaves_the_unranged_keys_unchecked(self, key):
+        for value in (0, (1 << 240) - 1):
+            assert HyperCoreSubstrates.config(key, value) == _config_word(key, value)
+
+    def test_every_config_key_is_in_exactly_one_group(self):
+        # A key appended to the enum must be ranged, unranged or the dex bitmap.
+        groups = [
+            *(key for key, _, _ in _HYPERCORE_CONFIG_RANGES),
+            HyperCoreConfigKey.PERP_DEX_IDS,
+            *_HYPERCORE_UNRANGED_CONFIG_KEYS,
+        ]
+        assert sorted(groups) == sorted(HyperCoreConfigKey)
+
+    def test_perp_dex_ids_take_only_the_supported_dexes(self):
+        key = HyperCoreConfigKey.PERP_DEX_IDS
+        xyz_dex = 1
+        supported = sum(1 << dex for dex in SUPPORTED_HIP3_DEXES)
+        for value in (0, supported, 1 << xyz_dex):
+            assert HyperCoreSubstrates.config(key, value) == _config_word(key, value)
+        # Rejected: bit 0 (the native dex is always valued), a dex outside the
+        # set, the set plus one, the top bit and every bit.
+        for value in (1, 1 << 2, supported | 1 << 2, 1 << 239, (1 << 240) - 1):
+            with pytest.raises(ValueError, match="value of PERP_DEX_IDS"):
+                HyperCoreSubstrates.config(key, value)
