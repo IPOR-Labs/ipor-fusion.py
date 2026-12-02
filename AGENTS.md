@@ -243,11 +243,17 @@ checkout's default profile), the pending reader included.
   exception messages (the CLI group and `main`, every MCP tool through
   `_RedactingFastMCP.call_tool`, `LogScanError` through `core/logs.py`), and
   `mask_provider_url`; a new entry point goes through it
+- `abi_signature.py` — `split_param_types`, the one splitter of a signature's
+  parameter types (tuples stay whole); a leaf, so that the modules `core`
+  imports, `errors` among them, can use it too
 - `chains.py` chain registry; `market_ids.py` `IporFusionMarkets`; `types.py`; `errors.py`
   defines every SDK exception class (`tests/test_error_hierarchy.py` pins it)
 - `fusion_errors.py` — `FUSION_ERROR_SIGNATURES`, every custom error of the
   ipor-fusion contracts and their imports, registered by `errors.py` so reverts
-  decode by name; generated, never edited by hand: `uv run python
+  decode by name. `RETIRED_FUSION_ERROR_SIGNATURES` holds the errors that earlier
+  ipor-fusion sources declare and the current one lacks, for older deployments;
+  `errors.py` registers it too, and `tests/test_fusion_errors.py` fails on a
+  selector the two tuples share. Generated, never edited by hand: `uv run python
   scripts/fusion_error_signatures.py ../ipor-fusion --source <commit>` (needs the
   checkout's `npm ci`)
 - `about.py` — package version, repository URL, CHANGELOG parsing (`fusion changelog`,

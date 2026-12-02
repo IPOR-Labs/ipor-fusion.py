@@ -22,8 +22,8 @@ from ipor_fusion.core.external_state_executor import ExternalStateExecutor
 from ipor_fusion.fuses import ExternalStateOperationFuse
 from ipor_fusion.market_ids import IporFusionMarkets
 
-# IPOR-Labs/ipor-fusion main as of 2026-11-05 (Compound V3 Institutional USDC)
-IPOR_FUSION_REF = "636bb4c2b78826586a0c0c8c9083c5c285692657"
+# IPOR-Labs/ipor-fusion main as of 2026-11-19 (sync of the 3sigma audit fixes)
+IPOR_FUSION_REF = "e0dbbdeb9668862fd2463731c0cd343cec3521ba"
 
 _RAW_URL = "https://raw.githubusercontent.com/IPOR-Labs/ipor-fusion/{ref}/{path}"
 _LIBRARIES = "contracts/libraries"

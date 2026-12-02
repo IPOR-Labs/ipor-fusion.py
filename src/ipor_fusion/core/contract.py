@@ -11,6 +11,7 @@ from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 from web3.types import BlockIdentifier, TxParams, TxReceipt
 
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.errors import EmptyCallResultError
 
@@ -202,28 +203,5 @@ class ContractWrapper:
 
 def _encode_calldata(signature: str, *args: object) -> bytes:
     selector = function_signature_to_4byte_selector(signature)
-    types = _parse_param_types(signature)
+    types = split_param_types(signature)
     return selector + encode(types, list(args)) if types else selector
-
-
-def _parse_param_types(signature: str) -> list[str]:
-    if not (params := signature[signature.index("(") + 1 : signature.rindex(")")]):
-        return []
-    result = []
-    depth = 0
-    current: list[str] = []
-    for char in params:
-        if char == "(":
-            depth += 1
-            current.append(char)
-        elif char == ")":
-            depth -= 1
-            current.append(char)
-        elif char == "," and depth == 0:
-            result.append("".join(current).strip())
-            current = []
-        else:
-            current.append(char)
-    if last := "".join(current).strip():
-        result.append(last)
-    return result

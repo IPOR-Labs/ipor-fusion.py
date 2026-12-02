@@ -746,6 +746,14 @@ def read_hypercore_nav(
     with no balance is neither priced nor looked up, and the conditions the
     library reverts on (no price, overflow, a failed precompile) raise
     :class:`~ipor_fusion.errors.HyperCoreValuationError`.
+
+    The library's NAV-jump check, which compares the live value with the one
+    the vault stores for the market, is not reproduced: where the balance
+    fuse reverts ``HyperCoreNavJumpExceeded``,
+    ``HyperCoreNavJumpFloorNotConfigured``, ``HyperCoreNavJumpConfigInvalid``,
+    ``HyperCoreNavJumpReferenceUnavailable`` or
+    ``HyperCoreNavZeroBaselineCapExceeded``, this function still returns a
+    value.
     """
     pv = PlasmaVault(vault)
     reader = HyperCoreReader()

@@ -107,14 +107,17 @@ DOCS: dict[str, dict[str, str]] = {
         "balance_fuse_value_wad": (
             "balanceOf() of the HyperCore balance fuse evaluated in the vault's "
             "storage context through the universal reader: the figure "
-            "updateMarketsBalances would store now. Null when the read failed."
+            "updateMarketsBalances would store now. Null when the read failed, "
+            "for example when the fuse's NAV-jump check against the stored "
+            "market value reverts. nav_wad does not apply that check."
         ),
         "nav_matches_balance_fuse": (
             "nav_wad == balance_fuse_value_wad at this block; null when the "
-            "fuse value is unavailable. While a HyperCore action is pending the "
-            "fuse reports the value cached when it was enqueued, so a mismatch "
-            "is expected then; with no action pending a mismatch means the "
-            "SDK's identity and the contract disagree and must be investigated."
+            "fuse value is unavailable, a NAV-jump revert included. While a "
+            "HyperCore action is pending the fuse reports the value cached when "
+            "it was enqueued, so a mismatch is expected then; with no action "
+            "pending a mismatch means the SDK's identity and the contract "
+            "disagree and must be investigated."
         ),
         "spot": (
             "One entry per granted SpotToken substrate: Core balance in Core "

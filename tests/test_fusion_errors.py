@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,29 +14,76 @@ from eth_abi import encode as abi_encode
 from eth_utils import keccak
 from hexbytes import HexBytes
 
+from ipor_fusion import errors
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.simulation_result import _decode_revert
 from ipor_fusion.errors import CUSTOM_ERRORS, _decode_revert_reason
-from ipor_fusion.fusion_errors import FUSION_ERROR_SIGNATURES
+from ipor_fusion.fusion_errors import (
+    FUSION_ERROR_SIGNATURES,
+    RETIRED_FUSION_ERROR_SIGNATURES,
+)
 
-SIGNATURE = re.compile(r"^[A-Za-z_]\w*\((\w+(,\w+)*)?\)$")
 SCRIPT = (
     Path(__file__).resolve().parent.parent / "scripts" / "fusion_error_signatures.py"
 )
 CALLER = "0x48d3615d78B152819ea0367adF7b9944e399ac9a"
+MOONWELL_REDEEM_FAILED = "MoonwellSupplyFuseRedeemFailed(uint256)"
+NAV_ZERO_BASELINE_CAP_EXCEEDED = "HyperCoreNavZeroBaselineCapExceeded(uint256,uint256)"
+DAO_FEE_PACKAGE_MISMATCH = (
+    "DaoFeePackageMismatch(uint256,(uint256,uint256,address),(uint256,uint256,address))"
+)
+AAVE_V4_NEGATIVE_BALANCE = "AaveV4BalanceFuseNegativeBalance(int256)"
 
 
 def _revert(signature: str, *args: object) -> bytes:
-    types = signature[signature.index("(") + 1 : -1]
-    payload = abi_encode(types.split(",") if types else [], list(args))
+    payload = abi_encode(split_param_types(signature), list(args))
     return keccak(text=signature)[:4] + payload
 
 
-def test_every_signature_is_canonical_and_registered():
-    assert list(FUSION_ERROR_SIGNATURES) == sorted(set(FUSION_ERROR_SIGNATURES))
-    for signature in FUSION_ERROR_SIGNATURES:
-        assert SIGNATURE.fullmatch(signature), signature
+@pytest.mark.parametrize(
+    "signatures",
+    [
+        pytest.param(FUSION_ERROR_SIGNATURES, id="current"),
+        pytest.param(RETIRED_FUSION_ERROR_SIGNATURES, id="retired"),
+    ],
+)
+def test_every_signature_is_canonical_and_registered(signatures: tuple[str, ...]):
+    assert list(signatures) == sorted(set(signatures))
+    canonical = _load_script()._CANONICAL
+    for signature in signatures:
+        assert canonical.fullmatch(signature), signature
+        # Also the selector-collision gate.  A failure here means two errors
+        # share a selector: drop the retired one from the generated file.
         name, types = CUSTOM_ERRORS[keccak(text=signature)[:4]]
         assert signature == f"{name}({','.join(types)})"
+
+
+def test_no_signature_is_both_current_and_retired():
+    assert not set(FUSION_ERROR_SIGNATURES) & set(RETIRED_FUSION_ERROR_SIGNATURES)
+
+
+def test_a_current_error_wins_a_selector_shared_with_a_retired_one(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(errors, "CUSTOM_ERRORS", {})
+    monkeypatch.setattr(
+        errors, "function_signature_to_4byte_selector", lambda _: b"\x00" * 4
+    )
+    errors._register_fusion_errors(retired=["Old(uint256)"], current=["New(address)"])
+    assert errors.CUSTOM_ERRORS == {b"\x00" * 4: ("New", ("address",))}
+
+
+def test_retired_and_current_errors_both_decode_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(errors, "CUSTOM_ERRORS", {})
+    errors._register_fusion_errors(
+        retired=["RetiredForTest(uint256)"], current=["CurrentForTest(address)"]
+    )
+    retired = _revert("RetiredForTest(uint256)", 7)
+    current = _revert("CurrentForTest(address)", CALLER)
+    assert _decode_revert_reason(retired) == "RetiredForTest(7)"
+    assert _decode_revert_reason(current) == f"CurrentForTest({CALLER})"
 
 
 @pytest.mark.parametrize(
@@ -55,11 +103,41 @@ def test_every_signature_is_canonical_and_registered():
             _revert("ERC20InsufficientBalance(address,uint256,uint256)", CALLER, 1, 2),
             f"ERC20InsufficientBalance({CALLER}, 1, 2)",
         ),
+        (
+            _revert(MOONWELL_REDEEM_FAILED, 9),
+            "MoonwellSupplyFuseRedeemFailed(9)",
+        ),
+        (
+            _revert(NAV_ZERO_BASELINE_CAP_EXCEEDED, 3, 2),
+            "HyperCoreNavZeroBaselineCapExceeded(3, 2)",
+        ),
+        (
+            _revert(DAO_FEE_PACKAGE_MISMATCH, 1, (2, 3, CALLER), (4, 5, CALLER)),
+            f"DaoFeePackageMismatch(1, (2, 3, {CALLER}), (4, 5, {CALLER}))",
+        ),
+        pytest.param(
+            _revert(AAVE_V4_NEGATIVE_BALANCE, -7),
+            "AaveV4BalanceFuseNegativeBalance(-7)",
+            id="retired",
+        ),
     ],
 )
 def test_vault_reverts_decode_by_name(data: bytes, expected: str):
     assert _decode_revert_reason(data) == expected
     assert _decode_revert(HexBytes(data), "execution reverted") == expected
+
+
+@pytest.mark.parametrize(
+    ("signature", "selector"),
+    [
+        (MOONWELL_REDEEM_FAILED, "4baee721"),
+        (NAV_ZERO_BASELINE_CAP_EXCEEDED, "e0f7ebe8"),
+        (DAO_FEE_PACKAGE_MISMATCH, "3fea9c06"),
+        (AAVE_V4_NEGATIVE_BALANCE, "edfe0763"),
+    ],
+)
+def test_the_signature_has_the_compiled_selector(signature: str, selector: str):
+    assert keccak(text=signature)[:4].hex() == selector
 
 
 def _load_script():
@@ -111,12 +189,280 @@ def test_the_generator_follows_imports_and_canonicalizes(tmp_path: Path):
     ]
 
 
-def test_the_generator_refuses_a_type_it_cannot_canonicalize(tmp_path: Path):
-    _write(tmp_path, "foundry.toml", "[profile.default]\nlibs = []\nremappings = []\n")
-    _write(
+def _collect_one(root: Path, source: str) -> list[str]:
+    _write(root, "foundry.toml", "[profile.default]\nlibs = []\nremappings = []\n")
+    _write(root, "contracts/A.sol", source)
+    return _load_script().collect(root)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "struct Pair { uint a; address b; }\ncontract A { error E(Pair p); }\n",
+            "E((uint256,address))",
+            id="flat",
+        ),
+        pytest.param(
+            "struct In { bool x; }\nstruct Out { In i; uint8 n; }\n"
+            "contract A { error E(uint256 k, Out o); }\n",
+            "E(uint256,((bool),uint8))",
+            id="nested",
+        ),
+        pytest.param(
+            "library L { struct Pair { int a; } }\ncontract A { error E(L.Pair p); }\n",
+            "E((int256))",
+            id="qualified",
+        ),
+        pytest.param(
+            "enum Kind { A }\ninterface IFoo {}\n"
+            "library L { struct In { bool x; } }\n"
+            "struct S { Kind k; IFoo f; L.In i; }\n"
+            "contract A { error E(S s); }\n",
+            "E((uint8,address,(bool)))",
+            id="enum-contract-and-qualified-fields",
+        ),
+        pytest.param(
+            "library L { struct Pair { int a; } }\n"
+            "library M { struct Pair { bool a; } }\n"
+            "contract A { error E(); }\n",
+            "E()",
+            id="unused-duplicate",
+        ),
+        pytest.param(
+            "library L { struct Pair { uint a; } }\n"
+            "library M { struct Pair { uint256 b; } }\n"
+            "contract A { error E(L.Pair p); }\n",
+            "E((uint256))",
+            id="identical-duplicate",
+        ),
+    ],
+)
+def test_the_generator_canonicalizes_structs(
+    tmp_path: Path, source: str, expected: str
+):
+    assert _collect_one(tmp_path, source) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("source", "match"),
+    [
+        pytest.param(
+            "library L { struct Pair { int a; } }\n"
+            "library M { struct Pair { bool a; } }\n"
+            "contract A { error E(L.Pair p); }\n",
+            "'Pair' has conflicting definitions",
+            id="used-duplicate",
+        ),
+        pytest.param(
+            "library L { struct Pair { int a; } }\n"
+            "library M { struct Pair { bool a; } }\n"
+            "struct Out { L.Pair p; }\n"
+            "contract A { error E(Out o); }\n",
+            "E -> Out: struct 'Pair' has conflicting definitions",
+            id="nested-conflict",
+        ),
+        pytest.param(
+            "contract Box {}\nlibrary L { struct Box { int a; } }\n"
+            "contract A { error E(Box b); }\n",
+            "'Box' is declared as struct, contract$",
+            id="struct-and-contract",
+        ),
+        pytest.param(
+            "enum Box { A }\nlibrary L { struct Box { int a; } }\n"
+            "contract A { error E(Box b); }\n",
+            "'Box' is declared as struct, enum$",
+            id="struct-and-enum",
+        ),
+        pytest.param(
+            "enum Box { A }\ncontract Box {}\ncontract A { error E(Box b); }\n",
+            "'Box' is declared as enum, contract$",
+            id="enum-and-contract",
+        ),
+        pytest.param(
+            "type Box is uint256;\nlibrary L { struct Box { int a; } }\n"
+            "contract A { error E(Box b); }\n",
+            "'Box' is declared as struct, user-defined value type$",
+            id="struct-and-value-type",
+        ),
+        pytest.param(
+            "type Price is uint256;\ncontract A { error E(Price p); }\n",
+            "no canonical form for parameter type 'Price'",
+            id="value-type",
+        ),
+        pytest.param(
+            "struct Pair { int a; }\ncontract A { error E(Pair[] p); }\n",
+            r"'Pair\[\]'",
+            id="struct-array",
+        ),
+        pytest.param(
+            "type Price is uint256;\nstruct Pair { Price p; }\n"
+            "contract A { error E(Pair p); }\n",
+            "E -> Pair: no canonical form for parameter type 'Price'",
+            id="unsupported-field",
+        ),
+    ],
+)
+def test_the_generator_refuses_a_type_it_cannot_canonicalize(
+    tmp_path: Path, source: str, match: str
+):
+    with pytest.raises(SystemExit, match=match):
+        _collect_one(tmp_path, source)
+
+
+def test_the_generator_matches_the_compiled_struct_error_selector(tmp_path: Path):
+    (signature,) = _collect_one(
         tmp_path,
-        "contracts/A.sol",
-        "struct Pair { uint256 a; }\ncontract A { error E(Pair p); }\n",
+        "library FusionFactoryStorageLib {\n"
+        "    struct FeePackage {\n"
+        "        uint256 managementFee;\n"
+        "        uint256 performanceFee;\n"
+        "        address feeRecipient;\n"
+        "    }\n"
+        "}\n"
+        "library FusionFactoryLogicLib {\n"
+        "    error DaoFeePackageMismatch(\n"
+        "        uint256 index,\n"
+        "        FusionFactoryStorageLib.FeePackage expected,\n"
+        "        FusionFactoryStorageLib.FeePackage actual\n"
+        "    );\n"
+        "}\n",
     )
-    with pytest.raises(SystemExit, match="Pair"):
-        _load_script().collect(tmp_path)
+    # The selector solc gives DaoFeePackageMismatch in the 2026-11-19 ipor-fusion
+    # contracts sync.
+    assert keccak(text=signature)[:4].hex() == "3fea9c06"
+
+
+@pytest.mark.parametrize(
+    ("previous", "current", "expected"),
+    [
+        pytest.param({"A()", "B()"}, {"A()"}, ["B()"], id="removed"),
+        pytest.param({"A()", "B()"}, {"A()", "B()"}, [], id="kept"),
+        pytest.param({"A()"}, {"A()", "C()"}, [], id="added"),
+    ],
+)
+def test_the_generator_retires_the_errors_the_source_lacks(
+    previous: set[str], current: set[str], expected: list[str]
+):
+    assert _load_script().retire(previous, current) == expected
+
+
+def test_the_generator_reads_an_output_without_a_retired_tuple(tmp_path: Path):
+    path = tmp_path / "fusion_errors.py"
+    path.write_text(
+        '"""Doc."""\n\nFUSION_ERROR_SIGNATURES: tuple[str, ...] = (\n    "A()",\n)\n'
+    )
+    assert _load_script().read_previous(path) == ({"A()"}, set())
+
+
+def test_the_generator_reads_only_the_two_tuples(tmp_path: Path):
+    path = tmp_path / "fusion_errors.py"
+    path.write_text(
+        "import os\n"
+        'HOME = os.environ.get("HOME")\n'
+        'FUSION_ERROR_SIGNATURES = ("A()",)\n'
+        'RETIRED_FUSION_ERROR_SIGNATURES = ("B()",)\n'
+    )
+    assert _load_script().read_previous(path) == ({"A()"}, {"B()"})
+
+
+def test_the_generator_reads_a_missing_output_as_empty(tmp_path: Path):
+    assert _load_script().read_previous(tmp_path / "absent.py") == (set(), set())
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        pytest.param(
+            'RETIRED_FUSION_ERROR_SIGNATURES = ("B()",)\n',
+            "no FUSION_ERROR_SIGNATURES$",
+            id="no-current",
+        ),
+        pytest.param(
+            "FUSION_ERROR_SIGNATURES: tuple[str, ...]\n",
+            "no FUSION_ERROR_SIGNATURES$",
+            id="bare-annotation",
+        ),
+        pytest.param(
+            "FUSION_ERROR_SIGNATURES = tuple(sorted([]))\n",
+            "FUSION_ERROR_SIGNATURES is not a literal",
+            id="call",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = "A()"\n',
+            "not a tuple of canonical signatures",
+            id="string",
+        ),
+        pytest.param(
+            "FUSION_ERROR_SIGNATURES = (1,)\n",
+            "not a tuple of canonical signatures",
+            id="not-str",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("A()",)\n'
+            "RETIRED_FUSION_ERROR_SIGNATURES = ('B(\"x\")',)\n",
+            "RETIRED_FUSION_ERROR_SIGNATURES is not a tuple of canonical signatures",
+            id="quote",
+        ),
+        pytest.param(
+            "FUSION_ERROR_SIGNATURES = {[]}\n",
+            "FUSION_ERROR_SIGNATURES is not a literal",
+            id="unhashable",
+        ),
+        pytest.param(
+            "FUSION_ERROR_SIGNATURES = (\n", "not Python source", id="syntax-error"
+        ),
+    ],
+)
+def test_the_generator_refuses_a_previous_output_it_cannot_trust(
+    tmp_path: Path, text: str, match: str
+):
+    path = tmp_path / "fusion_errors.py"
+    path.write_text(text)
+    with pytest.raises(SystemExit, match=match):
+        _load_script().read_previous(path)
+
+
+def test_the_committed_registry_is_what_the_generator_renders():
+    script = _load_script()
+    text = script._OUTPUT.read_text()
+    source = re.search(r"holds the errors of ipor-fusion (\S+)\.\n", text)
+    assert source is not None, "no source line in the docstring; did render change?"
+    rendered = script.render(
+        list(FUSION_ERROR_SIGNATURES),
+        list(RETIRED_FUSION_ERROR_SIGNATURES),
+        source.group(1),
+    )
+    assert rendered == text
+
+
+def test_the_generator_retires_what_a_regeneration_drops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    script = _load_script()
+    output = tmp_path / "fusion_errors.py"
+    output.write_text(script.render(["Kept()", "Dropped()"], ["Back()"], "old"))
+    monkeypatch.setattr(script, "_OUTPUT", output)
+    monkeypatch.setattr(script, "collect", lambda _root: ["Back()", "Kept()"])
+    monkeypatch.setattr(
+        sys, "argv", ["fusion_error_signatures.py", str(tmp_path), "--source", "new"]
+    )
+    script.main()
+    assert script.read_previous(output) == ({"Back()", "Kept()"}, {"Dropped()"})
+    assert "holds the errors of ipor-fusion new.\n" in output.read_text()
+
+
+@pytest.mark.parametrize(
+    ("current", "retired"),
+    [
+        pytest.param(["A()", "B(uint256)"], ["C(address)"], id="both"),
+        pytest.param(["A()"], [], id="none-retired"),
+    ],
+)
+def test_the_generator_reads_back_what_it_renders(
+    tmp_path: Path, current: list[str], retired: list[str]
+):
+    script = _load_script()
+    path = tmp_path / "fusion_errors.py"
+    path.write_text(script.render(current, retired, "abc123"))
+    assert script.read_previous(path) == (set(current), set(retired))

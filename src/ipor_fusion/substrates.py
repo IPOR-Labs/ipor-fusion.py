@@ -357,6 +357,7 @@ _HYPERCORE_CONFIG_KEYS = {
     9: "MaxNavJumpBps",
     10: "MaxMarkOracleDeviationBps",
     11: "NavJumpFloorUsd6",
+    12: "NavZeroBaselineCapUsd6",
 }
 # Keys the library keeps for their stable numbering; the fuses ignore them.
 _HYPERCORE_RESERVED_CONFIG_KEYS = frozenset({2, 5})
@@ -374,12 +375,14 @@ def _decode_hypercore(hex_str: str) -> SubstrateInfo:
       with 6 decimals, the low 120 bits are zero.
     - Destination (3): address in the low 20 bytes.
     - Builder (4): ``maxFeeRateDecibps << 160 | builder``.
-    - Config (5): ``key << 240 | uint240 value``. Keys 1..11 are
+    - Config (5): ``key << 240 | uint240 value``. Keys 1..12 are
       WindowTransferSeconds, WindowOrderSeconds (reserved, ignored),
       MaxUsdClassTransferUsd6, PerpDexIds (bitmap: bit i enables perp dex i),
       SettlementMode (reserved, ignored), SpotSendBridgeEnabled,
       TransferTimeoutSeconds, ActivationFeeAllowanceUsdcWei, MaxNavJumpBps,
-      MaxMarkOracleDeviationBps and NavJumpFloorUsd6.
+      MaxMarkOracleDeviationBps, NavJumpFloorUsd6 and NavZeroBaselineCapUsd6.
+      Any value of a known key decodes, as in ``decodeConfig``, including
+      values ``HyperCoreSubstrates.config`` refuses.
     - SendCap (6): ``tokenIndex << 128 | maxWei`` (Core wei).
     - PerpPositionCap (7): ``asset << 216 | maxPositionNotionalUsd6 << 128``,
       the low 128 bits zero.

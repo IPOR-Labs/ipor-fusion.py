@@ -5,13 +5,19 @@ import re
 from collections.abc import Iterable
 
 from eth_abi import decode as abi_decode
+from eth_abi import is_encodable_type
+from eth_abi.grammar import normalize
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 from web3.exceptions import TimeExhausted
 from web3.types import Nonce, TxParams, TxReceipt
 
-from ipor_fusion.fusion_errors import FUSION_ERROR_SIGNATURES
+from ipor_fusion.abi_signature import split_param_types
+from ipor_fusion.fusion_errors import (
+    FUSION_ERROR_SIGNATURES,
+    RETIRED_FUSION_ERROR_SIGNATURES,
+)
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.redaction import redact_provider_urls
 from ipor_fusion.types import TxHash
@@ -37,24 +43,42 @@ PANIC_SELECTOR = bytes.fromhex("4e487b71")
 #: Registered custom errors: selector -> (name, ABI parameter types).
 CUSTOM_ERRORS: dict[bytes, tuple[str, tuple[str, ...]]] = {}
 
-_SIGNATURE_RE = re.compile(r"^(\w+)\((.*)\)$")
+_SIGNATURE_RE = re.compile(r"^(\w+)\(.*\)$")
+_SPACE_AROUND_DELIMITERS = re.compile(r"\s*([(),\[\]])\s*")
 
 
 def register_custom_errors(signatures: Iterable[str]) -> None:
     """Register ``Name(type,type)`` custom error signatures so their revert
-    data decodes to ``Name(arg, arg)``. A later registration of the same
-    selector replaces the earlier one."""
+    data decodes to ``Name(arg, arg)``. A struct parameter is written as a
+    tuple type, ``Name((uint256,address),bool)``, and decodes to
+    ``Name((1, 0xAb...), true)``. An alias such as ``uint`` registers as its
+    canonical type. A type eth_abi cannot encode raises ``ValueError``. A
+    later registration of the same selector replaces the earlier one."""
     for signature in signatures:
-        match = _SIGNATURE_RE.fullmatch(signature.replace(" ", ""))
-        if match is None:
+        compact = _SPACE_AROUND_DELIMITERS.sub(r"\1", signature.strip())
+        match = _SIGNATURE_RE.fullmatch(compact)
+        if match is None or compact.endswith(",)"):
             raise ValueError(f"not a custom error signature: {signature!r}")
-        name, params = match.groups()
-        types = tuple(param for param in params.split(",") if param)
+        name = match.group(1)
+        types = tuple(split_param_types(compact))
+        if not all(is_encodable_type(abi_type) for abi_type in types):
+            raise ValueError(f"not a custom error signature: {signature!r}")
+        types = tuple(normalize(abi_type) for abi_type in types)
         canonical = f"{name}({','.join(types)})"
         CUSTOM_ERRORS[function_signature_to_4byte_selector(canonical)] = (name, types)
 
 
-register_custom_errors(FUSION_ERROR_SIGNATURES)
+def _register_fusion_errors(*, retired: Iterable[str], current: Iterable[str]) -> None:
+    # Current last: it keeps a selector shared with a retired error.  The
+    # shipped tuples share none (test_every_signature_is_canonical_and_registered
+    # fails on one).
+    register_custom_errors(retired)
+    register_custom_errors(current)
+
+
+_register_fusion_errors(
+    retired=RETIRED_FUSION_ERROR_SIGNATURES, current=FUSION_ERROR_SIGNATURES
+)
 
 
 def decode_custom_error(selector: bytes, payload: bytes) -> str | None:
@@ -74,6 +98,16 @@ def decode_custom_error(selector: bytes, payload: bytes) -> str | None:
 
 
 def _format_arg(abi_type: str, value: object) -> str:
+    if abi_type.endswith("]") and isinstance(value, (tuple, list)):
+        element_type = abi_type[: abi_type.rindex("[")]
+        return "[{}]".format(", ".join(_format_arg(element_type, v) for v in value))
+    if abi_type.startswith("(") and abi_type.endswith(")") and isinstance(value, tuple):
+        element_types = split_param_types(abi_type)
+        return "({})".format(
+            ", ".join(
+                _format_arg(t, v) for t, v in zip(element_types, value, strict=True)
+            )
+        )
     if abi_type == "address" and isinstance(value, str):
         return Web3.to_checksum_address(value)
     if isinstance(value, (bytes, bytearray)):
@@ -81,7 +115,7 @@ def _format_arg(abi_type: str, value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
-        return f'"{value}"'
+        return f'"{sanitize_onchain_text(value)}"'
     return str(value)
 
 

@@ -94,6 +94,7 @@ def test_hypercore_config_all_keys_and_uint240_value(value: int) -> None:
         "MaxNavJumpBps",
         "MaxMarkOracleDeviationBps",
         "NavJumpFloorUsd6",
+        "NavZeroBaselineCapUsd6",
     )
     for key in range(256):
         raw = _raw((5 << 248) | (key << 240) | value)
