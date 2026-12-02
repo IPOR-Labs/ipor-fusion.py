@@ -66,6 +66,14 @@ dev = [
     "hypothesis==6.170.15",
 ]
 
+[tool.uv]
+# Every resolution from a package index (uv lock, uv sync without --locked,
+# uv add, and the build requirements of uv build) only takes artifacts uploaded
+# at least 14 days earlier; an artifact without an upload time is rejected too.
+# Direct URLs, paths and find-links artifacts carry no upload time to check. It
+# does not cover GitHub actions, container images, `uvx` tools or uv itself.
+exclude-newer = "14 days"
+
 [tool.ruff]
 line-length = 88
 target-version = "py311"
@@ -142,8 +150,9 @@ fail_under = 98
 # `uv lock` re-locks the root package after the version stamp lands in
 # pyproject.toml; without it uv.lock keeps the pre-release version and every
 # PR after the release fails `uv sync --locked`. The refreshed uv.lock is
-# committed via `assets` below.
-build_command = "rm -rf dist/* .venv && pip install uv && uv lock && uv build"
+# committed via `assets` below. The uv pin matches `version` of every
+# astral-sh/setup-uv step in .github/workflows (tests/test_dependency_cutoff.py).
+build_command = "rm -rf dist/* .venv && pip install uv==0.13.8 && uv lock && uv build"
 logging_use_named_masks = true
 commit_parser = "conventional"
 major_on_zero = true
