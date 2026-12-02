@@ -172,10 +172,15 @@ def test_a_fixture_wheel_keeps_the_bytes_its_hash_was_advertised_for(
 ):
     # The index hashes a wheel for its page and builds it again for the
     # download; a ZIP member stamped with the wall clock would differ.
-    _, advertised = _wheel("aged", "1.0")
-    later = time.time() + 3600
-    monkeypatch.setattr(time, "time", lambda: later)
-    assert _wheel("aged", "1.0")[1] == advertised
+    # The local clock is set, not advanced: an hour later can read the same
+    # local time across a daylight-saving fold.
+    def build_at(local: tuple[int, int, int, int, int, int]) -> bytes:
+        clock = time.struct_time((*local, 0, 1, -1))
+        monkeypatch.setattr(time, "localtime", lambda *_: clock)
+        return _wheel("aged", "1.0")[1]
+
+    advertised = build_at((2021, 3, 4, 5, 6, 8))
+    assert build_at((2022, 9, 10, 11, 12, 14)) == advertised
 
 
 @pytest.fixture
