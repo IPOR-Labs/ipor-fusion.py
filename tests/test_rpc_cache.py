@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import _rpc_cache
+import _user_dirs
 import pytest
 import requests
 from _live import archive_context
@@ -534,7 +535,7 @@ def test_pinned_block(method, params, block):
 def _stored_call(monkeypatch, tmp_path) -> Path:
     """Point the cache at `tmp_path`, store one finalized-block `eth_call` in it
     and return the file it went to."""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setattr(_user_dirs, "OUTER", {"XDG_CACHE_HOME": str(tmp_path)})
     monkeypatch.delenv("IPOR_FUSION_TEST_RPC_CACHE", raising=False)
     _request(with_cache(_Network()), "eth_call", CALL)
     (entry,) = _entries(tmp_path)
@@ -651,7 +652,7 @@ class _ArchiveNode(_Network):
 def archive_node(monkeypatch, tmp_path) -> _ArchiveNode:
     """An `_ArchiveNode` behind every `HTTPProvider`, at `URL` in the env var
     `TEST_PROVIDER_URL`."""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setattr(_user_dirs, "OUTER", {"XDG_CACHE_HOME": str(tmp_path)})
     monkeypatch.setenv("TEST_PROVIDER_URL", URL)
     monkeypatch.delenv("IPOR_FUSION_TEST_RPC_CACHE", raising=False)
     monkeypatch.delenv("IPOR_FUSION_REQUIRE_LIVE", raising=False)

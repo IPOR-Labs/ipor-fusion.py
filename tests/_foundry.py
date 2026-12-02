@@ -19,6 +19,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from _user_dirs import expand_user, outer_environment
 from eth_abi import encode
 
 
@@ -141,7 +142,7 @@ def compile_foundry_contracts(
     dependency graph cannot drift between artifacts. ``optimizer_runs``
     overrides the profile's value, for a deployment built with other settings.
     """
-    root = Path(project_root).expanduser().resolve()
+    root = expand_user(project_root).resolve()
     if not root.is_dir():
         raise ValueError(f"Foundry project root is not a directory: {root}")
     requested = tuple(contracts)
@@ -168,10 +169,12 @@ def compile_foundry_contracts(
         command.extend(_build_options(offline, remappings, optimizer_runs))
         command.append("--")
         command.extend(source.relative_to(root).as_posix() for source in sources)
+        # forge finds its installed compilers under the user's own home.
+        outer = outer_environment(os.environ)
         environment = {
             key: value
             for key in ("HOME", "PATH", "SVM_HOME", "XDG_CACHE_HOME")
-            if (value := os.environ.get(key)) is not None
+            if (value := outer.get(key)) is not None
         }
         if profile is not None:
             environment["FOUNDRY_PROFILE"] = profile
@@ -215,7 +218,7 @@ def git_revision(project_root: str | Path) -> str:
     would move the compiled bytecode with whatever it happens to contain, and
     the test outcome with it, for reasons unrelated to the SDK.
     """
-    root = Path(project_root).expanduser().resolve()
+    root = expand_user(project_root).resolve()
     git = shutil.which("git")
     if git is None:
         raise SolidityCompilationError("git was not found on PATH")

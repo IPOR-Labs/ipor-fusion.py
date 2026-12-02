@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from _user_dirs import outer_environment
 
 ROOT = Path(__file__).resolve().parent.parent
 _PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
@@ -209,7 +210,12 @@ class _Project:
     def __init__(self, root: Path, index: _Index, tmp: Path) -> None:
         self.root = root
         self.index = index
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("UV_")}
+        # uv finds its installed interpreters under the user's own home.
+        self.env = {
+            name: value
+            for name, value in outer_environment(os.environ).items()
+            if not name.startswith("UV_")
+        }
         self.env |= {
             "UV_CACHE_DIR": str(tmp / "cache"),
             "UV_PYTHON_DOWNLOADS": "never",

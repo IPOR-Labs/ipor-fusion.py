@@ -48,12 +48,11 @@ from typing import Any, cast
 from urllib.parse import urlsplit
 
 import pytest
+from _user_dirs import outer_cache_home
 from web3 import HTTPProvider, Web3
 from web3.exceptions import Web3Exception
 from web3.providers import BaseProvider, JSONBaseProvider
 from web3.types import RPCEndpoint, RPCResponse
-
-from ipor_fusion.cache import default_cache_path
 
 #: Position of the block parameter, per cacheable method (`eth_getLogs`, whose
 #: blocks sit in a filter object, is handled in `pinned_block`).
@@ -109,8 +108,10 @@ def with_cache(provider: BaseProvider) -> BaseProvider:
 
 
 def cache_root() -> Path:
-    """`$XDG_CACHE_HOME/ipor-fusion/tests`, the test suite's caches."""
-    return default_cache_path().parent / "tests"
+    """`$XDG_CACHE_HOME/ipor-fusion/tests`, the test suite's caches, with the
+    variable as the run was started with: the suite itself runs with it pointed
+    at a temporary directory (`_user_dirs`), where nothing outlives the run."""
+    return outer_cache_home() / "ipor-fusion" / "tests"
 
 
 def cache_dir() -> Path:

@@ -47,6 +47,17 @@ never with a script. The preflight refuses a partial run (`-k`, `-m`, paths,
 starts the real `fusion-mcp` over stdio: anything a tool writes to stdout
 breaks the protocol for every client, so logs and diagnostics go to stderr.
 
+**User directories.** The suite runs with `HOME`, `XDG_CONFIG_HOME` and
+`XDG_CACHE_HOME` pointed at a temporary directory (`tests/_user_dirs.py`,
+imported by `conftest.py` before anything of `ipor_fusion`), so a test that
+redirects nothing still cannot read or overwrite `~/.config/ipor-fusion/` or the
+contract cache; `tests/test_user_dirs.py` fails when that is lost.
+`cli/config_store.py` resolves its path at import, so `monkeypatch.setenv` does
+not move it: a test redirects the config with `monkeypatch.setattr` on
+`CONFIG_DIR` / `CONFIG_FILE`. The RPC response cache below and the external
+tools (`forge`, `uv`) keep the variables the run was started with
+(`_user_dirs.OUTER`).
+
 **Golden output.** The exact text of `fusion vault info` (text and `--json`),
 `fusion market morpho-blue|meta-morpho --json`, `fusion vault oracle-mapping
 --json` and the matching MCP tools (`vault_info`, `market_morpho_blue`,

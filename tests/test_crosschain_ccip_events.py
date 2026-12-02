@@ -12,10 +12,10 @@ import os
 import re
 import shutil
 import subprocess
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from _user_dirs import expand_user
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector, keccak
 from web3 import Web3
@@ -330,7 +330,7 @@ def _ccip_sources() -> list[str]:
     git = shutil.which("git")
     if git is None:
         pytest.skip("git not found on PATH")
-    root = Path(contracts_dir).expanduser()
+    root = expand_user(contracts_dir)
     completed = subprocess.run(  # noqa: S603 - resolved via shutil.which
         [git, "-C", str(root), "rev-parse", "HEAD"],
         capture_output=True,

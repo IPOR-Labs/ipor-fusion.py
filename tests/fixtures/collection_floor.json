@@ -330,6 +330,17 @@
       "test_the_configuration_is_the_reviewed_one"
     ]
   },
+  "tests/test_user_dirs.py": {
+    "min_items": 15,
+    "functions": [
+      "test_the_config_of_the_test_before_is_gone",
+      "test_the_override_ran_before_ipor_fusion_was_imported",
+      "test_the_sdk_resolves_its_paths_inside_the_temporary_root",
+      "test_the_temporary_root_is_not_a_user_directory",
+      "test_the_variables_point_into_the_temporary_root",
+      "test_unset_xdg_variables_fall_back_inside_the_temporary_root"
+    ]
+  },
   "tests/test_vault_info_fetched_golden.py": {
     "min_items": 3,
     "functions": [

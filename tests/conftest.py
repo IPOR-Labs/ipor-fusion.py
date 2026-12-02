@@ -1,3 +1,10 @@
+"""Suite-wide fixtures and hooks.
+
+`_user_dirs` is imported for its effect, before `_live`, `_rpc_cache` and
+``ipor_fusion``: it points the user's config and cache directories at a
+temporary one (``test_user_dirs.py`` holds the order).
+"""
+
 import importlib.util
 import os
 from collections.abc import Callable
@@ -6,6 +13,7 @@ from types import ModuleType
 from unittest.mock import patch
 
 import _collection_floor
+import _user_dirs
 import pytest
 from _live import provider_url, unavailable
 from _multicall import SequentialMulticall
@@ -61,6 +69,14 @@ def load_example() -> Callable[[str], ModuleType]:
         return module
 
     return _load
+
+
+@pytest.fixture(autouse=True)
+def _no_config_is_left_behind():
+    """A test that writes the default config location, having redirected
+    nothing, leaves no config for the next one to read."""
+    yield
+    _user_dirs.clear_config()
 
 
 @pytest.fixture(autouse=True, scope="session")
