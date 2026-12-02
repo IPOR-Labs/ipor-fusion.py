@@ -184,17 +184,19 @@ checkout's default profile), the pending reader included.
   `uv.lock`; `pyright` is pinned exactly. `certifi` is the deliberate exception: it
   is calendar-versioned, and its floor only forces a CA bundle with recent revocations.
 - Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
-  resolution in the project (`uv lock`, `uv add`, the build requirements of `uv
-  build`) take only artifacts uploaded at least 14 days earlier, and refuse an
+  resolution from a package index in the project (`uv lock`, `uv add`, the build
+  requirements of `uv build`) take only artifacts uploaded at least 14 days earlier, and refuse an
   artifact without an upload time; `tests/test_dependency_cutoff.py` proves it
   against a local index. `uv.lock` records the span, not a date, so it stays
   valid as time passes. A release fixing a critical vulnerability that is younger
   than that goes in through `exclude-newer-package` for that one package, with
-  the advisory in the PR, never by dropping the cutoff. It covers PyPI packages
-  resolved by uv in this project only: not `uvx` (which ignores `[tool.uv]`, so
-  each workflow `uvx` passes `--exclude-newer` itself), not the uv binary, GitHub
-  actions, container images or pre-commit hooks; those are pinned and dated by
-  hand.
+  the advisory in the PR, never by dropping the cutoff. It covers index packages
+  resolved by uv in this project only: not direct URL, path or find-links
+  dependencies, not `uvx` (which ignores `[tool.uv]`, so each workflow `uvx`
+  passes `--exclude-newer` itself), not the uv binary, GitHub actions, container
+  images or pre-commit hooks. Those are checked by hand when pinned; inputs a
+  pinned action resolves itself (the semantic-release image's base image and
+  Python packages) are not covered at all.
 - English only, US spelling, in code, comments, docstrings and user-facing
   strings (`field_docs.py` ships as API documentation). Comments only for edge
   cases and non-obvious logic.

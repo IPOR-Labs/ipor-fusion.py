@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 import zipfile
 from collections.abc import Iterator
@@ -50,6 +51,10 @@ class Artifact:
     uploaded: datetime | None
 
 
+# A fixed member time keeps each wheel's bytes, and so its hash, stable.
+_ZIP_TIME = (2020, 1, 1, 0, 0, 0)
+
+
 def _wheel(name: str, version: str) -> tuple[str, bytes]:
     filename = f"{name}-{version}-py3-none-any.whl"
     dist_info = f"{name}-{version}.dist-info"
@@ -67,13 +72,15 @@ def _wheel(name: str, version: str) -> tuple[str, bytes]:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for path, content in files.items():
-            archive.writestr(path, content)
+            archive.writestr(zipfile.ZipInfo(path, _ZIP_TIME), content)
             digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest())
             record.append(
                 f"{path},sha256={digest.rstrip(b'=').decode()},{len(content)}"
             )
         record.append(f"{dist_info}/RECORD,,")
-        archive.writestr(f"{dist_info}/RECORD", "\n".join(record) + "\n")
+        archive.writestr(
+            zipfile.ZipInfo(f"{dist_info}/RECORD", _ZIP_TIME), "\n".join(record) + "\n"
+        )
     return filename, buffer.getvalue()
 
 
@@ -158,6 +165,17 @@ class _Index:
                 pass
 
         return Handler
+
+
+def test_a_fixture_wheel_keeps_the_bytes_its_hash_was_advertised_for(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # The index hashes a wheel for its page and builds it again for the
+    # download; a ZIP member stamped with the wall clock would differ.
+    _, advertised = _wheel("aged", "1.0")
+    later = time.time() + 3600
+    monkeypatch.setattr(time, "time", lambda: later)
+    assert _wheel("aged", "1.0")[1] == advertised
 
 
 @pytest.fixture

@@ -67,10 +67,11 @@ dev = [
 ]
 
 [tool.uv]
-# Every resolution (uv lock, uv sync without --locked, uv add, and the build
-# requirements of uv build) only takes artifacts uploaded at least 14 days
-# earlier; an artifact without an upload time is rejected too. It does not
-# cover GitHub actions, container images, `uvx` tools or the uv binary itself.
+# Every resolution from a package index (uv lock, uv sync without --locked,
+# uv add, and the build requirements of uv build) only takes artifacts uploaded
+# at least 14 days earlier; an artifact without an upload time is rejected too.
+# Direct URLs, paths and find-links artifacts carry no upload time to check. It
+# does not cover GitHub actions, container images, `uvx` tools or uv itself.
 exclude-newer = "14 days"
 
 [tool.ruff]

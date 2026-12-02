@@ -65,8 +65,9 @@
     ]
   },
   "tests/test_dependency_cutoff.py": {
-    "min_items": 12,
+    "min_items": 13,
     "functions": [
+      "test_a_fixture_wheel_keeps_the_bytes_its_hash_was_advertised_for",
       "test_a_lock_stays_valid_as_newer_versions_age_in",
       "test_adding_the_cutoff_invalidates_a_lock_made_without_it",
       "test_every_workflow_and_the_release_container_pin_one_uv",
