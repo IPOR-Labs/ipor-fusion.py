@@ -105,7 +105,11 @@ class PricedAmountJson(AmountJson):
 
 
 class DeltaJson(UsdAmountJson):
-    """The reconciliation delta; ``formatted`` is its absolute value."""
+    """The reconciliation delta; ``formatted`` is its absolute value.
+
+    ``percent`` is also 0.0 when ``totalAssets`` is 0 and ``raw`` is not, where
+    no percentage exists (``Reconciliation.delta_percent_or_none`` is ``None``).
+    """
 
     percent: float
 

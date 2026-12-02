@@ -91,11 +91,13 @@ def _print_reconciliation(data: VaultData, validation: VaultValidation) -> None:
     click.echo(f"  Sum:                  {fmt_sum} {sym}{usd_sum}")
     click.echo(f"  On-chain totalAssets: {fmt_onchain} {sym}{usd_onchain}")
     sign = "+" if recon.delta >= 0 else "-"
+    percent = recon.delta_percent_or_none
     delta_line = (
         f"  Delta:                {sign}{fmt_delta} {sym}"
-        f"{usd_delta}   ({recon.delta_percent:.2f}%)"
+        f"{usd_delta}   ({'n/a' if percent is None else f'{percent:.2f}%'})"
     )
-    if recon.delta_percent > 1.0:
+    # Same boundary as the total_assets_reconciliation finding.
+    if percent is None or percent >= 1.0:
         click.secho(f"{delta_line} !!! MISMATCH", fg="red")
     else:
         click.echo(delta_line)
