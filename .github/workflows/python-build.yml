@@ -68,6 +68,9 @@ jobs:
         # from tag: v5.4.2
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
         with:
+          # Same uv as the release container (pyproject.toml build_command).
+          version: "0.13.8"
+          checksum: "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91"
           python-version: ${{ inputs.python-version }}
           enable-cache: true
 

@@ -101,6 +101,9 @@ jobs:
         # from tag: v5.4.2
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
         with:
+          # Same uv as the release container (pyproject.toml build_command).
+          version: "0.13.8"
+          checksum: "5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91"
           python-version: ${{ inputs.python-version }}
           enable-cache: true
 
@@ -248,6 +251,7 @@ jobs:
       # grows with every push to main. `--print` changes nothing in the repo
       # but writes its own outputs when it sees GITHUB_OUTPUT, hence `env -u`.
       # Keep its version in step with the semantic-release action above.
+      # uvx ignores [tool.uv] in pyproject.toml, so the cutoff is passed here.
       - name: Version dev build
         if: inputs.publish-enabled && inputs.dev-build
         id: release-dev
@@ -255,7 +259,7 @@ jobs:
           # A stable release pushes the branch before its tag; the push run
           # must not miss that tag and rebuild the released version as dev.
           git fetch --quiet --force --tags origin
-          NEXT=$(env -u GITHUB_OUTPUT uvx --from "python-semantic-release==10.5.3" semantic-release version --print)
+          NEXT=$(env -u GITHUB_OUTPUT uvx --exclude-newer "14 days" --from "python-semantic-release==10.5.3" semantic-release version --print)
           LAST=$(git describe --tags --abbrev=0 --match 'v*')
           if [ "v${NEXT}" = "${LAST}" ]; then
             echo "No releasable commit since ${LAST}: no dev build."
