@@ -96,7 +96,12 @@ class Amount(_Sparse):
 
 class AmountWithPercent(Amount):
     percent: float | None = Field(
-        default=None, description="Delta as percent of on-chain total."
+        default=None,
+        description=(
+            "abs(delta) as a percent of on-chain totalAssets. Also 0.0 when "
+            "totalAssets is 0 and delta.raw is not, where no percentage exists: "
+            "read delta.raw before treating 0.0 as agreement."
+        ),
     )
 
 

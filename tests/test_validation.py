@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -71,6 +72,7 @@ ROUNDED_BALANCE = 3663278943628990
 ROUNDED_PRICE = 2269.8825
 ROUNDED_CACHE = 3204535051949216
 WAD = 10**18
+UINT256_MAX = 2**256 - 1
 
 
 def _substrate(address: str) -> bytes:
@@ -744,6 +746,72 @@ class TestZeroTotalAssets:
             assert [(f.severity, f.message.endswith("(n/a)")) for f in findings] == [
                 ("warning", True)
             ]
+
+    @pytest.mark.parametrize(
+        "state,balance,delta",
+        [
+            (State(total_assets=0), 2 * WAD, 2 * WAD),
+            (
+                State(
+                    total_assets=0,
+                    unrealized_management_fee=5 * WAD,
+                    stored_markets_total=2 * WAD,
+                ),
+                1 * WAD,
+                -1 * WAD,
+            ),
+        ],
+        ids=["positive", "negative"],
+    )
+    def test_a_nonzero_delta_against_zero_has_no_percent(
+        self, state: State, balance: int, delta: int
+    ):
+        recon = validate(state, balance).reconciliation
+        assert recon.delta == delta
+        assert recon.delta_percent_or_none is None
+        assert recon.delta_percent == 0.0
+
+    def test_zero_against_zero_is_agreement(self):
+        assert (
+            validate(State(total_assets=0), 0).reconciliation.delta_percent_or_none
+            == 0.0
+        )
+
+    @given(
+        total_assets=st.one_of(st.just(0), st.integers(0, UINT256_MAX)),
+        per_market=st.one_of(st.just(0), st.integers(0, UINT256_MAX)),
+        underlying=st.integers(0, UINT256_MAX),
+        stored=st.one_of(st.none(), st.integers(0, UINT256_MAX)),
+        fee=st.one_of(st.none(), st.integers(0, UINT256_MAX)),
+    )
+    def test_percent_is_none_exactly_when_undefined(
+        self,
+        total_assets: int,
+        per_market: int,
+        underlying: int,
+        stored: int | None,
+        fee: int | None,
+    ):
+        # The accessor is None iff totalAssets is 0 and the reconciled sum is
+        # not; otherwise it is |sum - totalAssets| / totalAssets * 100 (0 for
+        # zero against zero), checked against exact rational arithmetic.
+        state = State(
+            total_assets=total_assets,
+            underlying_balance_on_vault=underlying,
+            stored_markets_total=stored,
+            unrealized_management_fee=fee,
+        )
+        recon = validate(state, per_market).reconciliation
+        percent = recon.delta_percent_or_none
+        gap = recon.sum - total_assets
+        if total_assets == 0:
+            assert (percent is None) == (gap != 0)
+            if gap == 0:
+                assert percent == 0.0
+        else:
+            assert percent == pytest.approx(
+                float(Fraction(abs(gap), total_assets) * 100), rel=1e-12
+            )
 
 
 class TestReadErc20Holdings:

@@ -1,3 +1,4 @@
+import dataclasses
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -1242,6 +1243,63 @@ class TestPrintReconciliation:
         _print_reconciliation(data, validate(data, 80 * 10**18, erc20))
         captured = capsys.readouterr()
         assert "MISMATCH" in captured.out
+
+    @staticmethod
+    def _delta_line(capsys, total_assets: int, balance: int, delta: int) -> str:
+        data = VaultData(
+            vault=ADDR_1,
+            chain_id=ChainId(1),
+            block_number=1,
+            is_latest=True,
+            block_timestamp=0,
+            share_decimals=18,
+            asset_decimals=18,
+            total_assets=total_assets,
+            total_supply=0,
+            supply_cap=0,
+            asset=ADDR_2,
+            asset_symbol="WETH",
+            access_manager=ADDR_1,
+            price_oracle=ADDR_1,
+            rewards_manager=None,
+            withdraw_manager=None,
+            asset_price_usd=None,
+            fuses=[],
+            balance_fuses=[],
+            instant_fuses=[],
+        )
+        validation = validate(data, balance)
+        # A negative sum against zero needs fee netting over drifted caches;
+        # the delta itself is what the line renders.
+        validation = dataclasses.replace(
+            validation,
+            reconciliation=dataclasses.replace(
+                validation.reconciliation, delta=Amount(delta)
+            ),
+        )
+        _print_reconciliation(data, validation)
+        (line,) = [
+            line for line in capsys.readouterr().out.splitlines() if "Delta:" in line
+        ]
+        return line
+
+    @pytest.mark.parametrize("delta", [2 * 10**18, -2 * 10**18])
+    def test_a_delta_against_zero_total_assets_is_na(self, capsys, delta: int):
+        line = self._delta_line(capsys, 0, max(delta, 0), delta)
+        assert line.endswith("(n/a) !!! MISMATCH")
+
+    def test_zero_against_zero_is_agreement(self, capsys):
+        line = self._delta_line(capsys, 0, 0, 0)
+        assert line.endswith("(0.00%)")
+
+    @pytest.mark.parametrize(
+        "delta,mismatch", [(99, False), (100, True), (-99, False), (-100, True)]
+    )
+    def test_mismatch_from_one_percent_like_the_finding(
+        self, capsys, delta: int, mismatch: bool
+    ):
+        line = self._delta_line(capsys, 10_000, 10_000 + delta, delta)
+        assert line.endswith("!!! MISMATCH") is mismatch
 
 
 @pytest.mark.usefixtures("sequential_multicall")

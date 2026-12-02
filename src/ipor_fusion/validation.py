@@ -224,6 +224,8 @@ class Reconciliation:
     on_chain_total_assets_usd: float | None
     delta: Amount
     delta_usd: float
+    # abs(delta) as a percent of totalAssets; 0.0 also when totalAssets is 0
+    # and delta is not, where it is undefined: see delta_percent_or_none.
     delta_percent: float
     # sharesToRelease of the WithdrawManager converted to assets.
     pending_withdrawals: Amount
@@ -232,6 +234,15 @@ class Reconciliation:
     # balance: the global market total the vault
     # stores, which per-market caches drift from after partial refreshes.
     implied_market_total: Amount
+
+    @property
+    def delta_percent_or_none(self) -> float | None:
+        """``delta_percent``, or ``None`` when ``totalAssets`` is 0 and the
+        delta is not: no percentage exists there. Zero against zero is 0.0,
+        agreement."""
+        if self.on_chain_total_assets == 0 and self.delta != 0:
+            return None
+        return self.delta_percent
 
     @property
     def market_storage_divergence(self) -> Amount:
