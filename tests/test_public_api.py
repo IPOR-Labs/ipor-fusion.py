@@ -893,6 +893,7 @@ _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
             "EulerV2BorrowFuse",
             "EulerV2CollateralFuse",
             "EulerV2ControllerFuse",
+            "EulerV2Substrate",
             "EulerV2SupplyFuse",
             "EulerV2SwapDeployFuse",
             "EulerV2SwapReconfigureFuse",

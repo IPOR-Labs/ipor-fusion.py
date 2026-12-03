@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from eth_typing import HexAddress
 
+from ipor_fusion.fuses.euler_v2 import EulerV2Substrate
 from ipor_fusion.fuses.hypercore import (
     is_hip3_asset,
     is_native_perp_asset,
@@ -191,24 +192,20 @@ def _decode_aave_v4(hex_str: str) -> SubstrateInfo:
 
 
 def _decode_euler_v2(hex_str: str) -> SubstrateInfo:
-    """Decode eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72.
+    """Decode an `EulerFuseLib.substrateToBytes32` word through
+    `EulerV2Substrate.from_bytes`, whose class docstring gives the layout.
 
-    Source: EulerFuseLib.substrateToBytes32 — address occupies the high 20 bytes
-    (left-aligned), followed by three 1-byte flags. Decoding via the generic
-    plain-address path silently produces a malformed address (last 20 bytes are
-    flag bytes + zero padding).
+    The vault address is left-aligned in the word, so the plain-address path
+    would read flag bytes and zero padding as the address.
     """
-    addr = _address(hex_str[0:40])
-    is_collateral = (int(hex_str[40:42], 16) & 0x01) == 1
-    can_borrow = (int(hex_str[42:44], 16) & 0x01) == 1
-    sub_account = f"0x{hex_str[44:46]}"
+    substrate = EulerV2Substrate.from_bytes(bytes.fromhex(hex_str))
     return SubstrateInfo(
-        address=addr,
+        address=parse_hex_address(substrate.euler_vault),
         type_label="EULER_VAULT",
         extra={
-            "is_collateral": str(is_collateral),
-            "can_borrow": str(can_borrow),
-            "sub_account": sub_account,
+            "is_collateral": str(substrate.is_collateral),
+            "can_borrow": str(substrate.can_borrow),
+            "sub_account": f"0x{substrate.sub_account_id:02x}",
         },
     )
 

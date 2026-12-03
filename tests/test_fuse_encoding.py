@@ -1460,6 +1460,18 @@ class TestEulerSubstrate:
                 sub_account=256,
             )
 
+    @pytest.mark.parametrize(
+        "euler_vault", ["0x1234", "0x" + TOKEN_A[2:].swapcase(), TOKEN_A[2:]]
+    )
+    def test_rejects_a_vault_that_is_not_an_address(self, euler_vault):
+        with pytest.raises(ValueError, match="address"):
+            euler_substrate(
+                euler_vault=euler_vault,
+                is_collateral=True,
+                can_borrow=True,
+                sub_account=0,
+            )
+
 
 class TestEulerV2SupplyFuse:
     def test_supply(self):

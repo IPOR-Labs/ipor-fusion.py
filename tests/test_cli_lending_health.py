@@ -12,10 +12,10 @@ from web3 import Web3
 from web3.exceptions import ContractLogicError, Web3RPCError, Web3ValueError
 
 from ipor_fusion.cli.vault_markets_view import _index_lending_health
-from ipor_fusion.fuses.euler_v2 import euler_substrate
+from ipor_fusion.fuses.euler_v2 import EulerV2Substrate, euler_substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
-from ipor_fusion.readers.euler_v2 import EULER_USD_UNIT_OF_ACCOUNT, EulerV2Substrate
+from ipor_fusion.readers.euler_v2 import EULER_USD_UNIT_OF_ACCOUNT
 from ipor_fusion.readers.lending_health import (
     AAVE_V3_MARKET_IDS,
     AAVE_V3_POOL,
@@ -1340,6 +1340,29 @@ class TestEulerV2Substrate:
                 is_collateral=False,
                 can_borrow=True,
                 sub_account_id=sub_account_id,
+            )
+
+    def test_holds_the_vault_address_checksummed(self):
+        substrate = EulerV2Substrate(
+            euler_vault=EULER_BORROW.lower(),
+            is_collateral=False,
+            can_borrow=True,
+            sub_account_id=1,
+        )
+        assert substrate.euler_vault == EULER_BORROW
+        assert EulerV2Substrate.from_bytes(substrate.to_bytes()) == substrate
+
+    @pytest.mark.parametrize(
+        "euler_vault",
+        ["0x1234", EULER_BORROW + "00", "vault", "0x" + EULER_BORROW[2:].swapcase()],
+    )
+    def test_rejects_a_vault_that_is_not_an_address(self, euler_vault):
+        with pytest.raises(ValueError, match="address"):
+            EulerV2Substrate(
+                euler_vault=euler_vault,
+                is_collateral=False,
+                can_borrow=True,
+                sub_account_id=1,
             )
 
 

@@ -213,6 +213,17 @@ def test_crosschain_decoder_flags_exactly_the_grants_no_fuse_can_match(
         assert info.extra == {"chain_id": str(chain_id)}
 
 
+def _euler_word(vault, collateral_byte, borrow_byte, sub_account) -> bytes:
+    """`EulerFuseLib.substrateToBytes32` built by hand: vault<<96 |
+    isCollateral<<88 | canBorrow<<80 | subAccounts<<72, i.e. these bytes from
+    the top. The SDK's codec would round-trip a layout bug it shares."""
+    return (
+        bytes.fromhex(vault[2:])
+        + bytes([collateral_byte, borrow_byte, sub_account])
+        + bytes(9)
+    )
+
+
 @given(
     vault=addresses,
     is_collateral=st.booleans(),
@@ -228,13 +239,7 @@ def test_crosschain_decoder_flags_exactly_the_grants_no_fuse_can_match(
 def test_euler_substrate_matches_solidity_layout_and_decodes_back(
     vault, is_collateral, can_borrow, sub_account
 ):
-    # EulerFuseLib.substrateToBytes32: vault<<96 | isCollateral<<88 |
-    # canBorrow<<80 | subAccounts<<72, i.e. these bytes from the top.
-    expected = (
-        bytes.fromhex(vault[2:])
-        + bytes([is_collateral, can_borrow, sub_account])
-        + bytes(9)
-    )
+    expected = _euler_word(vault, is_collateral, can_borrow, sub_account)
 
     raw = euler_substrate(
         euler_vault=vault,
@@ -261,12 +266,7 @@ def test_euler_substrate_matches_solidity_layout_and_decodes_back(
 def test_euler_v2_substrate_decodes_the_solidity_layout(
     euler_vault, collateral_byte, borrow_byte, sub_account_id, plasma_vault
 ):
-    # Built by hand: the fuse encoder would round-trip a layout bug it shares.
-    raw = (
-        bytes.fromhex(euler_vault[2:])
-        + bytes([collateral_byte, borrow_byte, sub_account_id])
-        + bytes(9)
-    )
+    raw = _euler_word(euler_vault, collateral_byte, borrow_byte, sub_account_id)
 
     substrate = EulerV2Substrate.from_bytes(raw)
 
@@ -284,6 +284,28 @@ def test_euler_v2_substrate_decodes_the_solidity_layout(
     assert bytes.fromhex(account[2:]) == vault_bytes[:19] + bytes(
         [vault_bytes[19] ^ sub_account_id]
     )
+
+
+@given(
+    euler_vault=addresses,
+    is_collateral=st.booleans(),
+    can_borrow=st.booleans(),
+    sub_account_id=st.integers(min_value=0, max_value=0xFF),
+)
+def test_euler_v2_substrate_round_trips_through_its_bytes(
+    euler_vault, is_collateral, can_borrow, sub_account_id
+):
+    substrate = EulerV2Substrate(
+        euler_vault=euler_vault,
+        is_collateral=is_collateral,
+        can_borrow=can_borrow,
+        sub_account_id=EulerSubAccountId(sub_account_id),
+    )
+
+    assert substrate.to_bytes() == _euler_word(
+        euler_vault, is_collateral, can_borrow, sub_account_id
+    )
+    assert EulerV2Substrate.from_bytes(substrate.to_bytes()) == substrate
 
 
 @given(raw=st.binary(max_size=64).filter(lambda raw: len(raw) != 32))

@@ -5,6 +5,9 @@ Mirrors the Solidity `EulerV2SupplyFuse` and `EulerV2SwapDeployFuse`
 pool deployment: the caller must pass a `predicted_pool` equal to
 `factory.computePoolAddress(static_params, salt)` whose low 14 address bits
 satisfy the Uniswap-v4 hook-flag constraint (salt mined off-chain).
+
+The module also holds the market-11 substrate codec: `EulerV2Substrate` and
+its encoder `euler_substrate`.
 """
 
 from __future__ import annotations
@@ -12,9 +15,68 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
+from web3 import Web3
 
 from ipor_fusion.fuses.base import Fuse, FuseAction
-from ipor_fusion.types import Amount
+from ipor_fusion.types import Amount, EulerSubAccountId, parse_checksum_address
+
+
+@dataclass(frozen=True, slots=True)
+class EulerV2Substrate:
+    """A decoded Euler V2 market substrate (`EulerFuseLib.EulerSubstrate`).
+
+    Its bytes32 form is `EulerFuseLib.substrateToBytes32`:
+    `eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72`,
+    with bits 0-71 zero.
+
+    Raises ``ValueError`` unless ``euler_vault`` is an address
+    `parse_checksum_address` accepts and ``sub_account_id`` fits in a byte.
+    """
+
+    euler_vault: ChecksumAddress
+    is_collateral: bool
+    can_borrow: bool
+    sub_account_id: EulerSubAccountId
+
+    def __post_init__(self) -> None:
+        _validate_sub_account(self.sub_account_id, "sub_account_id")
+        # Checksummed once here, so equal addresses give equal instances.
+        object.__setattr__(
+            self, "euler_vault", parse_checksum_address(self.euler_vault)
+        )
+
+    @classmethod
+    def from_bytes(cls, substrate: bytes) -> EulerV2Substrate:
+        """Inverse of `EulerFuseLib.substrateToBytes32` (layout in the class
+        docstring).
+
+        Raises ``ValueError`` unless ``substrate`` is 32 bytes."""
+        if len(substrate) != 32:
+            raise ValueError(f"an Euler V2 substrate is 32 bytes, got {len(substrate)}")
+        word = int.from_bytes(substrate, "big")
+        return cls(
+            euler_vault=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            is_collateral=bool(word >> 88 & 0x01),
+            can_borrow=bool(word >> 80 & 0x01),
+            sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
+        )
+
+    def to_bytes(self) -> bytes:
+        """`EulerFuseLib.substrateToBytes32`: the canonical 32-byte word (layout
+        in the class docstring)."""
+        word = (
+            (int(self.euler_vault, 16) << 96)
+            | ((1 if self.is_collateral else 0) << 88)
+            | ((1 if self.can_borrow else 0) << 80)
+            | (self.sub_account_id << 72)
+        )
+        return word.to_bytes(32, "big")
+
+    def sub_account(self, plasma_vault: ChecksumAddress) -> ChecksumAddress:
+        """`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id."""
+        return Web3.to_checksum_address(
+            f"0x{int(plasma_vault, 16) ^ self.sub_account_id:040x}"
+        )
 
 
 def euler_substrate(
@@ -26,24 +88,23 @@ def euler_substrate(
 ) -> bytes:
     """Pack an Euler `EulerSubstrate` into its bytes32 market-substrate form.
 
-    Layout matches `EulerFuseLib.substrateToBytes32`:
-    `eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72`.
+    The layout is `EulerFuseLib.substrateToBytes32`, as `EulerV2Substrate`
+    describes it. Raises ``ValueError`` on an ``euler_vault`` that
+    `parse_checksum_address` refuses or a ``sub_account`` outside 0-255.
     """
+    # Checked here too, so the error names this function's argument.
     _validate_sub_account(sub_account)
-    value = (
-        (int(euler_vault, 16) << 96)
-        | ((1 if is_collateral else 0) << 88)
-        | ((1 if can_borrow else 0) << 80)
-        | (sub_account << 72)
-    )
-    return value.to_bytes(32, "big")
+    return EulerV2Substrate(
+        euler_vault=euler_vault,
+        is_collateral=is_collateral,
+        can_borrow=can_borrow,
+        sub_account_id=EulerSubAccountId(sub_account),
+    ).to_bytes()
 
 
-def _validate_sub_account(sub_account: int) -> None:
+def _validate_sub_account(sub_account: int, name: str = "sub_account") -> None:
     if not 0 <= sub_account <= 0xFF:
-        raise ValueError(
-            f"sub_account must be a single byte (0-255), got {sub_account}"
-        )
+        raise ValueError(f"{name} must be a single byte (0-255), got {sub_account}")
 
 
 def _sub_account_byte(sub_account: int) -> bytes:

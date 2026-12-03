@@ -30,13 +30,13 @@ from web3.exceptions import (
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.fuses.euler_v2 import EulerV2Substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
 from ipor_fusion.readers.aave_v4 import AaveV4OracleReader, AaveV4SpokeReader
 from ipor_fusion.readers.compound_v3 import COMET_PRICE_SCALE, CompoundV3Reader
 from ipor_fusion.readers.euler_v2 import (
     EULER_USD_UNIT_OF_ACCOUNT,
-    EulerV2Substrate,
     EulerV2VaultReader,
 )
 from ipor_fusion.readers.morpho import (

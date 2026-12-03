@@ -73,19 +73,19 @@
   },
   {
     "id": "M09",
-    "path": "src/ipor_fusion/substrates.py",
-    "symbol": "_decode_euler_v2",
-    "before": "    addr = _address(hex_str[0:40])\n    is_collateral",
-    "after": "    addr = _address(hex_str[24:64])\n    is_collateral",
+    "path": "src/ipor_fusion/fuses/euler_v2.py",
+    "symbol": "from_bytes",
+    "before": "f\"0x{word >> 96:040x}\"",
+    "after": "f\"0x{word % 2**160:040x}\"",
     "witness": "tests/test_property_encoders.py::test_euler_substrate_matches_solidity_layout_and_decodes_back",
     "assertion": "assert info.address == vault.lower()"
   },
   {
     "id": "M10",
-    "path": "src/ipor_fusion/substrates.py",
-    "symbol": "_decode_euler_v2",
-    "before": "is_collateral = (int(hex_str[40:42], 16) & 0x01) == 1\n    can_borrow = (int(hex_str[42:44], 16) & 0x01) == 1",
-    "after": "is_collateral = (int(hex_str[42:44], 16) & 0x01) == 1\n    can_borrow = (int(hex_str[40:42], 16) & 0x01) == 1",
+    "path": "src/ipor_fusion/fuses/euler_v2.py",
+    "symbol": "from_bytes",
+    "before": "is_collateral=bool(word >> 88 & 0x01),\n            can_borrow=bool(word >> 80 & 0x01),",
+    "after": "is_collateral=bool(word >> 80 & 0x01),\n            can_borrow=bool(word >> 88 & 0x01),",
     "witness": "tests/test_property_encoders.py::test_euler_substrate_matches_solidity_layout_and_decodes_back",
     "assertion": "assert info.extra['is_collateral'] == str(is_collateral)"
   },
