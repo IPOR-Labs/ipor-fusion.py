@@ -11,14 +11,15 @@ import re
 
 import pytest
 from eth_abi import encode
-from eth_utils import keccak
+from eth_utils import keccak, to_checksum_address
 from hypothesis import example, given
 from hypothesis import strategies as st
 
 from ipor_fusion import substrates
+from ipor_fusion.fuses.hyperlend import HyperlendSubstrates
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.substrates import SubstrateInfo, decode_substrate, market_name
-from ipor_fusion.types import parse_hex_address
+from ipor_fusion.types import Wad, parse_hex_address
 
 SUSDE = "0x9d39a5de30e57443bff2a8307a4256c8797a3497"
 USDE = "0x4c9edd5852cd905f086c759e8383e09bff1e68b3"
@@ -577,6 +578,76 @@ def test_hypercore_words_the_library_rejects_are_errors(word, label):
     assert info.address is None
     assert info.raw_hex == word
     assert info.extra == {"error": "invalid HyperCore substrate"}
+
+
+HYPERLEND_ASSET = "0x5555555555555555555555555555555555555555"
+HYPERLEND_ASSET_INT = int(HYPERLEND_ASSET, 16)
+
+
+def _hyperlend_word(tag: int, payload: int) -> str:
+    return f"0x{(tag << 248) | payload:064x}"
+
+
+def test_hyperlend_is_market_63():
+    assert IporFusionMarkets.HYPERLEND == 63
+    assert market_name(IporFusionMarkets.HYPERLEND) == "HYPERLEND"
+
+
+def test_hyperlend_asset_substrate():
+    word = "0x" + "00" * 12 + HYPERLEND_ASSET[2:]
+    assert decode_substrate(word, market_id=63) == SubstrateInfo(
+        address=parse_hex_address(HYPERLEND_ASSET), type_label="ASSET"
+    )
+
+
+@pytest.mark.parametrize("cap", [0, 3 * 10**17, 10**18, 2**64 - 1])
+def test_hyperlend_max_ltv_substrate(cap):
+    word = _hyperlend_word(1, cap)
+    info = decode_substrate(word, market_id=63)
+    assert info == SubstrateInfo(
+        raw_hex=word, type_label="MAX_LTV", extra={"max_ltv_wad": str(cap)}
+    )
+    assert info.address is None
+
+
+@pytest.mark.parametrize(
+    "word, label",
+    [
+        # the zero word is no asset
+        (_hyperlend_word(0, 0), "noncanonical"),
+        # tag 0x00 with a dirty bit in 247..160
+        (_hyperlend_word(0, 1 << 160), "noncanonical"),
+        (_hyperlend_word(0, (1 << 247) | HYPERLEND_ASSET_INT), "noncanonical"),
+        # tags the library skips
+        (_hyperlend_word(2, HYPERLEND_ASSET_INT), "type=2"),
+        (_hyperlend_word(0xFF, 5), "type=255"),
+    ],
+)
+def test_hyperlend_words_the_library_skips_are_errors_without_an_address(word, label):
+    info = decode_substrate(word, market_id=IporFusionMarkets.HYPERLEND)
+    assert info == SubstrateInfo(raw_hex=word, type_label=label, is_error=True)
+    assert info.address is None
+
+
+@pytest.mark.parametrize("reserved_bit", [64, 65, 160, 247])
+def test_hyperlend_max_ltv_with_dirty_reserved_bits_is_an_error(reserved_bit):
+    word = _hyperlend_word(1, (1 << reserved_bit) | 10**18)
+    info = decode_substrate(word, market_id=63)
+    assert info == SubstrateInfo(raw_hex=word, type_label="MAX_LTV", is_error=True)
+    assert info.address is None
+
+
+def test_hyperlend_decoder_reads_what_the_encoder_wrote():
+    asset = HyperlendSubstrates.asset(to_checksum_address(HYPERLEND_ASSET))
+    assert decode_substrate(asset, market_id=63) == SubstrateInfo(
+        address=parse_hex_address(HYPERLEND_ASSET), type_label="ASSET"
+    )
+    for cap in (0, 5 * 10**17, 10**18):
+        encoded = HyperlendSubstrates.max_ltv(Wad(cap))
+        info = decode_substrate(encoded, market_id=63)
+        assert info.type_label == "MAX_LTV"
+        assert info.extra == {"max_ltv_wad": str(cap)}
+        assert not info.is_error
 
 
 def test_market_names_are_exactly_the_public_constants():
