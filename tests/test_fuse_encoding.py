@@ -29,6 +29,7 @@ from ipor_fusion.fuses.euler_v2 import (
     EulerV2BorrowFuse,
     EulerV2CollateralFuse,
     EulerV2ControllerFuse,
+    EulerV2Substrate,
     EulerV2SupplyFuse,
     EulerV2SwapDeployFuse,
     EulerV2SwapReconfigureFuse,
@@ -1470,6 +1471,88 @@ class TestEulerSubstrate:
                 is_collateral=True,
                 can_borrow=True,
                 sub_account=0,
+            )
+
+
+# Live Base addresses: the TESS cbETH Loop Vault, its sub-account 0x01 and the
+# eWETH-36 vault it borrows from.
+EULER_VAULT = Web3.to_checksum_address("0x3e212F136244465d8E524Fb658E6Daa1fb0593bF")
+EULER_SUB_ACCOUNT = Web3.to_checksum_address(
+    "0x3e212f136244465d8e524fb658e6daa1fb0593be"
+)
+EULER_BORROW = Web3.to_checksum_address("0xdc4efb20ce286b421f6361734a2a006a1f24af8d")
+
+
+class TestEulerV2Substrate:
+    def test_decodes_what_the_fuse_encoder_packs(self):
+        substrate = EulerV2Substrate.from_bytes(
+            euler_substrate(
+                euler_vault=EULER_BORROW,
+                is_collateral=False,
+                can_borrow=True,
+                sub_account=1,
+            )
+        )
+
+        assert substrate == EulerV2Substrate(
+            euler_vault=EULER_BORROW,
+            is_collateral=False,
+            can_borrow=True,
+            sub_account_id=1,
+        )
+        assert substrate.sub_account(EULER_VAULT) == EULER_SUB_ACCOUNT
+
+    @pytest.mark.parametrize("length", [20, 31, 33])
+    def test_rejects_a_substrate_that_is_not_32_bytes(self, length):
+        with pytest.raises(ValueError, match="32 bytes"):
+            EulerV2Substrate.from_bytes(bytes(length))
+
+    @pytest.mark.parametrize("sub_account_id", [0, 255])
+    def test_accepts_and_decodes_a_sub_account_id_at_either_end_of_a_byte(
+        self, sub_account_id
+    ):
+        substrate = EulerV2Substrate(
+            euler_vault=EULER_BORROW,
+            is_collateral=False,
+            can_borrow=True,
+            sub_account_id=sub_account_id,
+        )
+        assert substrate.sub_account_id == sub_account_id
+        # Built by hand: the fuse encoder would round-trip a layout bug it shares.
+        word = int(EULER_BORROW, 16) << 96 | 1 << 80 | sub_account_id << 72
+        assert EulerV2Substrate.from_bytes(word.to_bytes(32, "big")) == substrate
+
+    @pytest.mark.parametrize("sub_account_id", [-1, 256])
+    def test_rejects_a_sub_account_id_wider_than_a_byte(self, sub_account_id):
+        with pytest.raises(ValueError, match="single byte"):
+            EulerV2Substrate(
+                euler_vault=EULER_BORROW,
+                is_collateral=False,
+                can_borrow=True,
+                sub_account_id=sub_account_id,
+            )
+
+    def test_holds_the_vault_address_checksummed(self):
+        substrate = EulerV2Substrate(
+            euler_vault=EULER_BORROW.lower(),
+            is_collateral=False,
+            can_borrow=True,
+            sub_account_id=1,
+        )
+        assert substrate.euler_vault == EULER_BORROW
+        assert EulerV2Substrate.from_bytes(substrate.to_bytes()) == substrate
+
+    @pytest.mark.parametrize(
+        "euler_vault",
+        ["0x1234", EULER_BORROW + "00", "vault", "0x" + EULER_BORROW[2:].swapcase()],
+    )
+    def test_rejects_a_vault_that_is_not_an_address(self, euler_vault):
+        with pytest.raises(ValueError, match="address"):
+            EulerV2Substrate(
+                euler_vault=euler_vault,
+                is_collateral=False,
+                can_borrow=True,
+                sub_account_id=1,
             )
 
 
