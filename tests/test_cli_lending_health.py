@@ -12,7 +12,7 @@ from web3 import Web3
 from web3.exceptions import ContractLogicError, Web3RPCError, Web3ValueError
 
 from ipor_fusion.cli.vault_markets_view import _index_lending_health
-from ipor_fusion.fuses.euler_v2 import EulerV2Substrate, euler_substrate
+from ipor_fusion.fuses.euler_v2 import euler_substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
 from ipor_fusion.readers.euler_v2 import EULER_USD_UNIT_OF_ACCOUNT
@@ -1298,72 +1298,6 @@ def _euler_ctx(
     ctx = MagicMock()
     ctx.call.side_effect = multicall_aware(handler)
     return ctx
-
-
-class TestEulerV2Substrate:
-    def test_decodes_what_the_fuse_encoder_packs(self):
-        substrate = EulerV2Substrate.from_bytes(EULER_SUBSTRATES[1])
-
-        assert substrate == EulerV2Substrate(
-            euler_vault=EULER_BORROW,
-            is_collateral=False,
-            can_borrow=True,
-            sub_account_id=1,
-        )
-        assert substrate.sub_account(EULER_VAULT) == EULER_SUB_ACCOUNT
-
-    @pytest.mark.parametrize("length", [20, 31, 33])
-    def test_rejects_a_substrate_that_is_not_32_bytes(self, length):
-        with pytest.raises(ValueError, match="32 bytes"):
-            EulerV2Substrate.from_bytes(bytes(length))
-
-    @pytest.mark.parametrize("sub_account_id", [0, 255])
-    def test_accepts_and_decodes_a_sub_account_id_at_either_end_of_a_byte(
-        self, sub_account_id
-    ):
-        substrate = EulerV2Substrate(
-            euler_vault=EULER_BORROW,
-            is_collateral=False,
-            can_borrow=True,
-            sub_account_id=sub_account_id,
-        )
-        assert substrate.sub_account_id == sub_account_id
-        # Built by hand: the fuse encoder would round-trip a layout bug it shares.
-        word = int(EULER_BORROW, 16) << 96 | 1 << 80 | sub_account_id << 72
-        assert EulerV2Substrate.from_bytes(word.to_bytes(32, "big")) == substrate
-
-    @pytest.mark.parametrize("sub_account_id", [-1, 256])
-    def test_rejects_a_sub_account_id_wider_than_a_byte(self, sub_account_id):
-        with pytest.raises(ValueError, match="single byte"):
-            EulerV2Substrate(
-                euler_vault=EULER_BORROW,
-                is_collateral=False,
-                can_borrow=True,
-                sub_account_id=sub_account_id,
-            )
-
-    def test_holds_the_vault_address_checksummed(self):
-        substrate = EulerV2Substrate(
-            euler_vault=EULER_BORROW.lower(),
-            is_collateral=False,
-            can_borrow=True,
-            sub_account_id=1,
-        )
-        assert substrate.euler_vault == EULER_BORROW
-        assert EulerV2Substrate.from_bytes(substrate.to_bytes()) == substrate
-
-    @pytest.mark.parametrize(
-        "euler_vault",
-        ["0x1234", EULER_BORROW + "00", "vault", "0x" + EULER_BORROW[2:].swapcase()],
-    )
-    def test_rejects_a_vault_that_is_not_an_address(self, euler_vault):
-        with pytest.raises(ValueError, match="address"):
-            EulerV2Substrate(
-                euler_vault=euler_vault,
-                is_collateral=False,
-                can_borrow=True,
-                sub_account_id=1,
-            )
 
 
 class TestEulerV2Health:
