@@ -31,6 +31,7 @@ SILO_CONFIG = _addr(0x11)
 SILO_0 = _addr(0x12)
 SILO_1 = _addr(0x13)
 AAVE_FUSE = _addr(0x14)
+POOL = _addr(0x15)
 ZERO = _addr(0x00)
 
 
@@ -167,6 +168,20 @@ class TestFetch:
                 f"asset() of granted ERC4626 vault {VAULT}",
             ),
         ]
+
+    def test_euler_swap_pool_entry_reads_no_asset(self, chain):
+        chain.answers[(VAULT, _sel("asset()"))] = UNPRICED
+        chain.answers.update(_oracle_answers({UNPRICED: FEED}, priced=set()))
+        # EulerFuseLib.swapPoolSubstrateToBytes32 with flag bytes set (ignored):
+        # pool, collateral and borrow bytes, sub-account, kind byte (bit 64).
+        pool_entry = bytes.fromhex(POOL[2:]) + b"\x01\x01\x00\x01" + bytes(8)
+        check = _check(
+            chain, {IporFusionMarkets.EULER_V2: [_high(VAULT), pool_entry, bytes(32)]}
+        )
+        assert [f.via for f in check.tokens] == [
+            f"asset() of granted Euler vault {VAULT}"
+        ]
+        assert check.unread == []
 
     def test_get_silos_decodes_both_silos(self, chain):
         call = unpriceable._silos_call(SILO_CONFIG)

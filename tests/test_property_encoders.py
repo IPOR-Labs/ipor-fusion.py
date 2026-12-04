@@ -352,6 +352,8 @@ def test_euler_v2_substrate_kind_is_bit_64_alone(
         assert substrate == EulerV2SwapPoolSubstrate(
             pool=address, sub_account_id=EulerSubAccountId(sub_account_id)
         )
+        with pytest.raises(ValueError, match="not an Euler vault entry"):
+            EulerV2Substrate.from_bytes(raw)
     else:
         assert substrate == EulerV2Substrate(
             euler_vault=address,
@@ -359,6 +361,8 @@ def test_euler_v2_substrate_kind_is_bit_64_alone(
             can_borrow=borrow_byte & 1 == 1,
             sub_account_id=EulerSubAccountId(sub_account_id),
         )
+        with pytest.raises(ValueError, match="not a pool entry"):
+            EulerV2SwapPoolSubstrate.from_bytes(raw)
 
 
 @given(

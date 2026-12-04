@@ -1391,6 +1391,28 @@ class TestEulerV2Health:
         assert result.is_complete
         assert result.worst_ltv_usage == 85.45
 
+    def test_swap_pool_entry_is_not_read_as_a_borrow_vault(self):
+        """A pool entry with its ignored flag bytes set names no vault to read:
+        the context asserts every read goes to the borrow vault."""
+        pool = Web3.to_checksum_address("0x" + "15" * 20)
+        # EulerFuseLib.swapPoolSubstrateToBytes32 plus the collateral and borrow
+        # bytes: pool<<96 | 1<<88 | 1<<80 | subAccount<<72 | 1<<64.
+        pool_entry = (
+            int(pool, 16) << 96 | 1 << 88 | 1 << 80 | 1 << 72 | 1 << 64
+        ).to_bytes(32, "big")
+
+        result = fetch_vault_lending_health(
+            _euler_ctx(),
+            EULER_VAULT,
+            balance_fuse_market_ids=[IporFusionMarkets.EULER_V2],
+            market_substrates={
+                IporFusionMarkets.EULER_V2: [*EULER_SUBSTRATES, pool_entry]
+            },
+        )
+
+        assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
+        assert result.is_complete
+
     def test_supply_only_euler_market_has_no_position(self):
         ctx = MagicMock()
 

@@ -22,6 +22,7 @@ from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware, price_oracle_middleware
 from ipor_fusion.core.plasma_vault import BalanceFuse
+from ipor_fusion.fuses.euler_v2 import EulerV2Substrate, decode_euler_v2_substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.lending_health import AAVE_V3_MARKET_IDS
 from ipor_fusion.readers.morpho import MorphoPositionBreakdown
@@ -102,6 +103,17 @@ def _substrate_addresses(
         if info.address and int(info.address, 16):
             addresses.append(Web3.to_checksum_address(info.address))
     return addresses
+
+
+def _euler_vaults(subs: list[bytes]) -> list[ChecksumAddress]:
+    """The vaults of the Euler vault entries. A pool entry is skipped: its
+    tokens are the assets of its supply vaults, which the deploy fuse requires
+    as vault entries."""
+    return [
+        substrate.euler_vault
+        for substrate in map(decode_euler_v2_substrate, subs)
+        if isinstance(substrate, EulerV2Substrate) and substrate.euler_vault != _ZERO
+    ]
 
 
 def _plain_tokens(
@@ -196,7 +208,7 @@ def _vault_asset_tokens(
         if market_id == IporFusionMarkets.EULER_V2:
             vaults += [
                 (market_id, v, f"asset() of granted Euler vault {v}")
-                for v in _substrate_addresses(market_id, subs)
+                for v in _euler_vaults(subs)
             ]
         elif market_id in _ERC4626_MARKET_IDS:
             vaults += [

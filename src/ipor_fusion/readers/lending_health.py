@@ -30,7 +30,7 @@ from web3.exceptions import (
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.errors import EmptyCallResultError
-from ipor_fusion.fuses.euler_v2 import EulerV2Substrate
+from ipor_fusion.fuses.euler_v2 import EulerV2Substrate, decode_euler_v2_substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
 from ipor_fusion.readers.aave_v4 import AaveV4OracleReader, AaveV4SpokeReader
@@ -615,11 +615,15 @@ def _compute_euler_v2_account_health(
 def _euler_v2_borrow_accounts(
     substrates: list[bytes], vault: PlasmaVaultAddress
 ) -> list[_EulerV2Account]:
-    """The vault's sub-accounts that may borrow, from its Euler V2 substrates."""
+    """The vault's sub-accounts that may borrow, from its Euler V2 substrates.
+
+    A pool entry is skipped: the deploy fuse requires a ``canBorrow`` vault
+    entry on the pool's sub-account for each of its borrow vaults, and those
+    entries are read here."""
     borrow_vaults: dict[ChecksumAddress, list[ChecksumAddress]] = {}
     for raw in substrates:
-        substrate = EulerV2Substrate.from_bytes(raw)
-        if substrate.can_borrow:
+        substrate = decode_euler_v2_substrate(raw)
+        if isinstance(substrate, EulerV2Substrate) and substrate.can_borrow:
             borrow_vaults.setdefault(substrate.sub_account(vault), []).append(
                 substrate.euler_vault
             )

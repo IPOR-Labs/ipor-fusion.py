@@ -47,7 +47,8 @@ class EulerV2Substrate:
 
     Its bytes32 form is `EulerFuseLib.substrateToBytes32`:
     `eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72`,
-    with bits 0-71 zero.
+    with bits 0-71 zero. A word with bit 64 set is a pool entry
+    (`EulerV2SwapPoolSubstrate`).
 
     Raises ``ValueError`` unless ``euler_vault`` is an address
     `parse_checksum_address` accepts and ``sub_account_id`` fits in a byte.
@@ -70,8 +71,14 @@ class EulerV2Substrate:
         """Inverse of `EulerFuseLib.substrateToBytes32` (layout in the class
         docstring).
 
-        Raises ``ValueError`` unless ``substrate`` is 32 bytes."""
+        Raises ``ValueError`` unless ``substrate`` is 32 bytes with bit 64
+        clear."""
         word = _substrate_word(substrate)
+        if _is_swap_pool_word(word):
+            raise ValueError(
+                "an EulerSwap pool entry, not an Euler vault entry; decode "
+                "either kind with decode_euler_v2_substrate"
+            )
         return cls(
             euler_vault=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
             is_collateral=bool(word >> 88 & 0x01),

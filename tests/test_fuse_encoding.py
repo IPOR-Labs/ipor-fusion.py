@@ -1508,6 +1508,11 @@ class TestEulerV2Substrate:
         with pytest.raises(ValueError, match="32 bytes"):
             EulerV2Substrate.from_bytes(bytes(length))
 
+    def test_rejects_a_swap_pool_entry(self):
+        raw = EulerV2SwapPoolSubstrate(pool=EULER_BORROW, sub_account_id=1).to_bytes()
+        with pytest.raises(ValueError, match="not an Euler vault entry"):
+            EulerV2Substrate.from_bytes(raw)
+
     @pytest.mark.parametrize("sub_account_id", [0, 255])
     def test_accepts_and_decodes_a_sub_account_id_at_either_end_of_a_byte(
         self, sub_account_id
