@@ -1556,6 +1556,31 @@ class TestEulerV2Substrate:
                 sub_account_id=1,
             )
 
+    def test_names_the_sub_account_of_a_lowercase_vault_address(self):
+        substrate = EulerV2Substrate(
+            euler_vault=EULER_BORROW,
+            is_collateral=False,
+            can_borrow=True,
+            sub_account_id=1,
+        )
+        assert substrate.sub_account(EULER_VAULT.lower()) == EULER_SUB_ACCOUNT
+
+    @pytest.mark.parametrize(
+        "plasma_vault",
+        ["0x1234", EULER_VAULT + "00", "vault", "0x" + EULER_VAULT[2:].swapcase()],
+    )
+    def test_refuses_a_sub_account_of_a_vault_that_is_not_an_address(
+        self, plasma_vault
+    ):
+        substrate = EulerV2Substrate(
+            euler_vault=EULER_BORROW,
+            is_collateral=False,
+            can_borrow=True,
+            sub_account_id=1,
+        )
+        with pytest.raises(ValueError, match="address"):
+            substrate.sub_account(plasma_vault)
+
 
 class TestEulerV2SwapPoolSubstrate:
     def test_rejects_an_euler_vault_entry(self):
@@ -1605,6 +1630,17 @@ class TestEulerV2SwapPoolSubstrate:
     def test_names_the_sub_account_that_owns_the_pool(self):
         substrate = EulerV2SwapPoolSubstrate(pool=EULER_BORROW, sub_account_id=1)
         assert substrate.sub_account(EULER_VAULT) == EULER_SUB_ACCOUNT
+
+    @pytest.mark.parametrize(
+        "plasma_vault",
+        ["0x1234", EULER_VAULT + "00", "vault", "0x" + EULER_VAULT[2:].swapcase()],
+    )
+    def test_refuses_a_sub_account_of_a_vault_that_is_not_an_address(
+        self, plasma_vault
+    ):
+        substrate = EulerV2SwapPoolSubstrate(pool=EULER_BORROW, sub_account_id=1)
+        with pytest.raises(ValueError, match="address"):
+            substrate.sub_account(plasma_vault)
 
 
 class TestEulerV2SupplyFuse:

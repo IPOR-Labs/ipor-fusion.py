@@ -37,7 +37,8 @@ def _is_swap_pool_word(word: int) -> bool:
 def _sub_account_address(
     plasma_vault: ChecksumAddress, sub_account_id: EulerSubAccountId
 ) -> ChecksumAddress:
-    return Web3.to_checksum_address(f"0x{int(plasma_vault, 16) ^ sub_account_id:040x}")
+    vault = int(parse_checksum_address(plasma_vault), 16)
+    return Web3.to_checksum_address(f"0x{vault ^ sub_account_id:040x}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +91,10 @@ class EulerV2Substrate:
         return word.to_bytes(32, "big")
 
     def sub_account(self, plasma_vault: ChecksumAddress) -> ChecksumAddress:
-        """`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id."""
+        """`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id.
+
+        Raises ``ValueError`` unless `parse_checksum_address` accepts
+        ``plasma_vault``."""
         return _sub_account_address(plasma_vault, self.sub_account_id)
 
 
@@ -141,7 +145,10 @@ class EulerV2SwapPoolSubstrate:
 
     def sub_account(self, plasma_vault: ChecksumAddress) -> ChecksumAddress:
         """The EVC account that owns the pool
-        (`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id)."""
+        (`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id).
+
+        Raises ``ValueError`` unless `parse_checksum_address` accepts
+        ``plasma_vault``."""
         return _sub_account_address(plasma_vault, self.sub_account_id)
 
 
