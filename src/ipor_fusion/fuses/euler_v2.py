@@ -7,8 +7,9 @@ pool deployment: the caller must pass a `predicted_pool` equal to
 satisfy the Uniswap-v4 hook-flag constraint (salt mined off-chain).
 
 The module also holds the market-11 substrate codec: `EulerV2Substrate` with
-its encoder `euler_substrate`, `EulerV2SwapPoolSubstrate`, and
-`decode_euler_v2_substrate`, which decodes a word of either kind.
+its encoder `euler_substrate`, `EulerV2SwapPoolSubstrate` with its encoder
+`euler_swap_pool_substrate`, and `decode_euler_v2_substrate`, which decodes a
+word of either kind.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from eth_typing import ChecksumAddress
 from web3 import Web3
 
-from ipor_fusion.fuses.base import Fuse, FuseAction
+from ipor_fusion.fuses.base import Fuse, FuseAction, _validate_not_zero_address
 from ipor_fusion.types import Amount, EulerSubAccountId, parse_checksum_address
 
 
@@ -193,6 +194,23 @@ def euler_substrate(
         is_collateral=is_collateral,
         can_borrow=can_borrow,
         sub_account_id=EulerSubAccountId(sub_account),
+    ).to_bytes()
+
+
+def euler_swap_pool_substrate(*, pool: ChecksumAddress, sub_account: int) -> bytes:
+    """Pack an EulerSwap pool entry into its bytes32 market-substrate form.
+
+    The layout is `EulerFuseLib.swapPoolSubstrateToBytes32`, as
+    `EulerV2SwapPoolSubstrate` describes it. `EulerV2SwapDeployFuse.enter`
+    reverts unless market 11 grants this entry for the predicted pool and its
+    sub-account. Raises ``ValueError`` on a zero ``pool``, one that
+    `parse_checksum_address` refuses, or a ``sub_account`` outside 0-255.
+    """
+    # Checked here too, so the error names this function's argument.
+    _validate_sub_account(sub_account)
+    _validate_not_zero_address(pool, "pool")
+    return EulerV2SwapPoolSubstrate(
+        pool=pool, sub_account_id=EulerSubAccountId(sub_account)
     ).to_bytes()
 
 

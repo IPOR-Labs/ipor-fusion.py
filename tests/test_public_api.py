@@ -413,6 +413,7 @@ _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
             "ensure_supported_chain",
             "erc20_balance_slot",
             "euler_substrate",
+            "euler_swap_pool_substrate",
             "external_state_event_name",
             "external_state_events",
             "fetch_address_registries",
@@ -961,6 +962,7 @@ _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
             "decode_euler_v2_substrate",
             "decode_external_state_event",
             "euler_substrate",
+            "euler_swap_pool_substrate",
             "external_state_event_name",
             "external_state_events",
         }

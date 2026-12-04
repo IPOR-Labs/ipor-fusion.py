@@ -24,6 +24,7 @@ from ipor_fusion.fuses.euler_v2 import (
     EulerV2SwapRegistryFuse,
     decode_euler_v2_substrate,
     euler_substrate,
+    euler_swap_pool_substrate,
 )
 from ipor_fusion.fuses.external_state import (
     ExternalStateAction,
@@ -155,6 +156,7 @@ __all__ = [
     "EulerV2SwapPoolSubstrate",
     "decode_euler_v2_substrate",
     "euler_substrate",
+    "euler_swap_pool_substrate",
     "EXTERNAL_STATE_EVENT_CLASSES",
     "EXTERNAL_STATE_EVENT_SPECS",
     "EXTERNAL_STATE_EVENTS",

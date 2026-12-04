@@ -36,6 +36,7 @@ from ipor_fusion.fuses.euler_v2 import (
     EulerV2SwapReconfigureFuse,
     EulerV2SwapRegistryFuse,
     euler_substrate,
+    euler_swap_pool_substrate,
 )
 from ipor_fusion.fuses.external_state import (
     ExternalStateOperationFuse,
@@ -1646,6 +1647,32 @@ class TestEulerV2SwapPoolSubstrate:
         substrate = EulerV2SwapPoolSubstrate(pool=EULER_BORROW, sub_account_id=1)
         with pytest.raises(ValueError, match="address"):
             substrate.sub_account(plasma_vault)
+
+
+class TestEulerSwapPoolSubstrate:
+    def test_packs_layout(self):
+        # pool<<96 | subAccount<<72 | 1<<64
+        word = int(EULER_BORROW, 16) << 96 | 1 << 72 | 1 << 64
+        assert euler_swap_pool_substrate(
+            pool=EULER_BORROW, sub_account=1
+        ) == word.to_bytes(32, "big")
+
+    @pytest.mark.parametrize("sub_account", [-1, 256])
+    def test_rejects_out_of_range_sub_account(self, sub_account):
+        with pytest.raises(ValueError, match="sub_account must be"):
+            euler_swap_pool_substrate(pool=EULER_BORROW, sub_account=sub_account)
+
+    def test_rejects_the_zero_pool(self):
+        with pytest.raises(ValueError, match="pool must not be zero address"):
+            euler_swap_pool_substrate(pool=ZERO_ADDRESS, sub_account=1)
+
+    @pytest.mark.parametrize(
+        "pool",
+        ["0x1234", EULER_BORROW + "00", "pool", "0x" + EULER_BORROW[2:].swapcase()],
+    )
+    def test_rejects_a_pool_that_is_not_an_address(self, pool):
+        with pytest.raises(ValueError, match="address"):
+            euler_swap_pool_substrate(pool=pool, sub_account=1)
 
 
 class TestEulerV2SupplyFuse:

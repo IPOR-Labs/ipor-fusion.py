@@ -23,6 +23,7 @@ from ipor_fusion import (
     decode_fuse_action,
     decode_substrate,
     euler_substrate,
+    euler_swap_pool_substrate,
     fuse_classes_for,
 )
 from ipor_fusion.abi_signature import split_param_types
@@ -386,6 +387,22 @@ def test_euler_v2_swap_pool_substrate_round_trips_through_its_bytes(
     assert bytes.fromhex(account[2:]) == vault_bytes[:19] + bytes(
         [vault_bytes[19] ^ sub_account_id]
     )
+
+
+@given(pool=nonzero_addresses, sub_account=st.integers(min_value=0, max_value=0xFF))
+def test_euler_swap_pool_substrate_matches_solidity_layout_and_decodes_back(
+    pool, sub_account
+):
+    raw = euler_swap_pool_substrate(pool=pool, sub_account=sub_account)
+
+    assert raw == _euler_pool_word(pool, 0, 0, sub_account, 1, bytes(8))
+    assert decode_euler_v2_substrate(raw) == EulerV2SwapPoolSubstrate(
+        pool=pool, sub_account_id=EulerSubAccountId(sub_account)
+    )
+    info = decode_substrate(raw, IporFusionMarkets.EULER_V2)
+    assert info.type_label == "EULER_SWAP_POOL"
+    assert info.address == pool.lower()
+    assert info.extra == {"sub_account": f"0x{sub_account:02x}"}
 
 
 @pytest.mark.parametrize(

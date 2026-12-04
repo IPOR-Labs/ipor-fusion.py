@@ -228,6 +228,7 @@ from ipor_fusion.fuses import (
     UniversalTokenSwapperFuse,
     UniversalTokenSwapperSubstrates,
     euler_substrate,
+    euler_swap_pool_substrate,
 )
 from ipor_fusion.fuses.external_state_event_decoding import (
     EXTERNAL_STATE_EVENT_CLASSES,
@@ -713,6 +714,7 @@ __all__ = [
     "EulerSwapDynamicParams",
     "EulerSwapInitialState",
     "euler_substrate",
+    "euler_swap_pool_substrate",
     "Roles",
     "IporFusionMarkets",
     "SubstrateInfo",
