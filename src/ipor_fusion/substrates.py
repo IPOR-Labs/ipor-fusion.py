@@ -17,7 +17,10 @@ from dataclasses import dataclass, field
 
 from eth_typing import HexAddress
 
-from ipor_fusion.fuses.euler_v2 import EulerV2Substrate
+from ipor_fusion.fuses.euler_v2 import (
+    EulerV2SwapPoolSubstrate,
+    decode_euler_v2_substrate,
+)
 from ipor_fusion.fuses.hypercore import (
     is_hip3_asset,
     is_native_perp_asset,
@@ -192,20 +195,30 @@ def _decode_aave_v4(hex_str: str) -> SubstrateInfo:
 
 
 def _decode_euler_v2(hex_str: str) -> SubstrateInfo:
-    """Decode an `EulerFuseLib.substrateToBytes32` word through
-    `EulerV2Substrate.from_bytes`, whose class docstring gives the layout.
+    """Decode a market-11 word through `decode_euler_v2_substrate`: an
+    `EulerFuseLib.substrateToBytes32` eVault entry or, with bit 64 set, an
+    `EulerFuseLib.swapPoolSubstrateToBytes32` pool entry (layouts in the
+    `EulerV2Substrate` and `EulerV2SwapPoolSubstrate` docstrings).
 
-    The vault address is left-aligned in the word, so the plain-address path
-    would read flag bytes and zero padding as the address.
+    The address is left-aligned in the word, so the plain-address path would
+    read flag bytes and zero padding as the address.
     """
-    substrate = EulerV2Substrate.from_bytes(bytes.fromhex(hex_str))
+    substrate = decode_euler_v2_substrate(bytes.fromhex(hex_str))
+    sub_account = f"0x{substrate.sub_account_id:02x}"
+    if isinstance(substrate, EulerV2SwapPoolSubstrate):
+        # The contracts ignore a pool entry's flag bytes, so none are shown.
+        return SubstrateInfo(
+            address=parse_hex_address(substrate.pool),
+            type_label="EULER_SWAP_POOL",
+            extra={"sub_account": sub_account},
+        )
     return SubstrateInfo(
         address=parse_hex_address(substrate.euler_vault),
         type_label="EULER_VAULT",
         extra={
             "is_collateral": str(substrate.is_collateral),
             "can_borrow": str(substrate.can_borrow),
-            "sub_account": f"0x{substrate.sub_account_id:02x}",
+            "sub_account": sub_account,
         },
     )
 
@@ -647,7 +660,8 @@ _register_markets(
 _register_markets([38], _decode_enso)
 # Dolomite (id 47 per IporFusionMarkets.sol)
 _register_markets([47], _decode_dolomite)
-# Euler V2 (eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72)
+# Euler V2 (eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72;
+# EulerSwap pool: pool<<96 | subAccount<<72 | 1<<64)
 _register_markets([11], _decode_euler_v2)
 # Async Action (typed: amount-to-outside / target+selector / exit slippage)
 _register_markets([40], _decode_async_action)
