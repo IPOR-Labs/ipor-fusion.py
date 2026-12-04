@@ -32,6 +32,7 @@ from ipor_fusion.fuses.euler_v2 import (
     EulerV2Substrate,
     EulerV2SupplyFuse,
     EulerV2SwapDeployFuse,
+    EulerV2SwapPoolSubstrate,
     EulerV2SwapReconfigureFuse,
     EulerV2SwapRegistryFuse,
     euler_substrate,
@@ -1554,6 +1555,56 @@ class TestEulerV2Substrate:
                 can_borrow=True,
                 sub_account_id=1,
             )
+
+
+class TestEulerV2SwapPoolSubstrate:
+    def test_rejects_an_euler_vault_entry(self):
+        raw = euler_substrate(
+            euler_vault=EULER_BORROW,
+            is_collateral=False,
+            can_borrow=True,
+            sub_account=1,
+        )
+        with pytest.raises(ValueError, match="not a pool entry"):
+            EulerV2SwapPoolSubstrate.from_bytes(raw)
+
+    @pytest.mark.parametrize("sub_account_id", [0, 255])
+    def test_accepts_and_decodes_a_sub_account_id_at_either_end_of_a_byte(
+        self, sub_account_id
+    ):
+        substrate = EulerV2SwapPoolSubstrate(
+            pool=EULER_BORROW, sub_account_id=sub_account_id
+        )
+        assert substrate.sub_account_id == sub_account_id
+        # Built by hand: to_bytes would round-trip a layout bug it shares.
+        word = int(EULER_BORROW, 16) << 96 | sub_account_id << 72 | 1 << 64
+        assert (
+            EulerV2SwapPoolSubstrate.from_bytes(word.to_bytes(32, "big")) == substrate
+        )
+
+    @pytest.mark.parametrize("sub_account_id", [-1, 256])
+    def test_rejects_a_sub_account_id_wider_than_a_byte(self, sub_account_id):
+        with pytest.raises(ValueError, match="single byte"):
+            EulerV2SwapPoolSubstrate(pool=EULER_BORROW, sub_account_id=sub_account_id)
+
+    def test_holds_the_pool_address_checksummed(self):
+        substrate = EulerV2SwapPoolSubstrate(
+            pool=EULER_BORROW.lower(), sub_account_id=1
+        )
+        assert substrate.pool == EULER_BORROW
+        assert EulerV2SwapPoolSubstrate.from_bytes(substrate.to_bytes()) == substrate
+
+    @pytest.mark.parametrize(
+        "pool",
+        ["0x1234", EULER_BORROW + "00", "pool", "0x" + EULER_BORROW[2:].swapcase()],
+    )
+    def test_rejects_a_pool_that_is_not_an_address(self, pool):
+        with pytest.raises(ValueError, match="address"):
+            EulerV2SwapPoolSubstrate(pool=pool, sub_account_id=1)
+
+    def test_names_the_sub_account_that_owns_the_pool(self):
+        substrate = EulerV2SwapPoolSubstrate(pool=EULER_BORROW, sub_account_id=1)
+        assert substrate.sub_account(EULER_VAULT) == EULER_SUB_ACCOUNT
 
 
 class TestEulerV2SupplyFuse:

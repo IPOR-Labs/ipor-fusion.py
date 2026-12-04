@@ -1,4 +1,8 @@
-from ipor_fusion.fuses.euler_v2 import EulerV2Substrate
+from ipor_fusion.fuses.euler_v2 import (
+    EulerV2Substrate,
+    EulerV2SwapPoolSubstrate,
+    decode_euler_v2_substrate,
+)
 from ipor_fusion.readers.aave_v3 import (
     AaveV3FuseReader,
     AaveV3PoolAddressesProvider,
@@ -97,6 +101,8 @@ __all__ = [
     "EULER_USD_UNIT_OF_ACCOUNT",
     "EulerV2AccountLiquidity",
     "EulerV2Substrate",
+    "EulerV2SwapPoolSubstrate",
+    "decode_euler_v2_substrate",
     "EulerV2VaultReader",
     "HYPEREVM_CHAIN_ID",
     "LendingMarketHealth",

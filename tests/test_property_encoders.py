@@ -15,8 +15,10 @@ from web3 import Web3
 
 from ipor_fusion import (
     EulerV2Substrate,
+    EulerV2SwapPoolSubstrate,
     FuseAction,
     IporFusionMarkets,
+    decode_euler_v2_substrate,
     decode_execute_calldata,
     decode_fuse_action,
     decode_substrate,
@@ -217,10 +219,22 @@ def _euler_word(vault, collateral_byte, borrow_byte, sub_account) -> bytes:
     """`EulerFuseLib.substrateToBytes32` built by hand: vault<<96 |
     isCollateral<<88 | canBorrow<<80 | subAccounts<<72, i.e. these bytes from
     the top. The SDK's codec would round-trip a layout bug it shares."""
+    return _euler_pool_word(
+        vault, collateral_byte, borrow_byte, sub_account, 0, bytes(8)
+    )
+
+
+def _euler_pool_word(
+    pool, collateral_byte, borrow_byte, sub_account, kind_byte, padding
+) -> bytes:
+    """`EulerFuseLib.swapPoolSubstrateToBytes32` built by hand, with the bytes
+    the contracts ignore drawn too: pool<<96, the flag bytes (bits 95-80),
+    subAccount<<72, the kind byte (bits 71-64, bit 64 the pool flag), then
+    8 bytes of padding."""
     return (
-        bytes.fromhex(vault[2:])
-        + bytes([collateral_byte, borrow_byte, sub_account])
-        + bytes(9)
+        bytes.fromhex(pool[2:])
+        + bytes([collateral_byte, borrow_byte, sub_account, kind_byte])
+        + padding
     )
 
 
@@ -308,10 +322,80 @@ def test_euler_v2_substrate_round_trips_through_its_bytes(
     assert EulerV2Substrate.from_bytes(substrate.to_bytes()) == substrate
 
 
+@given(
+    address=addresses,
+    collateral_byte=st.integers(min_value=0, max_value=0xFF),
+    borrow_byte=st.integers(min_value=0, max_value=0xFF),
+    sub_account_id=st.integers(min_value=0, max_value=0xFF),
+    kind_byte=st.integers(min_value=0, max_value=0xFF),
+    padding=st.binary(min_size=8, max_size=8),
+)
+@example(
+    address=Web3.to_checksum_address("0x" + "12" * 20),
+    collateral_byte=0,
+    borrow_byte=0,
+    sub_account_id=0,
+    kind_byte=0xFE,
+    padding=bytes(8),
+)
+def test_euler_v2_substrate_kind_is_bit_64_alone(
+    address, collateral_byte, borrow_byte, sub_account_id, kind_byte, padding
+):
+    raw = _euler_pool_word(
+        address, collateral_byte, borrow_byte, sub_account_id, kind_byte, padding
+    )
+
+    substrate = decode_euler_v2_substrate(raw)
+
+    # EulerFuseLib.isSwapPoolSubstrate: `uint8(word >> 64) & 0x01 == 1`.
+    if kind_byte & 1:
+        assert substrate == EulerV2SwapPoolSubstrate(
+            pool=address, sub_account_id=EulerSubAccountId(sub_account_id)
+        )
+    else:
+        assert substrate == EulerV2Substrate(
+            euler_vault=address,
+            is_collateral=collateral_byte & 1 == 1,
+            can_borrow=borrow_byte & 1 == 1,
+            sub_account_id=EulerSubAccountId(sub_account_id),
+        )
+
+
+@given(
+    pool=addresses,
+    sub_account_id=st.integers(min_value=0, max_value=0xFF),
+    plasma_vault=addresses,
+)
+def test_euler_v2_swap_pool_substrate_round_trips_through_its_bytes(
+    pool, sub_account_id, plasma_vault
+):
+    substrate = EulerV2SwapPoolSubstrate(
+        pool=pool, sub_account_id=EulerSubAccountId(sub_account_id)
+    )
+
+    assert substrate.to_bytes() == _euler_pool_word(
+        pool, 0, 0, sub_account_id, 1, bytes(8)
+    )
+    assert EulerV2SwapPoolSubstrate.from_bytes(substrate.to_bytes()) == substrate
+    account = substrate.sub_account(plasma_vault)
+    vault_bytes = bytes.fromhex(plasma_vault[2:])
+    assert bytes.fromhex(account[2:]) == vault_bytes[:19] + bytes(
+        [vault_bytes[19] ^ sub_account_id]
+    )
+
+
+@pytest.mark.parametrize(
+    "decode",
+    [
+        EulerV2Substrate.from_bytes,
+        EulerV2SwapPoolSubstrate.from_bytes,
+        decode_euler_v2_substrate,
+    ],
+)
 @given(raw=st.binary(max_size=64).filter(lambda raw: len(raw) != 32))
-def test_euler_v2_substrate_rejects_any_length_but_32(raw):
+def test_euler_v2_substrate_rejects_any_length_but_32(decode, raw):
     with pytest.raises(ValueError, match="32 bytes"):
-        EulerV2Substrate.from_bytes(raw)
+        decode(raw)
 
 
 @pytest.mark.parametrize("market_id", MARKETS)
