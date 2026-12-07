@@ -61,7 +61,12 @@ from ipor_fusion.core.fuse_decoding import (
     decode_fuse_action,
     fuse_classes_for,
 )
-from ipor_fusion.core.fusion_factory import CloneArgs, FusionFactory, FusionInstance
+from ipor_fusion.core.fusion_factory import (
+    CloneArgs,
+    FactoryAddresses,
+    FusionFactory,
+    FusionInstance,
+)
 from ipor_fusion.core.logs import (
     LogSource,
     RawLog,
@@ -643,6 +648,7 @@ __all__ = [
     "AssetPriceSource",
     "FusionFactory",
     "FusionInstance",
+    "FactoryAddresses",
     "CloneArgs",
     "ExternalStateExecutor",
     "BalanceFuseSnapshot",

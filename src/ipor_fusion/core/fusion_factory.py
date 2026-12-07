@@ -115,6 +115,25 @@ class FusionInstance:
         )
 
 
+@dataclass(slots=True, frozen=True)
+class FactoryAddresses:
+    """The seven factories that deploy the contracts of a FusionFactory clone,
+    read from `getFactoryAddresses()`.
+
+    The factory's admin can replace them (`updateFactoryAddresses`), so read
+    them at the block of the clone in question; a block older than the node's
+    state window needs an archive node.
+    """
+
+    access_manager_factory: ChecksumAddress
+    plasma_vault_factory: ChecksumAddress
+    fee_manager_factory: ChecksumAddress
+    withdraw_manager_factory: ChecksumAddress
+    rewards_manager_factory: ChecksumAddress
+    context_manager_factory: ChecksumAddress
+    price_manager_factory: ChecksumAddress
+
+
 def _integer(value: object) -> int:
     # Exactly int: a bool or an IntEnum is not a JSON integer field.
     if type(value) is int:
@@ -210,6 +229,16 @@ def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
 # tuple — but `clone()` returns a *struct* (one ABI tuple), so we use the
 # Solidity tuple syntax `(...)` to keep eth_abi decoding aligned.
 _FUSION_INSTANCE_TUPLE_TYPE = "(" + ",".join(_FUSION_INSTANCE_OUTPUT_TYPES) + ")"
+
+
+# FusionFactoryStorageLib.FactoryAddresses: seven addresses, in field order.
+_FACTORY_ADDRESSES_TUPLE_TYPE = "(" + ",".join(["address"] * 7) + ")"
+
+
+def _factory_addresses_decoder(
+    values: tuple[str, str, str, str, str, str, str],
+) -> FactoryAddresses:
+    return FactoryAddresses(*(Web3.to_checksum_address(value) for value in values))
 
 
 _CLONE_ARG_TYPES = ["string", "string", "address", "uint256", "address", "uint256"]
@@ -362,6 +391,17 @@ class FusionFactory(ContractWrapper):
             fee_manager=_address(values[11]),
             access_manager=AccessManagerAddress(components.pop("access_manager")),
             **components,
+        )
+
+    def get_factory_addresses(self) -> Call[FactoryAddresses]:
+        """Read the component factories this FusionFactory clones with.
+
+        Pass ``block=`` to ``.call(ctx)`` to read them at a clone's block.
+        """
+        return self._view(
+            "getFactoryAddresses()",
+            output_types=[_FACTORY_ADDRESSES_TUPLE_TYPE],
+            decoder=_factory_addresses_decoder,
         )
 
     @classmethod

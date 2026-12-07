@@ -23,6 +23,7 @@ References:
 from __future__ import annotations
 
 import logging
+from dataclasses import astuple
 
 import pytest
 from eth_abi import encode as abi_encode
@@ -268,6 +269,29 @@ def test_decode_clone_receipt_rejects_another_factory_proxy():
         factory.decode_clone_receipt(receipt)
 
 
+def test_get_factory_addresses_calldata_is_the_bare_selector():
+    """Selector 0x1ed71313 — answered by the factory proxy of every registry
+    chain (eth_call, 2026-12-07)."""
+    call = _bare_factory().get_factory_addresses()
+
+    assert call.to == BASE_FUSION_FACTORY
+    assert call.calldata.hex() == "1ed71313"
+
+
+def test_get_factory_addresses_decodes_every_field_in_struct_order():
+    # Lowercase hex with letters, so an unchecksummed field fails the compare.
+    lowercase = ["0x" + f"{byte:02x}" * 20 for byte in range(0xA1, 0xA8)]
+    raw = abi_encode(["(" + ",".join(["address"] * 7) + ")"], [tuple(lowercase)])
+
+    factories = _bare_factory().get_factory_addresses().decode(raw)
+
+    assert astuple(factories) == tuple(
+        Web3.to_checksum_address(address) for address in lowercase
+    )
+    assert factories.access_manager_factory == Web3.to_checksum_address(lowercase[0])
+    assert factories.price_manager_factory == Web3.to_checksum_address(lowercase[6])
+
+
 # --- live eth_call preview (no gas, no state change) ------------------------
 
 
@@ -342,6 +366,17 @@ def test_simulate_clone_two_calls_same_index(web3_base):
         "eth_call must not mutate the factory index; got "
         f"first={first.index} second={second.index}"
     )
+
+
+def test_simulate_get_factory_addresses_base(web3_base):
+    """The Base proxy names seven distinct component factories, each with code."""
+    ctx = Web3Context(web3=web3_base, chain_id=8453)
+    factories = FusionFactory(BASE_FUSION_FACTORY).get_factory_addresses().call(ctx)
+
+    addresses = astuple(factories)
+    assert len(set(addresses)) == 7
+    for address in addresses:
+        assert web3_base.eth.get_code(address), f"no code at {address}"
 
 
 def test_clone_func_sig_constant_matches_deployed_selector():
