@@ -57,6 +57,9 @@ manager, fee manager, rewards manager, withdraw manager, context manager and
 price manager in one transaction. The component factories deploy with CREATE,
 so code that broadcasts a clone must get the created addresses from
 `factory.decode_clone_receipt(receipt)`, not from an earlier `.call(ctx)` preview.
+With `component_factories=factory.get_factory_addresses()` read at
+`receipt["blockHash"]`, `decode_clone_receipt` accepts each component only
+from the factory that deploys it.
 `clone_supervised` has the same shape but is gated by a maintenance role; use
 `clone` unless you were told otherwise.
 

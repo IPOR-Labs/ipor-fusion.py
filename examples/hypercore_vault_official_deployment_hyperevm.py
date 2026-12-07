@@ -568,8 +568,10 @@ def run_simulation(
     # SIMULATION ONLY: the pinned replay has no other clone between this
     # preview and the simulated one, so the predicted stack is the created one.
     # Live, another clone in between moves it: send the clone first, take the
-    # stack from factory.decode_clone_receipt(receipt) and build the
-    # configuration and operation calldata from those addresses.
+    # stack from factory.decode_clone_receipt(receipt,
+    # component_factories=factories), where factories is
+    # factory.get_factory_addresses() read at receipt["blockHash"], and build
+    # the configuration and operation calldata from those addresses.
     preview = factory.clone(**clone_args()).call(ctx)
     vault_address = preview.plasma_vault
     log.info("predicted vault=%s (factory version %d)", vault_address, preview.version)
