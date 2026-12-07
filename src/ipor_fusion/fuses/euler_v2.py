@@ -438,6 +438,20 @@ class EulerV2SwapDeployFuse(Fuse):
 
     `deploy` installs the (CREATE2-predicted) pool as the EVC account operator
     and deploys it via the factory; `decommission` removes that authorization.
+
+    Before `deploy`, a vault needs:
+
+    - The pool entry granted on market 11 for the deploy's pool and
+      sub-account. `euler_swap_pool_substrate` builds it. Without it, `enter`
+      reverts with `EulerV2SwapDeployFusePoolNotGranted`. Every later grant of
+      the market must keep the entry, since a grant replaces the whole list.
+    - On sub-account 0, no supply vault whose address is the Plasma Vault's
+      `asset()`. Otherwise `enter` reverts with
+      `EulerV2SwapDeployFuseSubAccountZeroUsesVaultAsset`. A supply vault whose
+      asset is the same token is fine.
+    - The market-11 balance fuse and every Euler action fuse built from the
+      contracts of 2026-11-19 or later. Fuses built from earlier contracts read
+      a pool entry as an Euler vault.
     """
 
     SIGNATURES = (
