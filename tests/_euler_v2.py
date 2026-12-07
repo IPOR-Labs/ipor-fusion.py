@@ -34,6 +34,7 @@ from ipor_fusion.fuses import (
     EulerV2SwapDeployFuse,
     FuseAction,
     euler_substrate,
+    euler_swap_pool_substrate,
 )
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import Amount, Period
@@ -46,7 +47,7 @@ ZERO_ADDRESS = Web3.to_checksum_address("0x0000000000000000000000000000000000000
 # that can change at any time, while the fuses under test are immutable. Being
 # finalized, it also lets the RPC cache serve repeat runs. A new value must pass
 # every test that uses it.
-PINNED_BLOCK = 53418376  # 2026-11-02 13:28 UTC
+PINNED_BLOCK = 64464122  # 2026-12-01 00:00 UTC
 
 # --- deployed BASE addresses (ipor-abi mainnet-base-fusion) ------------------
 BASE_FUSION_FACTORY = Web3.to_checksum_address(
@@ -60,31 +61,31 @@ EULERSWAP_REGISTRY = Web3.to_checksum_address(
     "0x35D410A5052c7362eCdD72cFb65651A71adFaf61"
 )
 EULER_SWAP_DEPLOY_FUSE = Web3.to_checksum_address(
-    "0x0Db8d3fD81900FF95ca25D7bc30a4DA1b289E670"
+    "0xe2cC539E2ABe26A6409c8c11CA53a9BC1363812A"
 )
 EULER_SWAP_RECONFIGURE_FUSE = Web3.to_checksum_address(
-    "0x11187bac7f13475F4ACe42FCeA72A4f3b9FddBF1"
+    "0x7f65C94cbE9509d9fb70967E1C580edD0B6F7AA0"
 )
 EULER_SWAP_REGISTRY_FUSE = Web3.to_checksum_address(
-    "0x49b9a2f243ab72a51cE78C0215F4FF9708abF923"
+    "0x365699cb6187E9e8f54De0d026e7D61b959865bc"
 )
 EULER_BATCH_FUSE = Web3.to_checksum_address(
-    "0x60CE35e58f6CEd1538c16A15FF7fF75B0538898F"
+    "0x56c4A1d09a33adD28a72724F2511F90C60b17D22"
 )
 EULER_SUPPLY_FUSE = Web3.to_checksum_address(
-    "0x598326fcEDE2C1B8E9023a20C18FFf6Dea5306A4"
+    "0x9E6c399267aDB7cE71B07293815DCF66eb709541"
 )
 EULER_COLLATERAL_FUSE = Web3.to_checksum_address(
-    "0x12c479f8aB53D4884fc76F803dD24eb8B6D17a94"
+    "0x81D4A5960F7424ef71321533d287a6306d7AA10b"
 )
 EULER_CONTROLLER_FUSE = Web3.to_checksum_address(
-    "0x108c8cFB9e00681FfA1fa3b654937E8b3BCd2E64"
+    "0xbA79F7574DC799600FFc066e8cCaB43129D343eb"
 )
 EULER_BORROW_FUSE = Web3.to_checksum_address(
-    "0x906496F0D4C733275F892b1a6fC92eD56639B379"
+    "0x9BD0295C5be9FE3cDc2296be38bfaAca81910290"
 )
 EULER_BALANCE_FUSE = Web3.to_checksum_address(
-    "0xF8A6AA09bB55f2319113b0DA88883F392e66A5fa"
+    "0x06D685CBF2d63926ac198645Dd09da2443Cf86f0"
 )
 MULTICALL3 = Web3.to_checksum_address("0xcA11bde05977b3631167028862bE2a173976CA11")
 
@@ -158,7 +159,9 @@ def dynamic_params(
         equilibrium_reserve1=equilibrium_reserve,
         min_reserve0=0,
         min_reserve1=0,
-        price_x=1_133_090_000_000_000_000,  # cbETH/USD ÷ ETH/USD
+        # cbETH/WETH from the factory's price oracle middleware at PINNED_BLOCK:
+        # the deploy and reconfigure fuses revert beyond 1% of it.
+        price_x=1_144_610_000_000_000_000,
         price_y=10**18,
         concentration_x=5 * 10**17,
         concentration_y=5 * 10**17,
@@ -362,6 +365,8 @@ def queue_setup(
                     can_borrow=True,
                     sub_account=SUB_ACCOUNT,
                 ),
+                # The deploy fuse reverts unless the predicted pool is granted.
+                euler_swap_pool_substrate(pool=predicted_pool, sub_account=SUB_ACCOUNT),
             ],
         ),
         from_=OWNER,
