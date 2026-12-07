@@ -13,7 +13,9 @@ and the current one expose only the 6-arg variant (selector 0x8697b10a). Always
 trust the impl bytecode over the registry when they disagree.
 
 `clone()` is a write — call `.send(ctx)` for a real tx, then decode the
-created addresses from its receipt with `factory.decode_clone_receipt(receipt)`.
+created addresses from its receipt with `factory.decode_clone_receipt(receipt)`,
+passing `component_factories=` (`factory.get_factory_addresses()` read at
+`receipt["blockHash"]`) to accept each component only from its factory.
 An `.call(ctx)` dry run can preview the next CREATE addresses for an atomic
 simulation, but a separate transaction can consume them before broadcast.
 For external-signer flows, grab the bytes directly:
@@ -290,6 +292,19 @@ _COMPONENT_EVENTS: dict[str, tuple[str, list[str], int]] = {
 }
 
 
+def _component_emitters(
+    factories: FactoryAddresses,
+) -> dict[str, ChecksumAddress | None]:
+    """The factory that emits each `_COMPONENT_EVENTS` event."""
+    return {
+        "access_manager": factories.access_manager_factory,
+        "rewards_manager": factories.rewards_manager_factory,
+        "withdraw_manager": factories.withdraw_manager_factory,
+        "context_manager": factories.context_manager_factory,
+        "price_manager": factories.price_manager_factory,
+    }
+
+
 def _event_values(
     receipt: TxReceipt,
     event_signature: str,
@@ -312,9 +327,10 @@ def _event_values(
             continue
         matches.append(values)
     if len(matches) != 1:
+        emitter = "" if contract_address is None else f" from {contract_address}"
         raise ValueError(
-            f"clone receipt must contain exactly one {event_signature} event; "
-            f"found {len(matches)}"
+            f"clone receipt must contain exactly one {event_signature} event"
+            f"{emitter}; found {len(matches)}"
         )
     return matches[0]
 
@@ -346,13 +362,27 @@ class FusionFactory(ContractWrapper):
         (values,) = abi_decode([_FUSION_INSTANCE_TUPLE_TYPE], data)
         return _fusion_instance_decoder(values)
 
-    def decode_clone_receipt(self, receipt: TxReceipt) -> FusionInstance:
+    def decode_clone_receipt(
+        self,
+        receipt: TxReceipt,
+        *,
+        component_factories: FactoryAddresses | None = None,
+    ) -> FusionInstance:
         """Return the Fusion instance actually created by ``receipt``.
 
         The factory proxy's ``FusionInstanceCreated`` log and the component
         factory logs are correlated by instance index. Missing or duplicate
         events raise ``ValueError`` instead of returning an address that was
         only predicted before the transaction landed.
+
+        Pass ``component_factories`` to accept each component log only from
+        its factory: read them with
+        ``get_factory_addresses().call(ctx, block=receipt["blockHash"])``,
+        since the factory's admin can replace them; the hash pins the
+        receipt's own block, which a number may not after a reorg. Without
+        it, a component log from any contract counts, and a second one
+        raises. If the admin replaces a factory later in the clone's block,
+        the read names the new one and the decode raises.
         """
         values = _event_values(
             receipt,
@@ -361,12 +391,18 @@ class FusionFactory(ContractWrapper):
             contract_address=self._address,
         )
         instance_index = _integer(values[0])
+        emitters: dict[str, ChecksumAddress | None] = (
+            dict.fromkeys(_COMPONENT_EVENTS)
+            if component_factories is None
+            else _component_emitters(component_factories)
+        )
         components = {
             field: _address(
                 _event_values(
                     receipt,
                     signature,
                     abi_types,
+                    contract_address=emitters[field],
                     instance_index=instance_index,
                 )[address_position]
             )

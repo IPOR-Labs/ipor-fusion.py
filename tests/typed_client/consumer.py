@@ -34,6 +34,7 @@ from ipor_fusion import (
     FileContractCache,
     FuseAddress,
     FusionFactory,
+    FusionInstance,
     IporFusionMarkets,
     LegacyPriceOracleMiddleware,
     MarketId,
@@ -267,6 +268,15 @@ def offline_wrappers_and_executors(
     factories = factories_call.call(ctx, block=1)
     assert_type(factories.access_manager_factory, ChecksumAddress)
     del calldata, decimals, price
+
+
+def clone_receipt_with_factories(
+    receipt: TxReceipt, factories: FactoryAddresses
+) -> None:
+    instance = FusionFactory(VAULT).decode_clone_receipt(
+        receipt, component_factories=factories
+    )
+    assert_type(instance, FusionInstance)
 
 
 def mixed_batches_keep_their_types(

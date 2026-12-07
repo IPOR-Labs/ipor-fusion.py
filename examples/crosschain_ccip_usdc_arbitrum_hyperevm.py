@@ -1012,8 +1012,11 @@ def _open(web3_arb: Web3, web3_hype: Web3, codes: CreationCodes) -> _Flow:
     # SIMULATION ONLY: nothing else touches either FusionFactory in this pinned
     # replay, so the simulated clones land at the predicted stacks. Live, another
     # clone between the preview and your transaction moves them: send the clone
-    # first, take each stack from FusionFactory.decode_clone_receipt(receipt) and
-    # build the configuration calls from those addresses.
+    # first, take each stack from that chain's FusionFactory: its
+    # decode_clone_receipt(receipt, component_factories=factories), where
+    # factories is its get_factory_addresses() read on the same chain at
+    # receipt["blockHash"], and build the configuration calls from those
+    # addresses.
     # The executor address depends only on the factory, the creator and the
     # salt, so its prediction holds live too, before any configuration.
     hub_instance = hub_clone(FusionFactory(ARBITRUM_FUSION_FACTORY)).call(hub_ctx)

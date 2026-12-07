@@ -23,16 +23,17 @@ References:
 from __future__ import annotations
 
 import logging
-from dataclasses import astuple
+from dataclasses import astuple, replace
 
 import pytest
+from _live import archive_context
 from eth_abi import encode as abi_encode
 from eth_utils import function_signature_to_4byte_selector
 from hexbytes import HexBytes
 from web3 import Web3
 
 from ipor_fusion import Web3Context
-from ipor_fusion.core import CloneArgs, FusionFactory
+from ipor_fusion.core import CloneArgs, FactoryAddresses, FusionFactory
 from ipor_fusion.core.fusion_factory import _FUSION_INSTANCE_TUPLE_TYPE
 
 LOG = logging.getLogger(__name__)
@@ -42,6 +43,9 @@ BASE_FUSION_FACTORY = Web3.to_checksum_address(
 )
 BASE_USDC = Web3.to_checksum_address("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
 SAMPLE_OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+# A clone mined on Base: instance 304.
+LIVE_CLONE_TX = "0x78401c34dc1aaa64dba22d21b5e18b9d68be4fe2267244b23bdc864e613ef240"
+LIVE_CLONE_BLOCK = 66933464
 
 
 def _address(byte: int):
@@ -269,6 +273,87 @@ def test_decode_clone_receipt_rejects_another_factory_proxy():
         factory.decode_clone_receipt(receipt)
 
 
+def _fixture_factories() -> FactoryAddresses:
+    """The emitters of `_clone_receipt()`'s component logs; the vault and fee
+    manager factories emit nothing the decoder reads."""
+    return FactoryAddresses(
+        access_manager_factory=_address(20),
+        plasma_vault_factory=_address(30),
+        fee_manager_factory=_address(31),
+        withdraw_manager_factory=_address(22),
+        rewards_manager_factory=_address(21),
+        context_manager_factory=_address(23),
+        price_manager_factory=_address(24),
+    )
+
+
+def test_decode_clone_receipt_with_matching_factories():
+    factory = _bare_factory()
+
+    instance = factory.decode_clone_receipt(
+        _clone_receipt(), component_factories=_fixture_factories()
+    )
+
+    assert instance == factory.decode_clone_receipt(_clone_receipt())
+
+
+@pytest.mark.parametrize(
+    ("factory_field", "event"),
+    [
+        ("access_manager_factory", "AccessManagerCreated"),
+        ("rewards_manager_factory", "RewardsManagerCreated"),
+        ("withdraw_manager_factory", "WithdrawManagerCreated"),
+        ("context_manager_factory", "ContextManagerCreated"),
+        ("price_manager_factory", "PriceManagerCreated"),
+    ],
+)
+def test_decode_clone_receipt_rejects_component_from_another_factory(
+    factory_field, event
+):
+    factories = replace(_fixture_factories(), **{factory_field: _address(99)})
+
+    with pytest.raises(ValueError, match=rf"{event}.* from {_address(99)}; found 0"):
+        _bare_factory().decode_clone_receipt(
+            _clone_receipt(), component_factories=factories
+        )
+
+
+def _extra_access_manager_log(emitter):
+    """An `AccessManagerCreated` for `_clone_receipt()`'s instance, naming
+    another access manager."""
+    return _event_log(
+        emitter,
+        "AccessManagerCreated(uint256,address,uint256)",
+        ["uint256", "address", "uint256"],
+        [138, _address(97), 0],
+    )
+
+
+def test_decode_clone_receipt_with_factories_ignores_a_look_alike_log():
+    factory = _bare_factory()
+    receipt = _clone_receipt()
+    receipt["logs"].insert(0, _extra_access_manager_log(_address(98)))
+
+    with pytest.raises(ValueError, match="AccessManagerCreated.*found 2"):
+        factory.decode_clone_receipt(receipt)
+    instance = factory.decode_clone_receipt(
+        receipt, component_factories=_fixture_factories()
+    )
+    assert instance.access_manager == _address(12)
+
+
+def test_decode_clone_receipt_with_factories_rejects_a_second_log_of_the_factory():
+    receipt = _clone_receipt()
+    receipt["logs"].insert(0, _extra_access_manager_log(_address(20)))
+
+    with pytest.raises(
+        ValueError, match=rf"AccessManagerCreated.* from {_address(20)}; found 2"
+    ):
+        _bare_factory().decode_clone_receipt(
+            receipt, component_factories=_fixture_factories()
+        )
+
+
 def test_get_factory_addresses_calldata_is_the_bare_selector():
     """Selector 0x1ed71313 — answered by the factory proxy of every registry
     chain (eth_call, 2026-12-07)."""
@@ -377,6 +462,29 @@ def test_simulate_get_factory_addresses_base(web3_base):
     assert len(set(addresses)) == 7
     for address in addresses:
         assert web3_base.eth.get_code(address), f"no code at {address}"
+
+
+def test_decode_clone_receipt_binds_factories_base():
+    """A mined Base clone: each component log comes from the factory the proxy
+    named at the receipt's block."""
+    ctx = archive_context("BASE_PROVIDER_URL", LIVE_CLONE_BLOCK, BASE_FUSION_FACTORY)
+    receipt = ctx.web3.eth.get_transaction_receipt(LIVE_CLONE_TX)
+    assert receipt["blockNumber"] == LIVE_CLONE_BLOCK
+    factory = FusionFactory(BASE_FUSION_FACTORY)
+    factories = factory.get_factory_addresses().call(ctx, block=receipt["blockHash"])
+
+    instance = factory.decode_clone_receipt(receipt, component_factories=factories)
+
+    assert instance.index == 304
+    assert instance.plasma_vault == Web3.to_checksum_address(
+        "0x26D9E7951E06A42B4b32c9580cb88A960bA851A7"
+    )
+    assert instance.access_manager == Web3.to_checksum_address(
+        "0xB42550F844BE1C5A46B83784fDeddD3Cb6c89291"
+    )
+    assert instance.price_manager == Web3.to_checksum_address(
+        "0x737D3512Ad1FD121028DA1845468555bede992EB"
+    )
 
 
 def test_clone_func_sig_constant_matches_deployed_selector():

@@ -230,6 +230,7 @@ class TestSkill:
         api = (FusionFactory, PlasmaVault, AccessManager, ERC20, AaveV3SupplyFuse, Call)
         for step in [
             "clone",
+            "get_factory_addresses",
             "decode_clone_receipt",
             "grant_role",
             "add_fuses",
