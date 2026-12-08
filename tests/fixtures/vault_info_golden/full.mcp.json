@@ -672,9 +672,15 @@
       "effect_evm_asset": "0x0000000000000000000000000000000000000000",
       "expected_balance": 0,
       "timeout_at": 0,
-      "last_order_l1_block": 0
+      "last_order_l1_block": 0,
+      "effect_rewards_manager": "0x0000000000000000000000000000000000000000",
+      "effect_rewards_update_balance_timestamp": 0,
+      "expected_rewards_raw_sum": 0,
+      "expected_rewards_vested_sum": 0,
+      "effect_rewards_transferred_tokens": 0,
+      "effect_rewards_last_update_balance": 0
     },
-    "pending_note": "HyperCorePendingReader.pendingState(): whether a HyperCore action blocks execute and updateMarketsBalances, the settled predicate, and the raw last action (class, id, nonce, window). Null when no reader is known for the chain, when the read reverts or returns a payload that does not decode as the released reader's struct, and when the action class or effect kind is a value the SDK does not know."
+    "pending_note": "HyperCorePendingReader.pendingState(): whether a HyperCore action blocks execute and updateMarketsBalances, the settled predicate, and the raw last action (class, id, nonce, window). For a Core -> EVM bridge of the underlying, also the bound rewards manager, its settlement thresholds and its vesting snapshot. Null when no reader is known for the chain, when the read reverts or returns a payload that does not decode as the released reader's struct, and when the action class or effect kind is a value the SDK does not know."
   },
   "health_check": {
     "ok": [

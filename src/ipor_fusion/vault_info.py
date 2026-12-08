@@ -400,6 +400,12 @@ class HyperCorePendingJson(TypedDict):
     expected_balance: int
     timeout_at: Timestamp
     last_order_l1_block: int
+    effect_rewards_manager: ChecksumAddress
+    effect_rewards_update_balance_timestamp: Timestamp
+    expected_rewards_raw_sum: int
+    expected_rewards_vested_sum: int
+    effect_rewards_transferred_tokens: int
+    effect_rewards_last_update_balance: int
     current_l1_block: int
     current_timestamp: Timestamp
     l1_block_available: bool
@@ -1336,6 +1342,14 @@ def _hypercore_pending_json(
         "expected_balance": pending.expected_balance,
         "timeout_at": pending.timeout_at,
         "last_order_l1_block": pending.last_order_l1_block,
+        "effect_rewards_manager": pending.effect_rewards_manager,
+        "effect_rewards_update_balance_timestamp": (
+            pending.effect_rewards_update_balance_timestamp
+        ),
+        "expected_rewards_raw_sum": pending.expected_rewards_raw_sum,
+        "expected_rewards_vested_sum": pending.expected_rewards_vested_sum,
+        "effect_rewards_transferred_tokens": pending.effect_rewards_transferred_tokens,
+        "effect_rewards_last_update_balance": pending.effect_rewards_last_update_balance,
         "current_l1_block": pending.current_l1_block,
         "current_timestamp": pending.current_timestamp,
         "l1_block_available": pending.l1_block_available,

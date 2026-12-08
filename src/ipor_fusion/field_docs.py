@@ -140,7 +140,9 @@ DOCS: dict[str, dict[str, str]] = {
         "pending": (
             "HyperCorePendingReader.pendingState(): whether a HyperCore action "
             "blocks execute and updateMarketsBalances, the settled predicate, and "
-            "the raw last action (class, id, nonce, window). Null when no reader "
+            "the raw last action (class, id, nonce, window). For a Core -> EVM "
+            "bridge of the underlying, also the bound rewards manager, its "
+            "settlement thresholds and its vesting snapshot. Null when no reader "
             "is known for the chain, when the read reverts or returns a payload "
             "that does not decode as the released reader's struct, and when the "
             "action class or effect kind is a value the SDK does not know."
