@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 from web3 import Web3
 
+from ipor_fusion.field_docs import DOCS
 from ipor_fusion.mcp.models import (
     HyperCorePendingEntry,
     HyperCoreSection,
@@ -164,6 +165,48 @@ def test_a_pending_block_without_the_rewards_keys_validates():
         pending.effect_rewards_transferred_tokens,
         pending.effect_rewards_last_update_balance,
     ) == (0, 0, 0, 0, 0)
+
+
+def test_the_perp_price_reaches_the_model():
+    payload = _build_hypercore_json(MagicMock(hypercore=_state(pending=None)))
+    assert payload is not None
+    section = HyperCoreSection.model_validate(payload)
+    assert section.perp_price_usd == 1.0
+    assert section.hip3[0].value_usd == -0.000005
+
+
+def test_an_unpriced_perp_keeps_its_account_value():
+    state = _state(pending=None)
+    nav = replace(
+        state.nav,
+        spot=(),
+        native_perp=HyperCorePerpLeg(0, 7_000_000, 0),
+        hip3=(),
+        perp_price=None,
+        value_wad=0,
+    )
+    payload = _build_hypercore_json(MagicMock(hypercore=replace(state, nav=nav)))
+    assert payload is not None
+    section = HyperCoreSection.model_validate(payload)
+    assert section.perp_price_usd is None
+    assert section.native_perp is not None
+    assert (section.native_perp.account_value_usd6, section.native_perp.value_usd) == (
+        7_000_000,
+        0.0,
+    )
+
+
+def test_a_block_without_the_perp_price_keys_validates():
+    payload = _build_hypercore_json(MagicMock(hypercore=_state(pending=None)))
+    assert payload is not None
+    older = {
+        key: value
+        for key, value in payload.items()
+        if key not in {"perp_price_usd", "perp_price_usd_note"}
+    }
+    section = HyperCoreSection.model_validate(older)
+    assert section.perp_price_usd is None
+    assert section.perp_price_usd_note == DOCS["hypercore"]["perp_price_usd"]
 
 
 def test_unknown_pending_reader_and_absent_market_are_null():
