@@ -85,7 +85,7 @@ HYPEREVM_CHAIN_ID = ChainId(999)
 #: serves every vault of the released contracts build.
 HYPERCORE_PENDING_READERS: dict[ChainId, ChecksumAddress] = {
     HYPEREVM_CHAIN_ID: Web3.to_checksum_address(
-        "0x1EFFb12434f5fb59a636C54D8CBaC93b13DF1A9E"
+        "0x43bfe673E7305CDF6cfF85f38117563A41683305"
     ),
 }
 WAD_DECIMALS = 18
@@ -423,6 +423,18 @@ class HyperCorePendingState:
     then only when the expected balance is observed (``expected_balance`` of
     ``effect_token_index`` on Core spot, or of ``effect_evm_asset`` on the
     EVM) or ``timeout_at`` has passed.
+
+    The ``effect_rewards_*`` and ``expected_rewards_*`` fields are non-zero
+    only for a Core -> EVM bridge of the vault's underlying sent while a
+    rewards manager is set. ``effect_rewards_manager`` is that manager;
+    ``expected_rewards_raw_sum`` and ``expected_rewards_vested_sum`` are
+    thresholds like ``expected_balance``; the other three
+    ``effect_rewards_*`` fields are the manager's ``getVestingData()`` at
+    send.
+
+    With ``l1_block_available`` false and a record present, the reader does
+    not evaluate the predicates and reports ``pending`` true and ``settled``
+    false, as the pre-hooks keep the vault blocked then.
     """
 
     pending_until: Timestamp
@@ -439,6 +451,12 @@ class HyperCorePendingState:
     timeout_at: Timestamp
     expected_balance: int
     last_order_l1_block: int
+    effect_rewards_manager: ChecksumAddress
+    effect_rewards_update_balance_timestamp: Timestamp
+    expected_rewards_raw_sum: int
+    expected_rewards_vested_sum: int
+    effect_rewards_transferred_tokens: int
+    effect_rewards_last_update_balance: int
     pending: bool
     settled: bool
     current_l1_block: int
@@ -450,7 +468,8 @@ class HyperCorePendingState:
 # block, refreshing) keep their slots and are never written.
 _PENDING_ACTION_TYPE = (
     "(uint64,uint64,uint64,uint8,uint8,uint8,uint64,uint24,bytes32,bool,uint256,"
-    "uint256,uint8,uint64,address,uint64,uint256,uint64)"
+    "uint256,uint8,uint64,address,uint64,uint256,uint64,"
+    "address,uint32,uint256,uint256,uint128,uint128)"
 )
 PENDING_STATE_TYPE = f"({_PENDING_ACTION_TYPE},bool,bool,uint64,uint64,bool)"
 _PENDING_STATE_SELECTOR = function_signature_to_4byte_selector("pendingState()")
@@ -459,7 +478,7 @@ _IS_ORDER_IN_FLIGHT_SELECTOR = function_signature_to_4byte_selector("isOrderInFl
 
 _PendingAction = tuple[
     int, int, int, int, int, int, int, int, bytes, bool, int, int,
-    int, int, str, int, int, int,
+    int, int, str, int, int, int, str, int, int, int, int, int,
 ]  # fmt: skip
 
 
@@ -486,6 +505,12 @@ def _decode_pending_state(
         timeout_at,
         expected_balance,
         last_order_l1_block,
+        effect_rewards_manager,
+        effect_rewards_update_balance_timestamp,
+        expected_rewards_raw_sum,
+        expected_rewards_vested_sum,
+        effect_rewards_transferred_tokens,
+        effect_rewards_last_update_balance,
     ) = state
     return HyperCorePendingState(
         pending_until=Timestamp(pending_until),
@@ -502,6 +527,14 @@ def _decode_pending_state(
         timeout_at=Timestamp(timeout_at),
         expected_balance=expected_balance,
         last_order_l1_block=last_order_l1_block,
+        effect_rewards_manager=Web3.to_checksum_address(effect_rewards_manager),
+        effect_rewards_update_balance_timestamp=Timestamp(
+            effect_rewards_update_balance_timestamp
+        ),
+        expected_rewards_raw_sum=expected_rewards_raw_sum,
+        expected_rewards_vested_sum=expected_rewards_vested_sum,
+        effect_rewards_transferred_tokens=effect_rewards_transferred_tokens,
+        effect_rewards_last_update_balance=effect_rewards_last_update_balance,
         pending=bool(pending),
         settled=bool(settled),
         current_l1_block=l1_block,
@@ -510,7 +543,7 @@ def _decode_pending_state(
     )
 
 
-_PENDING_STATE_SIZE = 23 * 32
+_PENDING_STATE_SIZE = 29 * 32
 
 
 def _decode_pending_payload(data: bytes) -> HyperCorePendingState:
@@ -549,7 +582,7 @@ class HyperCorePendingReader:
 
     def pending_state(self) -> Call[HyperCorePendingState]:
         """Raises ``UnsupportedContractVersionError`` unless the payload is the
-        released reader's 23 words. An action class or effect kind the SDK
+        released reader's 29 words. An action class or effect kind the SDK
         does not know decodes to an ``UNKNOWN_<n>`` pseudo-member."""
         return self._pending_state_payload().map(_decode_pending_payload)
 

@@ -169,7 +169,7 @@ PENDING_ACTION_PRE_HOOK = parse_checksum_address(
 )
 # HyperCorePendingReader: the stateless helper the vault delegatecalls to report
 # its pending-action record. The SDK's default for chain 999 is this address.
-PENDING_READER = parse_checksum_address("0x1EFFb12434f5fb59a636C54D8CBaC93b13DF1A9E")
+PENDING_READER = parse_checksum_address("0x43bfe673E7305CDF6cfF85f38117563A41683305")
 
 # IporFusionPriceFeedUSD: a constant 1 USD price (8 decimals). The global price
 # oracle middleware on HyperEVM has no USDC source, so the vault's own price

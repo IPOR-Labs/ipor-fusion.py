@@ -160,7 +160,9 @@ def compare_hypercore_transfer(
     The destination change is the proof of application. If the pending action
     settled but the destination did not change, report a probable drop; for a
     first deposit, creation of the Core account also proves application even
-    when the activation fee consumes the entire amount.
+    when the activation fee consumes the entire amount. While the Core L1
+    block is unreadable the reader reports the action pending, so the
+    transfer compares as ``PENDING``.
     """
     if (before.vault, before.token_index, before.evm_token) != (
         after.vault,
