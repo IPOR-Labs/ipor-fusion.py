@@ -418,11 +418,12 @@ class HyperCorePendingState:
     and the predicates the pre-hooks apply.
 
     Only ``pending`` and ``settled`` are authoritative: a settled action keeps
-    its fields until the next enqueue. A transfer with an effect settles once
-    the window has passed and the Core L1 block moved past the enqueue, and
-    then only when the expected balance is observed (``expected_balance`` of
-    ``effect_token_index`` on Core spot, or of ``effect_evm_asset`` on the
-    EVM) or ``timeout_at`` has passed.
+    its fields until a pre-hook's ``settleIfReady()`` clears every field of
+    the record except ``action_nonce`` and ``last_order_l1_block``. A
+    transfer with an effect settles once the window has passed and the Core
+    L1 block moved past the enqueue, and then only when the expected balance
+    is observed (``expected_balance`` of ``effect_token_index`` on Core spot,
+    or of ``effect_evm_asset`` on the EVM) or ``timeout_at`` has passed.
 
     The ``effect_rewards_*`` and ``expected_rewards_*`` fields are non-zero
     only for a Core -> EVM bridge of the vault's underlying sent while a
@@ -681,28 +682,56 @@ def _supported_hip3_mask() -> int:
     return mask
 
 
-def _market_layout(
-    substrates: Sequence[bytes],
-) -> tuple[list[tuple[HyperCoreTokenIndex, ChecksumAddress]], int]:
-    """The spot tokens (first grant per token index wins, as in
-    ``getSpotTokens``) and the validated ``PerpDexIds`` bitmap. Always the
-    HyperCore layout, whatever id the vault keys the market under."""
-    tokens: list[tuple[HyperCoreTokenIndex, ChecksumAddress]] = []
-    seen: set[int] = set()
-    bitmap = 0
+# HyperCoreSubstrateLib.SubstrateType.Config. Config words are selected by
+# this byte, as substrateType does: a word with an unknown key decodes under
+# a "CONFIG key=N" label, so matching the "CONFIG" label would skip it.
+_CONFIG_SUBSTRATE_TYPE = 5
+
+
+def _perp_dex_bitmap(substrates: Sequence[bytes]) -> int:
+    """The validated ``PerpDexIds`` bitmap, as ``getPerpDexBitmap``: a Config
+    word with an unknown key raises where ``decodeConfig`` reverts
+    ``HyperCoreInvalidConfigKey``, a second ``PerpDexIds`` grant where
+    ``getConfig`` reverts ``HyperCoreDuplicateConfig``. Always the HyperCore
+    layout, whatever id the vault keys the market under."""
+    bitmap: int | None = None
     for raw in substrates:
+        if raw[0] != _CONFIG_SUBSTRATE_TYPE:
+            continue
         info = decode_substrate(raw, HYPERCORE_MARKET)
-        if info.type_label == "SPOT_TOKEN" and not info.is_error and info.address:
-            index = HyperCoreTokenIndex(int(info.extra["token_index"]))
-            if index in seen:
-                continue
-            seen.add(index)
-            tokens.append((index, Web3.to_checksum_address(info.address)))
-        elif info.type_label == "CONFIG" and info.extra.get("key") == "PerpDexIds":
-            bitmap = int(info.extra["value"])
+        if info.is_error:
+            raise HyperCoreValuationError(f"invalid Config substrate 0x{raw.hex()}")
+        if info.extra["key"] != "PerpDexIds":
+            continue
+        if bitmap is not None:
+            raise HyperCoreValuationError("duplicate PerpDexIds config")
+        bitmap = int(info.extra["value"])
+    bitmap = bitmap or 0
     if bitmap & ~_supported_hip3_mask():
         raise HyperCoreValuationError(f"unsupported HIP-3 perp dex bitmap {bitmap:#x}")
-    return tokens, bitmap
+    return bitmap
+
+
+def _spot_tokens(
+    substrates: Sequence[bytes],
+) -> list[tuple[HyperCoreTokenIndex, ChecksumAddress]]:
+    """The spot tokens as ``getSpotTokens`` lists them: first grant per token
+    index wins, and a ``SpotToken`` word with reserved bits set raises where
+    ``decodeSpotToken`` reverts ``HyperCoreInvalidSubstrate``."""
+    tokens: list[tuple[HyperCoreTokenIndex, ChecksumAddress]] = []
+    seen: set[int] = set()
+    for raw in substrates:
+        info = decode_substrate(raw, HYPERCORE_MARKET)
+        if info.type_label != "SPOT_TOKEN":
+            continue
+        if info.is_error or info.address is None:
+            raise HyperCoreValuationError(f"invalid SpotToken substrate 0x{raw.hex()}")
+        index = HyperCoreTokenIndex(int(info.extra["token_index"]))
+        if index in seen:
+            continue
+        seen.add(index)
+        tokens.append((index, Web3.to_checksum_address(info.address)))
+    return tokens
 
 
 def _spot_leg(
@@ -774,10 +803,12 @@ def read_hypercore_nav(
     is the id the vault keys its HyperCore market under; the grants are
     decoded with the HyperCore layout either way.
 
-    Mirrors the library's order and short-circuits: the dex bitmap is
-    validated first, a vault without a Core account values at 0, a spot token
-    with no balance is neither priced nor looked up, and the conditions the
-    library reverts on (no price, overflow, a failed precompile) raise
+    Mirrors the library's order and short-circuits: the Config grants and the
+    dex bitmap are validated first, a vault without a Core account values at
+    0 before its spot grants are decoded or any perp equity is read, a spot
+    token with no balance is neither priced nor looked up, and the conditions
+    the library reverts on (an invalid Config or ``SpotToken`` grant, no
+    price, overflow, a failed precompile) raise
     :class:`~ipor_fusion.errors.HyperCoreValuationError`.
 
     The library's NAV-jump check, which compares the live value with the one
@@ -795,11 +826,11 @@ def read_hypercore_nav(
     substrates = batch.add(pv.get_market_substrates(market_id))
     oracle_address = batch.add(pv.get_price_oracle_middleware_address())
     exists = batch.add(reader.core_user_exists(vault))
-    native = batch.add(reader.account_margin_summary(NATIVE_PERP_DEX, vault))
     batch.run()
-    tokens, bitmap = _market_layout(substrates.value)
+    bitmap = _perp_dex_bitmap(substrates.value)
     if not exists.value:
         return HyperCoreNav(False, bitmap, (), None, (), 0)
+    tokens = _spot_tokens(substrates.value)
     oracle = PriceOracleMiddleware(oracle_address.value)
     dexes = [dex for dex in HIP3_VALUATION_ORDER if bitmap & (1 << dex)]
     batch = multicall.batch()
@@ -813,6 +844,7 @@ def read_hypercore_nav(
         )
         for index, evm_asset in tokens
     ]
+    native = batch.try_add(reader.account_margin_summary(NATIVE_PERP_DEX, vault))
     summaries = [
         (dex, batch.try_add(reader.account_margin_summary(dex, vault))) for dex in dexes
     ]

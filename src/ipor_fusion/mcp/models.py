@@ -990,8 +990,9 @@ class HyperCorePerpMarketEntry(_Base):
 
 class HyperCorePendingEntry(_Base):
     """HyperCorePendingReader.pendingState(): `pending` and `settled` are the
-    authoritative predicates; the raw fields stay after a settlement until the
-    next enqueue."""
+    authoritative predicates; the raw fields stay after a settlement until a
+    pre-hook's settleIfReady() clears every field of the record except
+    `action_nonce` and `last_order_l1_block`."""
 
     pending: bool
     settled: bool
