@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from _validation import validate
-from test_mcp_hypercore import FUSE, PENDING, _state
+from test_mcp_hypercore import BOUND, FUSE, PENDING, REWARDS_MANAGER, _state
 from test_validation import State
 from web3 import Web3
 from web3.exceptions import ContractLogicError
@@ -66,6 +66,20 @@ def test_text_block_names_an_unknown_action_class(capsys, pending, line):
     )
     _print_hypercore(MagicMock(hypercore=_state(pending=state)))
     assert line in capsys.readouterr().out
+
+
+def test_text_block_shows_a_rewards_binding_only_while_pending(capsys):
+    _print_hypercore(MagicMock(hypercore=_state(pending=BOUND)))
+    assert (
+        f"    Rewards binding: manager {REWARDS_MANAGER}, expected raw sum 2000000,"
+        " vested sum 1900000"
+    ) in capsys.readouterr().out
+    # Settled but not yet cleared by a pre-hook: the record keeps its binding.
+    settled = replace(BOUND, pending=False, settled=True)
+    unbound = replace(PENDING, pending=True, settled=False)
+    for state in (settled, PENDING, unbound):
+        _print_hypercore(MagicMock(hypercore=_state(pending=state)))
+        assert "Rewards binding" not in capsys.readouterr().out
 
 
 def _markets(*fuses: BalanceFuse) -> MagicMock:

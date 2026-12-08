@@ -9,7 +9,11 @@ from unittest.mock import MagicMock
 import pytest
 from web3 import Web3
 
-from ipor_fusion.mcp.models import HyperCoreSection, VaultInfoResponse
+from ipor_fusion.mcp.models import (
+    HyperCorePendingEntry,
+    HyperCoreSection,
+    VaultInfoResponse,
+)
 from ipor_fusion.readers.hypercore import (
     HyperCoreActionClass,
     HyperCoreEffectKind,
@@ -20,7 +24,7 @@ from ipor_fusion.readers.hypercore import (
     HyperCoreSpotLeg,
     HyperCoreVaultState,
 )
-from ipor_fusion.types import Amount, Decimals, MarketId, Price
+from ipor_fusion.types import ZERO_ADDRESS, Amount, Decimals, MarketId, Price
 from ipor_fusion.vault_info import (
     _build_hypercore_json,
 )
@@ -88,6 +92,25 @@ PENDING = HyperCorePendingState(
     l1_block_available=True,
 )
 
+REWARDS_MANAGER = Web3.to_checksum_address("0x" + "5a" * 20)
+
+# A Core -> EVM bridge of the underlying, bound to the rewards manager.
+BOUND = replace(
+    PENDING,
+    effect_kind=HyperCoreEffectKind.EVM_BALANCE,
+    effect_evm_asset=USDC,
+    expected_balance=1_500_000,
+    timeout_at=1_790_613_242,
+    effect_rewards_manager=REWARDS_MANAGER,
+    effect_rewards_update_balance_timestamp=1_790_600_000,
+    expected_rewards_raw_sum=2_000_000,
+    expected_rewards_vested_sum=1_900_000,
+    effect_rewards_transferred_tokens=300_000,
+    effect_rewards_last_update_balance=400_000,
+    pending=True,
+    settled=False,
+)
+
 
 def test_producer_dict_validates_against_the_model():
     payload = _build_hypercore_json(MagicMock(hypercore=_state(pending=PENDING)))
@@ -103,6 +126,43 @@ def test_producer_dict_validates_against_the_model():
     assert section.pending.action_class == "TRANSFER"
     assert section.pending.effect_kind == "NONE"
     assert section.pending.pending_until_utc == "2026-09-28T15:34:02Z"
+
+
+def test_rewards_binding_reaches_the_model():
+    payload = _build_hypercore_json(MagicMock(hypercore=_state(pending=BOUND)))
+    assert payload is not None
+    pending = HyperCoreSection.model_validate(payload).pending
+    assert pending is not None
+    assert pending.effect_rewards_manager == REWARDS_MANAGER
+    assert pending.effect_rewards_update_balance_timestamp == 1_790_600_000
+    assert (pending.expected_rewards_raw_sum, pending.expected_rewards_vested_sum) == (
+        2_000_000,
+        1_900_000,
+    )
+    assert (
+        pending.effect_rewards_transferred_tokens,
+        pending.effect_rewards_last_update_balance,
+    ) == (300_000, 400_000)
+
+
+def test_a_pending_block_without_the_rewards_keys_validates():
+    payload = _build_hypercore_json(MagicMock(hypercore=_state(pending=PENDING)))
+    assert payload is not None and payload["pending"] is not None
+    older = {
+        key: value
+        for key, value in payload["pending"].items()
+        if not key.startswith(("effect_rewards_", "expected_rewards_"))
+    }
+    assert len(older) == len(payload["pending"]) - 6
+    pending = HyperCorePendingEntry.model_validate(older)
+    assert pending.effect_rewards_manager == ZERO_ADDRESS
+    assert (
+        pending.effect_rewards_update_balance_timestamp,
+        pending.expected_rewards_raw_sum,
+        pending.expected_rewards_vested_sum,
+        pending.effect_rewards_transferred_tokens,
+        pending.effect_rewards_last_update_balance,
+    ) == (0, 0, 0, 0, 0)
 
 
 def test_unknown_pending_reader_and_absent_market_are_null():

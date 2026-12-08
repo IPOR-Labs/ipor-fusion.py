@@ -354,6 +354,12 @@ def _print_hypercore_pending(pending: HyperCorePendingState | None) -> None:
             f"  Pending action: {last} (id {pending.action_id}) until"
             f" {_unix_to_iso(pending.pending_until)}; L1 block {pending.current_l1_block}"
         )
+        if pending.effect_rewards_manager != ZERO_ADDRESS:
+            click.echo(
+                f"    Rewards binding: manager {pending.effect_rewards_manager},"
+                f" expected raw sum {pending.expected_rewards_raw_sum},"
+                f" vested sum {pending.expected_rewards_vested_sum}"
+            )
     else:
         click.echo(
             f"  Pending action: none (last {last} settled); L1 block {pending.current_l1_block}"

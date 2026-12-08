@@ -46,6 +46,7 @@ from pydantic import (
 
 from ipor_fusion.field_docs import DOCS
 from ipor_fusion.types import (
+    ZERO_ADDRESS,
     AssetSource,
     ChainId,
     Check,
@@ -1020,6 +1021,42 @@ class HyperCorePendingEntry(_Base):
     )
     last_order_l1_block: int = Field(
         description="Core L1 block of the last order; another waits for the next."
+    )
+    effect_rewards_manager: str = Field(
+        default=ZERO_ADDRESS,
+        description=(
+            "Rewards manager bound to a Core -> EVM bridge of the underlying; "
+            "the zero address when none is bound. The other effect_rewards_* "
+            "and expected_rewards_* fields are 0 then."
+        ),
+    )
+    effect_rewards_update_balance_timestamp: int = Field(
+        default=0,
+        description="The manager's getVestingData().updateBalanceTimestamp at send.",
+    )
+    expected_rewards_raw_sum: int = Field(
+        default=0,
+        description=(
+            "Settlement threshold: the vault's underlying balance plus the "
+            "manager's own underlying token balance must reach it (one of the "
+            "bound transfer's settlement conditions)."
+        ),
+    )
+    expected_rewards_vested_sum: int = Field(
+        default=0,
+        description=(
+            "Settlement threshold: the vault's underlying balance plus the "
+            "manager's balanceOf() (vested rewards) must reach it (one of the "
+            "bound transfer's settlement conditions)."
+        ),
+    )
+    effect_rewards_transferred_tokens: int = Field(
+        default=0,
+        description="The manager's getVestingData().transferredTokens at send.",
+    )
+    effect_rewards_last_update_balance: int = Field(
+        default=0,
+        description="The manager's getVestingData().lastUpdateBalance at send.",
     )
 
 
