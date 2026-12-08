@@ -1,0 +1,213 @@
+{
+  "vault": "0x0000000000000000000000000000000000001111",
+  "name": null,
+  "links": {
+    "ipor_app": "https://app.ipor.io/fusion/ethereum/0x0000000000000000000000000000000000001111",
+    "etherscan": "https://etherscan.io/address/0x0000000000000000000000000000000000001111"
+  },
+  "chain": "ethereum",
+  "chain_id": 1,
+  "block": 100,
+  "is_latest": true,
+  "block_timestamp": 1700000000,
+  "block_timestamp_utc": "2023-11-14T22:13:20Z",
+  "deployment": null,
+  "asset": {
+    "address": "0x00000000000000000000000000000000000000A1",
+    "symbol": "USDC",
+    "decimals": 6,
+    "price_usd": null
+  },
+  "share_decimals": 6,
+  "total_assets": {
+    "raw": 0,
+    "formatted": "0.0",
+    "usd": null
+  },
+  "total_supply": {
+    "raw": 0,
+    "formatted": "0.0"
+  },
+  "share_price": null,
+  "supply_cap": {
+    "raw": 1000000000000,
+    "formatted": "1,000,000.0"
+  },
+  "managers": {
+    "access": "0x00000000000000000000000000000000000000AC",
+    "price_oracle": "0x000000000000000000000000000000000000000C",
+    "rewards": null,
+    "withdraw": null,
+    "fee": null
+  },
+  "role_accounts": null,
+  "fees": null,
+  "withdraw_manager_details": null,
+  "fuses": [
+    {
+      "address": "0x00000000000000000000000000000000000000f1",
+      "contract": "AaveV3BalanceFuse",
+      "market_id": 1,
+      "market": "AAVE_V3"
+    }
+  ],
+  "balance_fuses": [
+    {
+      "market": "AAVE_V3",
+      "market_id": 1,
+      "balance": {
+        "raw": 0,
+        "formatted": "0.0"
+      },
+      "fuse": "0x00000000000000000000000000000000000000f1",
+      "contract": "AaveV3BalanceFuse"
+    }
+  ],
+  "zero_balance_fuses": [],
+  "instant_withdrawal_fuses": [],
+  "substrates": {
+    "AAVE_V3 (1)": [
+      {
+        "address": "0x00000000000000000000000000000000000000a1",
+        "symbol": "USDC",
+        "contract": "FiatTokenProxy"
+      }
+    ]
+  },
+  "dependency_graph": null,
+  "erc20_balances": [],
+  "reconciliation": {
+    "balance_fuses_total": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "underlying_on_vault": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "rewards_manager_balance": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "management_fee_netted": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "erc20_direct_total": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "sum": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "on_chain_total_assets": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": null
+    },
+    "delta": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0,
+      "percent": 0.0
+    },
+    "pending_withdrawals": {
+      "raw": 0,
+      "formatted": "0.0",
+      "usd": 0.0
+    },
+    "implied_market_total": {
+      "raw": 0,
+      "formatted": "0.0"
+    },
+    "market_storage_divergence": 0
+  },
+  "lending_health": null,
+  "hypercore": {
+    "market_id": 55,
+    "market": "HYPERCORE",
+    "balance_fuse": "0x00000000000000000000000000000000000000f6",
+    "core_user_exists": true,
+    "perp_dex_bitmap": 2,
+    "nav_wad": 0,
+    "nav_usd": 0.0,
+    "balance_fuse_value_wad": 0,
+    "nav_matches_balance_fuse": true,
+    "spot": [],
+    "native_perp": {
+      "dex": 0,
+      "account_value_usd6": 7000000,
+      "value_usd": 0.0
+    },
+    "hip3": [
+      {
+        "dex": 1,
+        "account_value_usd6": -5,
+        "value_usd": 0.0
+      }
+    ],
+    "perp_price_usd": null,
+    "perp_markets": [
+      {
+        "asset": 110002,
+        "dex": 1,
+        "read_index": 10002,
+        "coin": "xyz:NVDA",
+        "max_notional_usd6": 15000000,
+        "reduce_only_required": false
+      }
+    ],
+    "pending": {
+      "pending": false,
+      "settled": true,
+      "action_class": "TRANSFER",
+      "action_id": 13,
+      "action_nonce": 32,
+      "pending_until": 1790609642,
+      "pending_until_utc": "2026-09-28T15:34:02Z",
+      "enqueued_l1_block": 1164341828,
+      "enqueued_evm_block": 47125670,
+      "cached_value_wad": 10000000000000000,
+      "effect_kind": "NONE",
+      "effect_token_index": 0,
+      "effect_evm_asset": "0x0000000000000000000000000000000000000000",
+      "expected_balance": 0,
+      "timeout_at": 0,
+      "last_order_l1_block": 0,
+      "effect_rewards_manager": "0x0000000000000000000000000000000000000000",
+      "effect_rewards_update_balance_timestamp": 0,
+      "expected_rewards_raw_sum": 0,
+      "expected_rewards_vested_sum": 0,
+      "effect_rewards_transferred_tokens": 0,
+      "effect_rewards_last_update_balance": 0,
+      "current_l1_block": 1168823034,
+      "current_timestamp": 1790931001,
+      "l1_block_available": true
+    },
+    "core_user_exists_note": "Whether the vault has a HyperCore account; false until its first EVM -> Core deposit, and the NAV is 0 until then.",
+    "perp_dex_bitmap_note": "PerpDexIds config substrate: bit i enables HIP-3 perp dex i in the NAV; the native dex (0) is always valued.",
+    "nav_wad_note": "Signed NAV the HyperCore valuation library computes (18 decimals): granted spot tokens at the oracle price plus the account values of every valued dex, summed and priced once at perp_price_usd; the perp part is 0 without a SpotToken(0) grant. The balance fuse reverts when it is negative.",
+    "balance_fuse_value_wad_note": "balanceOf() of the HyperCore balance fuse evaluated in the vault's storage context through the universal reader: the figure updateMarketsBalances would store now. Null when the read failed, for example when the fuse's NAV-jump check against the stored market value reverts. nav_wad does not apply that check.",
+    "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable, a NAV-jump revert included. While a HyperCore action is pending the fuse reports the value cached when it was enqueued, so a mismatch is expected then; with no action pending a mismatch means the SDK's identity and the contract disagree and must be investigated.",
+    "spot_note": "One entry per granted SpotToken substrate: Core balance in Core wei, the EVM asset it is priced through, the oracle price and the USD value. A token with no balance is listed unpriced at 0.",
+    "native_perp_note": "Account value on Hyperliquid's native perp dex (USDC units, 6 decimals, signed): margin, PnL, funding and fees already netted. value_usd is that amount at perp_price_usd.",
+    "hip3_note": "Account value per HIP-3 perp dex the PerpDexIds config enables, in the valuation library's fixed order (xyz, abcd, para, mkts, io); units and pricing as for native_perp.",
+    "perp_price_usd_note": "Oracle price of the SpotToken(0) grant's EVM asset, which prices the account value of every perp dex. Null without a Core account or without that grant, and when the read failed while the perp equity sums to 0.",
+    "perp_markets_note": "Granted PerpMarket substrates: action asset, HIP-3 dex and read index, the perpAssetInfo coin name, the per-order notional cap (USD, 6 decimals) and whether only reduce-only orders are admitted.",
+    "pending_note": "HyperCorePendingReader.pendingState(): whether a HyperCore action blocks execute and updateMarketsBalances, the settled predicate, and the raw last action (class, id, nonce, window). For a Core -> EVM bridge of the underlying, also the bound rewards manager, its settlement thresholds and its vesting snapshot. Null when no reader is known for the chain, when the read reverts or returns a payload that does not decode as the released reader's struct, and when the action class or effect kind is a value the SDK does not know."
+  },
+  "health_check": {
+    "ok": [
+      "HyperCore balance fuse 0.000000 USD vs the live NAV 0.000000 USD"
+    ],
+    "warnings": [],
+    "criticals": []
+  }
+}

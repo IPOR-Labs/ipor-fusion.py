@@ -414,6 +414,7 @@ def _full_vault_info_dict() -> VaultInfoJson:
             ],
             "native_perp": {"dex": 0, "account_value_usd6": 0, "value_usd": 0.0},
             "hip3": [{"dex": 1, "account_value_usd6": 0, "value_usd": 0.0}],
+            "perp_price_usd": 1.0,
             "perp_markets": [
                 {
                     "asset": HyperCoreAsset(110_002),
@@ -459,6 +460,7 @@ def _full_vault_info_dict() -> VaultInfoJson:
             "spot_note": _HC_NOTES["spot"],
             "native_perp_note": _HC_NOTES["native_perp"],
             "hip3_note": _HC_NOTES["hip3"],
+            "perp_price_usd_note": _HC_NOTES["perp_price_usd"],
             "perp_markets_note": _HC_NOTES["perp_markets"],
             "pending_note": _HC_NOTES["pending"],
         },

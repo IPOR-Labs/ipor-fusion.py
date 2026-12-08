@@ -427,6 +427,7 @@ class HyperCoreJson(TypedDict):
     spot: list[HyperCoreSpotLegJson]
     native_perp: HyperCorePerpLegJson | None
     hip3: list[HyperCorePerpLegJson]
+    perp_price_usd: float | None
     perp_markets: list[HyperCorePerpMarketJson]
     pending: HyperCorePendingJson | None
     core_user_exists_note: str
@@ -437,6 +438,7 @@ class HyperCoreJson(TypedDict):
     spot_note: str
     native_perp_note: str
     hip3_note: str
+    perp_price_usd_note: str
     perp_markets_note: str
     pending_note: str
 
@@ -1393,6 +1395,7 @@ def _build_hypercore_json(data: VaultData) -> HyperCoreJson | None:
         ],
         "native_perp": _perp_leg_json(nav.native_perp) if nav.native_perp else None,
         "hip3": [_perp_leg_json(leg) for leg in nav.hip3],
+        "perp_price_usd": nav.perp_price.readable() if nav.perp_price else None,
         "perp_markets": [
             {
                 "asset": pm.asset,
@@ -1413,6 +1416,7 @@ def _build_hypercore_json(data: VaultData) -> HyperCoreJson | None:
         "spot_note": _HYPERCORE_DOCS["spot"],
         "native_perp_note": _HYPERCORE_DOCS["native_perp"],
         "hip3_note": _HYPERCORE_DOCS["hip3"],
+        "perp_price_usd_note": _HYPERCORE_DOCS["perp_price_usd"],
         "perp_markets_note": _HYPERCORE_DOCS["perp_markets"],
         "pending_note": _HYPERCORE_DOCS["pending"],
     }

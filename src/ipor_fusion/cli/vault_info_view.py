@@ -27,11 +27,15 @@ from ipor_fusion.core.access import RoleAccountJson
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import RecipientFee
 from ipor_fusion.explorer import get_contract_name
-from ipor_fusion.readers.hypercore import HyperCorePendingState
+from ipor_fusion.readers.hypercore import (
+    USD6_DECIMALS,
+    HyperCorePendingState,
+    HyperCorePerpLeg,
+)
 from ipor_fusion.substrates import (
     format_market_label,
 )
-from ipor_fusion.types import ZERO_ADDRESS, ChainId, PlasmaVaultAddress, Shares
+from ipor_fusion.types import ZERO_ADDRESS, ChainId, PlasmaVaultAddress, Price, Shares
 from ipor_fusion.validation import (
     validate_vault_state,
 )
@@ -325,19 +329,29 @@ def _print_hypercore(data: VaultData) -> None:
         )
     if nav.native_perp is not None:
         click.echo(
-            f"  Native perp (dex 0): {_wad_to_usd(nav.native_perp.value_wad):.6f} USD"
+            _perp_leg_line("Native perp (dex 0)", nav.native_perp, nav.perp_price)
         )
     for leg in nav.hip3:
-        click.echo(f"  HIP-3 dex {leg.dex}: {_wad_to_usd(leg.value_wad):.6f} USD")
+        click.echo(_perp_leg_line(f"HIP-3 dex {leg.dex}", leg, nav.perp_price))
     for pm in state.perp_markets:
         reduce_only = "required" if pm.reduce_only_required else "optional"
+        cap = pm.max_notional_usd6 / 10**USD6_DECIMALS
         click.echo(
             f"  Perp market {pm.coin or '?'} (asset {pm.asset}, dex {pm.dex},"
-            f" read index {pm.read_index}): cap {pm.max_notional_usd6 / 10**6:,.2f} USD,"
+            f" read index {pm.read_index}): cap {cap:,.2f} USD,"
             f" reduce-only {reduce_only}"
         )
     _print_hypercore_pending(state.pending)
     click.echo()
+
+
+def _perp_leg_line(label: str, leg: HyperCorePerpLeg, price: Price | None) -> str:
+    amount = f"  {label}: {leg.account_value / 10**USD6_DECIMALS:.6f} USDC"
+    if price is None:
+        return f"{amount} @ unpriced"
+    return (
+        f"{amount} @ {price.readable():.4f} USD = {_wad_to_usd(leg.value_wad):.6f} USD"
+    )
 
 
 def _print_hypercore_pending(pending: HyperCorePendingState | None) -> None:

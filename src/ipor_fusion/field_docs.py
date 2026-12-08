@@ -101,8 +101,10 @@ DOCS: dict[str, dict[str, str]] = {
         ),
         "nav_wad": (
             "Signed NAV the HyperCore valuation library computes (18 decimals): "
-            "granted spot tokens at the oracle price plus every valued dex's "
-            "account value. The balance fuse reverts when it is negative."
+            "granted spot tokens at the oracle price plus the account values "
+            "of every valued dex, summed and priced once at perp_price_usd; the "
+            "perp part is 0 without a SpotToken(0) grant. The balance fuse "
+            "reverts when it is negative."
         ),
         "balance_fuse_value_wad": (
             "balanceOf() of the HyperCore balance fuse evaluated in the vault's "
@@ -125,12 +127,20 @@ DOCS: dict[str, dict[str, str]] = {
             "USD value. A token with no balance is listed unpriced at 0."
         ),
         "native_perp": (
-            "Account value on Hyperliquid's native perp dex (USD, 6 decimals, "
-            "signed): margin, PnL, funding and fees already netted."
+            "Account value on Hyperliquid's native perp dex (USDC units, 6 "
+            "decimals, signed): margin, PnL, funding and fees already netted. "
+            "value_usd is that amount at perp_price_usd."
         ),
         "hip3": (
             "Account value per HIP-3 perp dex the PerpDexIds config enables, in "
-            "the valuation library's fixed order (xyz, abcd, para, mkts, io)."
+            "the valuation library's fixed order (xyz, abcd, para, mkts, io); "
+            "units and pricing as for native_perp."
+        ),
+        "perp_price_usd": (
+            "Oracle price of the SpotToken(0) grant's EVM asset, which prices "
+            "the account value of every perp dex. Null without a Core account "
+            "or without that grant, and when the read failed while the perp "
+            "equity sums to 0."
         ),
         "perp_markets": (
             "Granted PerpMarket substrates: action asset, HIP-3 dex and read "

@@ -13,11 +13,16 @@ from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
+    _perp_leg_line,
     _print_hypercore,
 )
 from ipor_fusion.core.plasma_vault import BalanceFuse
-from ipor_fusion.hypercore import HyperCoreActionClass, HyperCoreVaultState
-from ipor_fusion.types import MarketId
+from ipor_fusion.hypercore import (
+    HyperCoreActionClass,
+    HyperCorePerpLeg,
+    HyperCoreVaultState,
+)
+from ipor_fusion.types import Amount, Decimals, MarketId, Price
 from ipor_fusion.vault_data import _fetch_hypercore_state
 
 VAULT = Web3.to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
@@ -32,13 +37,24 @@ def test_text_block_lists_nav_legs_markets_and_pending(capsys):
     )
     assert "NAV: 0.008240 USD | balance fuse: 0.008240 USD (match)" in out
     assert "Spot token 0" in out and "824500 wei (8 dec)" in out
-    assert "HIP-3 dex 1: -0.000005 USD" in out
+    assert "HIP-3 dex 1: -0.000005 USDC @ 1.0000 USD = -0.000005 USD" in out
     assert (
         "Perp market xyz:NVDA (asset 110002, dex 1, read index 10002): cap 15.00 USD"
         in out
     )
     assert (
         "Pending action: none (last TRANSFER #32 settled); L1 block 1168823034" in out
+    )
+
+
+def test_a_perp_leg_line_shows_amount_price_and_value():
+    leg = HyperCorePerpLeg(1, 2_500_000, 2_499_500_000_000_000_000)
+    price = Price(FUSE, Amount(99_980_000), Decimals(8))
+    assert _perp_leg_line("HIP-3 dex 1", leg, price) == (
+        "  HIP-3 dex 1: 2.500000 USDC @ 0.9998 USD = 2.499500 USD"
+    )
+    assert _perp_leg_line("HIP-3 dex 1", leg, None) == (
+        "  HIP-3 dex 1: 2.500000 USDC @ unpriced"
     )
 
 
