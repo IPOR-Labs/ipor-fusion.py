@@ -24,12 +24,14 @@ from ipor_fusion import (
 from ipor_fusion.hypercore import (
     HyperCoreActionClass,
     HyperCoreBbo,
+    HyperCoreConfigKey,
     HyperCoreEffectKind,
     HyperCoreNav,
     HyperCorePendingReader,
     HyperCorePendingState,
     HyperCoreReader,
     HyperCoreSpotBalance,
+    HyperCoreSubstrates,
     HyperCoreTokenInfo,
     convert_to_wad_int,
     perp_px_decimals,
@@ -39,6 +41,7 @@ from ipor_fusion.readers.hypercore import (
     ACCOUNT_MARGIN_SUMMARY_PRECOMPILE,
     CORE_USER_EXISTS_PRECOMPILE,
     L1_BLOCK_NUMBER_PRECOMPILE,
+    NATIVE_PERP_DEX,
     PENDING_STATE_TYPE,
     PERP_ASSET_INFO_PRECOMPILE,
     POSITION2_PRECOMPILE,
@@ -504,6 +507,18 @@ def _vault_state_handler(
     return handler
 
 
+# The SpotToken grant of SUBSTRATES with a reserved bit (data bit 224) set.
+_INVALID_SPOT_TOKEN = (int.from_bytes(SUBSTRATES[0], "big") | 1 << 224).to_bytes(
+    32, "big"
+)
+# Config key 13, one past NavZeroBaselineCapUsd6.
+_UNKNOWN_CONFIG_KEY = bytes.fromhex(
+    "050d000000000000000000000000000000000000000000000000000000000001"
+)
+# A second PerpDexIds grant beside the one in SUBSTRATES.
+_DUPLICATE_PERP_DEX_IDS = HyperCoreSubstrates.config(HyperCoreConfigKey.PERP_DEX_IDS, 2)
+
+
 class TestNavIdentity:
     def test_matches_the_valuation_library_leg_by_leg(self):
         ctx = _ctx()
@@ -525,8 +540,15 @@ class TestNavIdentity:
         assert nav.balance_wad == nav.value_wad
 
     def test_a_vault_without_a_core_account_values_at_zero(self):
+        handler = _vault_state_handler(exists=False)
+        targets: list[str] = []
+
+        def recording(to: str, data: bytes) -> bytes:
+            targets.append(to)
+            return handler(to, data)
+
         ctx = _ctx()
-        ctx.call.side_effect = multicall_aware(_vault_state_handler(exists=False))
+        ctx.call.side_effect = multicall_aware(recording)
         nav = read_hypercore_nav(ctx, VAULT, MARKET)
         assert (nav.core_user_exists, nav.spot, nav.hip3, nav.value_wad) == (
             False,
@@ -535,6 +557,56 @@ class TestNavIdentity:
             0,
         )
         assert nav.native_perp is None
+        assert ACCOUNT_MARGIN_SUMMARY_PRECOMPILE not in targets
+
+    def test_an_invalid_spot_token_grant_raises(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(substrates=[_INVALID_SPOT_TOKEN, *SUBSTRATES[1:]])
+        )
+        with pytest.raises(HyperCoreValuationError, match="invalid SpotToken"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_an_invalid_spot_token_grant_without_a_core_account_values_at_zero(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                exists=False, substrates=[_INVALID_SPOT_TOKEN, *SUBSTRATES[1:]]
+            )
+        )
+        assert read_hypercore_nav(ctx, VAULT, MARKET).value_wad == 0
+
+    @pytest.mark.parametrize("exists", [True, False])
+    @pytest.mark.parametrize(
+        ("word", "match"),
+        [
+            (_UNKNOWN_CONFIG_KEY, "invalid Config"),
+            (_DUPLICATE_PERP_DEX_IDS, "duplicate PerpDexIds"),
+        ],
+    )
+    def test_an_invalid_config_grant_raises_before_the_account_check(
+        self, exists, word, match
+    ):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(exists=exists, substrates=[*SUBSTRATES, word])
+        )
+        with pytest.raises(HyperCoreValuationError, match=match):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_a_failed_native_perp_read_raises(self):
+        handler = _vault_state_handler()
+
+        def failing_native_margin(to: str, data: bytes) -> bytes:
+            dex = int.from_bytes(data[:32], "big")
+            if to == ACCOUNT_MARGIN_SUMMARY_PRECOMPILE and dex == NATIVE_PERP_DEX:
+                raise ContractLogicError("precompile failed")
+            return handler(to, data)
+
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(failing_native_margin)
+        with pytest.raises(HyperCoreValuationError, match="dex 0"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
 
     def test_negative_equity_is_the_contracts_revert(self):
         ctx = _ctx()
