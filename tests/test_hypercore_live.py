@@ -126,12 +126,12 @@ def test_pending_state_reads_through_the_vault(
     assert state.pending or state.settled
 
 
-def test_the_earlier_reader_is_refused_by_name(ctx: Web3Context):
-    """The earlier market-55 reader returns 18 words; the SDK reads only the
-    released 23-word layout and names the mismatch instead of misreading."""
-    earlier = HyperCorePendingReader(VAULT, CREATED["HyperCorePendingReader"])
+def test_the_pilot_reader_is_refused_by_name(ctx: Web3Context):
+    """The pilot market-55 reader returns 18 words; the SDK reads only the
+    released 29-word layout and names the mismatch instead of misreading."""
+    pilot = HyperCorePendingReader(VAULT, CREATED["HyperCorePendingReader"])
     with pytest.raises(UnsupportedContractVersionError, match="returned 576 bytes"):
-        earlier.pending_state().call(ctx)
+        pilot.pending_state().call(ctx)
 
 
 def test_the_preflight_probe_gets_an_answer(ctx: Web3Context):

@@ -185,11 +185,13 @@ class TestPrecompileCalls:
 
 
 USDC = Web3.to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
+REWARDS_MANAGER = Web3.to_checksum_address("0x" + "5e" * 20)
 
 
 def _pending_action(**over) -> tuple:
     """``HyperCorePendingLib.PendingAction`` of the released build, a Core ->
-    EVM transfer waiting for its EVM balance unless overridden."""
+    EVM transfer of the underlying waiting for its EVM balance, bound to the
+    rewards manager, unless overridden."""
     fields = {
         "pending_until": 1_790_609_642,
         "enqueued_l1_block": 1_164_341_828,
@@ -207,6 +209,12 @@ def _pending_action(**over) -> tuple:
         "timeout_at": 1_790_610_242,
         "expected_balance": 15_000_000,
         "last_order_l1_block": 1_164_000_000,
+        "effect_rewards_manager": REWARDS_MANAGER,
+        "effect_rewards_update_balance_timestamp": 1_790_600_000,
+        "expected_rewards_raw_sum": 15_400_000,
+        "expected_rewards_vested_sum": 15_300_000,
+        "effect_rewards_transferred_tokens": 7,
+        "effect_rewards_last_update_balance": 900_000,
     }
     fields.update(over)
     return (
@@ -226,6 +234,12 @@ def _pending_action(**over) -> tuple:
         fields["timeout_at"],
         fields["expected_balance"],
         fields["last_order_l1_block"],
+        fields["effect_rewards_manager"],
+        fields["effect_rewards_update_balance_timestamp"],
+        fields["expected_rewards_raw_sum"],
+        fields["expected_rewards_vested_sum"],
+        fields["effect_rewards_transferred_tokens"],
+        fields["effect_rewards_last_update_balance"],
     )
 
 
@@ -246,8 +260,10 @@ def _pending_state_raw(*, pending: bool, settled: bool, **over) -> bytes:
     return encode(["(bytes)"], [(inner,)])
 
 
-# The pilot reader's answer: 18 words where the released reader returns 23.
+# The pilot reader's answer: 18 words.
 PILOT_PENDING_STATE_RAW = encode(["(bytes)"], [(b"\x00" * 18 * 32,)])
+# The 2026-10-21 release's reader answers 23 words.
+EARLIER_PENDING_STATE_RAW = encode(["(bytes)"], [(b"\x00" * 23 * 32,)])
 
 
 class TestUniversalRead:
@@ -282,20 +298,39 @@ class TestUniversalRead:
             True,
         )
         assert state.payload_hash == b"\x30" * 32
+        assert state.effect_rewards_manager == REWARDS_MANAGER
+        assert state.effect_rewards_update_balance_timestamp == 1_790_600_000
+        assert (state.expected_rewards_raw_sum, state.expected_rewards_vested_sum) == (
+            15_400_000,
+            15_300_000,
+        )
+        assert (
+            state.effect_rewards_transferred_tokens,
+            state.effect_rewards_last_update_balance,
+        ) == (7, 900_000)
 
-    def test_the_released_payload_is_twenty_three_words(self):
-        """The pilot reader returned 18 words; decoding the released 23 with
-        the pilot layout passed silently and read the L1 block as 0."""
+    def test_the_released_payload_is_twenty_nine_words(self):
+        """Decoding a longer payload with a shorter layout passes silently
+        and misreads the trailing fields, so the length is pinned."""
         inner = encode(
             [PENDING_STATE_TYPE],
             [(_pending_action(), True, False, 1, 2, True)],
         )
-        assert len(inner) == 23 * 32
+        assert len(inner) == 29 * 32
 
-    def test_the_earlier_eighteen_word_payload_is_refused_by_name(self):
+    @pytest.mark.parametrize(
+        ("raw", "size"),
+        [(PILOT_PENDING_STATE_RAW, 576), (EARLIER_PENDING_STATE_RAW, 736)],
+        ids=["pilot", "earlier"],
+    )
+    def test_an_earlier_payload_is_refused_by_name(self, raw, size):
         ctx = _ctx()
-        ctx.call.return_value = PILOT_PENDING_STATE_RAW
-        with pytest.raises(UnsupportedContractVersionError, match="576 bytes"):
+        ctx.call.return_value = raw
+        with pytest.raises(
+            UnsupportedContractVersionError,
+            match=f"{size} bytes, not the 928 of the released reader "
+            r"\(0x43bfe673E7305CDF6cfF85f38117563A41683305\)",
+        ):
             HyperCorePendingReader(VAULT, READER).pending_state().call(ctx)
 
     @pytest.mark.parametrize(
