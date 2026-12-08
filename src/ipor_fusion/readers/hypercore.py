@@ -13,7 +13,9 @@ exposes:
 - the NAV identity ``HyperCoreValuationLib.liveValueWad`` computes inside
   ``HyperCoreBalanceFuse.balanceOf``: the granted spot tokens at the oracle
   price plus the signed ``accountValue`` of the native perp dex and of every
-  HIP-3 dex the ``PerpDexIds`` config enables.
+  HIP-3 dex the ``PerpDexIds`` config enables, summed in USDC units and
+  priced through the oracle key of the ``SpotToken(0)`` grant (without that
+  grant, perp equity counts as 0).
 
 Every read runs at ``ctx.default_block``; pin it to compare
 :func:`read_hypercore_nav` with :meth:`PlasmaVault.balance_fuse_value` at one
@@ -50,6 +52,7 @@ from ipor_fusion.errors import (
 from ipor_fusion.fuses.hypercore import (
     NATIVE_PERP_DEX,
     SUPPORTED_HIP3_DEXES,
+    USDC_TOKEN_INDEX,
     perp_dex_of,
     precompile_index_of,
 )
@@ -89,7 +92,7 @@ HYPERCORE_PENDING_READERS: dict[ChainId, ChecksumAddress] = {
     ),
 }
 WAD_DECIMALS = 18
-#: ``accountMarginSummary`` reports USD with 6 decimals.
+#: ``accountMarginSummary`` reports amounts in USDC units with 6 decimals.
 USD6_DECIMALS = 6
 #: The most decimals a perp price can carry: Hyperliquid's ``MAX_DECIMALS``,
 #: which is 6 for perps (8 for spot). A perp's price has
@@ -641,8 +644,10 @@ class HyperCoreSpotLeg:
 
 @dataclass(frozen=True, slots=True)
 class HyperCorePerpLeg:
-    """One perp dex in the NAV: its signed ``accountValue`` (USD, 6 decimals)
-    rescaled to wad."""
+    """One perp dex in the NAV: its signed ``accountValue`` (USDC units,
+    6 decimals) and that amount priced at :attr:`HyperCoreNav.perp_price` in
+    USD wad, 0 when the price is unknown. The priced value is for display:
+    the NAV prices the summed equity of all dexes (:class:`HyperCoreNav`)."""
 
     dex: int
     account_value: int
@@ -655,7 +660,16 @@ class HyperCoreNav:
 
     ``value_wad`` is the signed sum the library computes; the balance fuse
     reverts (``HyperCoreNegativeBalance``) when it is negative, so
-    :attr:`balance_wad` raises in that case.
+    :attr:`balance_wad` raises in that case. The library prices the perp
+    equity once, on the sum of the dexes, and counts it as 0 when the sum
+    is 0, so the perp legs' ``value_wad`` need not add up to the perp part of
+    ``value_wad``: rounding can split them, and legs that cancel out each
+    show a value while the perp part is 0.
+
+    ``perp_price`` is the oracle price of the ``SpotToken(0)`` grant's EVM
+    asset: ``None`` without a Core account, without that grant, or when the
+    read failed. A failed read leaves a value only when the perp equity sums
+    to 0; otherwise :func:`read_hypercore_nav` raises.
     """
 
     core_user_exists: bool
@@ -663,6 +677,7 @@ class HyperCoreNav:
     spot: tuple[HyperCoreSpotLeg, ...]
     native_perp: HyperCorePerpLeg | None
     hip3: tuple[HyperCorePerpLeg, ...]
+    perp_price: Price | None
     value_wad: int
 
     @property
@@ -779,18 +794,41 @@ def _spot_leg(
     )
 
 
-def _perp_leg(
-    dex: int, summary: HyperCoreAccountMarginSummary | None
-) -> HyperCorePerpLeg:
+def _account_value(dex: int, summary: HyperCoreAccountMarginSummary | None) -> int:
     if summary is None:
         raise HyperCoreValuationError(
             f"accountMarginSummary precompile failed for dex {dex}"
         )
+    return summary.account_value
+
+
+def _perp_leg(dex: int, account_value: int, price: Price | None) -> HyperCorePerpLeg:
+    if price is None:
+        return HyperCorePerpLeg(dex, account_value, 0)
     return HyperCorePerpLeg(
         dex,
-        summary.account_value,
-        convert_to_wad_int(summary.account_value, USD6_DECIMALS),
+        account_value,
+        convert_to_wad_int(
+            account_value * price.amount, USD6_DECIMALS + price.decimals
+        ),
     )
+
+
+def _perp_value_wad(equity: int, usdc_leg: HyperCoreSpotLeg | None) -> int:
+    """``HyperCoreValuationLib._perpValueWad``: the summed perp equity priced
+    once, after its two short-circuits (no equity, no ``SpotToken(0)``
+    grant)."""
+    if equity == 0 or usdc_leg is None:
+        return 0
+    price = usdc_leg.price
+    if price is None or price.amount == 0:
+        raise HyperCoreValuationError(
+            f"the oracle prices no {usdc_leg.evm_asset} (token "
+            f"{USDC_TOKEN_INDEX}) for the perp equity"
+        )
+    if price.amount > _INT256_MAX // abs(equity):
+        raise HyperCoreValuationError(f"price overflow for token {USDC_TOKEN_INDEX}")
+    return convert_to_wad_int(equity * price.amount, USD6_DECIMALS + price.decimals)
 
 
 def read_hypercore_nav(
@@ -806,9 +844,10 @@ def read_hypercore_nav(
     Mirrors the library's order and short-circuits: the Config grants and the
     dex bitmap are validated first, a vault without a Core account values at
     0 before its spot grants are decoded or any perp equity is read, a spot
-    token with no balance is neither priced nor looked up, and the conditions
-    the library reverts on (an invalid Config or ``SpotToken`` grant, no
-    price, overflow, a failed precompile) raise
+    token with no balance is neither priced nor looked up, perp equity that
+    sums to 0 or comes without a ``SpotToken(0)`` grant counts as 0 whatever
+    the price, and the conditions the library reverts on (an invalid Config
+    or ``SpotToken`` grant, no price, overflow, a failed precompile) raise
     :class:`~ipor_fusion.errors.HyperCoreValuationError`.
 
     The library's NAV-jump check, which compares the live value with the one
@@ -829,7 +868,7 @@ def read_hypercore_nav(
     batch.run()
     bitmap = _perp_dex_bitmap(substrates.value)
     if not exists.value:
-        return HyperCoreNav(False, bitmap, (), None, (), 0)
+        return HyperCoreNav(False, bitmap, (), None, (), None, 0)
     tokens = _spot_tokens(substrates.value)
     oracle = PriceOracleMiddleware(oracle_address.value)
     dexes = [dex for dex in HIP3_VALUATION_ORDER if bitmap & (1 << dex)]
@@ -853,11 +892,27 @@ def read_hypercore_nav(
         _spot_leg(index, evm_asset, balance.value, token.value, price.value)
         for index, evm_asset, balance, token, price in spot_reads
     )
-    native_leg = _perp_leg(NATIVE_PERP_DEX, native.value)
-    hip3 = tuple(_perp_leg(dex, summary.value) for dex, summary in summaries)
-    value = sum(leg.value_wad for leg in spot) + native_leg.value_wad
-    value += sum(leg.value_wad for leg in hip3)
-    return HyperCoreNav(True, bitmap, spot, native_leg, hip3, value)
+    native_value = _account_value(NATIVE_PERP_DEX, native.value)
+    hip3_values = [
+        (dex, _account_value(dex, summary.value)) for dex, summary in summaries
+    ]
+    usdc_leg = next((leg for leg in spot if leg.token_index == USDC_TOKEN_INDEX), None)
+    perp_price = usdc_leg.price if usdc_leg is not None else None
+    equity = native_value + sum(account_value for _, account_value in hip3_values)
+    value = sum(leg.value_wad for leg in spot)
+    value += _perp_value_wad(equity, usdc_leg)
+    return HyperCoreNav(
+        True,
+        bitmap,
+        spot,
+        _perp_leg(NATIVE_PERP_DEX, native_value, perp_price),
+        tuple(
+            _perp_leg(dex, account_value, perp_price)
+            for dex, account_value in hip3_values
+        ),
+        perp_price,
+        value,
+    )
 
 
 @dataclass(frozen=True, slots=True)

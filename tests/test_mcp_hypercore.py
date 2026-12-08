@@ -50,6 +50,7 @@ def _state(*, pending: HyperCorePendingState | None) -> HyperCoreVaultState:
         ),
         native_perp=HyperCorePerpLeg(0, 0, 0),
         hip3=(HyperCorePerpLeg(1, -5, -5 * 10**12),),
+        perp_price=Price(USDC, Amount(10**8), Decimals(8)),
         value_wad=8_245_000_000_000_000 - 5 * 10**12,
     )
     return HyperCoreVaultState(
