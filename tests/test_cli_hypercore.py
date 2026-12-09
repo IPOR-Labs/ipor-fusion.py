@@ -19,6 +19,7 @@ from ipor_fusion.cli.vault_info_view import (
 from ipor_fusion.core.plasma_vault import BalanceFuse
 from ipor_fusion.hypercore import (
     HyperCoreActionClass,
+    HyperCoreNav,
     HyperCorePerpLeg,
     HyperCoreVaultState,
 )
@@ -262,5 +263,94 @@ def test_a_snapshot_without_hypercore_gets_no_check():
     assert not [
         f
         for f in validate(State(), 100 * 10**18).findings
-        if f.check == "hypercore_nav"
+        if f.check in ("hypercore_nav", "hypercore_perp_uncounted")
+    ]
+
+
+GRANTED_NAV = _state(pending=None).nav
+UNCOUNTED = (
+    "WARNING — HyperCore perp equity {} USDC is left out of the HyperCore NAV "
+    "and totalAssets: the vault has no SpotToken(0) grant to price it"
+)
+
+
+def _perp(native: int, *hip3: int) -> dict[str, object]:
+    return {
+        "native_perp": HyperCorePerpLeg(0, native, 0),
+        "hip3": tuple(HyperCorePerpLeg(i + 1, v, 0) for i, v in enumerate(hip3)),
+    }
+
+
+def _hypercore_checks(
+    nav: HyperCoreNav, fuse_value: int | None, pending: object
+) -> list[tuple[str, str, str]]:
+    hypercore = replace(
+        _state(pending=pending), nav=nav, balance_fuse_value_wad=fuse_value
+    )
+    snapshot = HyperCoreSnapshot(hypercore=hypercore)
+    return [
+        (f.check, f.severity, f.message)
+        for f in validate(snapshot, 100 * 10**18).findings
+        if f.check in ("hypercore_nav", "hypercore_perp_uncounted")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("nav", "amount"),
+    [
+        (replace(GRANTED_NAV, spot=(), **_perp(7_000_000, -5)), "6.999995"),
+        (replace(GRANTED_NAV, spot=(), **_perp(0, -5)), "-0.000005"),
+        (
+            replace(
+                GRANTED_NAV,
+                spot=(replace(GRANTED_NAV.spot[0], total=0, value_wad=0),),
+                **_perp(7_000_000),
+            ),
+            None,
+        ),
+        (
+            replace(
+                GRANTED_NAV,
+                spot=(replace(GRANTED_NAV.spot[0], token_index=1),),
+                **_perp(7_000_000),
+            ),
+            "7.000000",
+        ),
+        (replace(GRANTED_NAV, spot=(), **_perp(5, -5)), None),
+        (
+            replace(
+                GRANTED_NAV,
+                core_user_exists=False,
+                spot=(),
+                native_perp=None,
+                hip3=(),
+                perp_price=None,
+                value_wad=0,
+            ),
+            None,
+        ),
+    ],
+    ids=[
+        "no-grant-gain",
+        "no-grant-loss",
+        "grant-at-zero",
+        "other-token-only",
+        "cancelling",
+        "no-core",
+    ],
+)
+def test_perp_equity_without_a_spot_token_0_grant_is_flagged(nav, amount):
+    found = [
+        (severity, message)
+        for check, severity, message in _hypercore_checks(nav, nav.value_wad, PENDING)
+        if check == "hypercore_perp_uncounted"
+    ]
+    expected = [] if amount is None else [("warning", UNCOUNTED.format(amount))]
+    assert found == expected
+
+
+def test_uncounted_perp_equity_is_flagged_without_the_nav_comparison():
+    nav = replace(GRANTED_NAV, spot=(), **_perp(7_000_000))
+    assert _hypercore_checks(nav, None, None) == [
+        ("hypercore_perp_uncounted", "warning", UNCOUNTED.format("7.000000"))
     ]

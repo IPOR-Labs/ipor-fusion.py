@@ -59,3 +59,4 @@ HyperCore (HYPERCORE (55)):
 
 Health Check:
 [32m  HyperCore balance fuse 0.000000 USD vs the live NAV 0.000000 USD[0m
+[33m  WARNING — HyperCore perp equity 6.999995 USDC is left out of the HyperCore NAV and totalAssets: the vault has no SpotToken(0) grant to price it[0m
