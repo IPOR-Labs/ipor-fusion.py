@@ -119,7 +119,7 @@ class TestPreHookCheck:
 
     def test_marker_is_what_the_deployed_hook_returns(self):
         # HYPERCORE_CAPITAL_FLOW_PRE_HOOK_ID() of HyperCoreCapitalFlowPreHook
-        # 0xbA999E8b50bDC2672CcE13A1F896aaD7Dc5BE547 on HyperEVM, 2026-11-10.
+        # 0x3ef32a6005AadF9A696347e99c0Fc3C4Dafe344C on HyperEVM, 2026-12-10.
         assert MARKER == bytes.fromhex(
             "13aa7db4efc6e10a0ffc6b6606a762a6bc11a6dbcc28914bc888588741e104c0"
         )

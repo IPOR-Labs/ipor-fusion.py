@@ -7,10 +7,9 @@ example uses only the official deployment published in ipor-abi
 (``mainnet/mainnet-hyperevm-fusion/addresses.json``): the Fusion factory, the
 seven HyperCore fuses, the two HyperCore pre-hooks and ``HyperCorePendingReader``.
 
-No live vault runs on the official HyperCore contracts yet (no vault on HyperEVM
-has added any of them), so the example builds one: it clones a USDC vault from
-the official factory and has the simulated governance wire market 55. It shows,
-in order:
+The example builds its own vault rather than reading a live one, so that every fuse
+it runs is an official one: it clones a USDC vault from the official factory and
+has the simulated governance wire market 55. It shows, in order:
 
   1. clone a USDC vault from the official Fusion factory and bootstrap its roles,
      including PRE_HOOKS_MANAGER and the vault's own UPDATE_MARKETS_BALANCES role
@@ -139,13 +138,15 @@ log = logging.getLogger("hypercore_vault_official_deployment_hyperevm")
 
 # ── Live HyperEVM infrastructure (do NOT change) ─────────────────────────────
 # Every IPOR address below is in ipor-abi
-#   mainnet/mainnet-hyperevm-fusion/addresses.json (commit 5bb6913, 2026-10-22),
-# deployed from the ipor-fusion release of 2026-10-21.
+#   mainnet/mainnet-hyperevm-fusion/addresses.json (commit cacb8be, 2026-11-23),
+# deployed from the ipor-fusion release of 2026-11-19.
 
 HYPEREVM_CHAIN_ID = ChainId(999)
 
-# IporFusionFactoryProxy (implementation IporFusionFactoryImpl, factory version 10).
+# IporFusionFactoryProxy (implementation IporFusionFactoryImpl) and the factory
+# version its clones carry at PINNED_BLOCK.
 FUSION_FACTORY = parse_checksum_address("0x6bBc827F34b4e862d15215ABd4AC0E3886181665")
+FACTORY_VERSION = 11
 
 # BurnRequestFeeFuseV2: the fuse every factory clone starts with.
 FACTORY_FEE_FUSE = parse_fuse_address("0xD62f398d36aeDE3992521EA9Fc501dEB418a50b4")
@@ -153,19 +154,19 @@ FACTORY_FEE_FUSE = parse_fuse_address("0xD62f398d36aeDE3992521EA9Fc501dEB418a50b
 # The HyperCore market and its contracts (ipor-abi names in the comments).
 HYPERCORE_MARKET = IporFusionMarkets.HYPERCORE  # 55
 # HyperCoreDepositFuse: EVM -> Core deposit of a granted spot token.
-DEPOSIT_FUSE = parse_fuse_address("0x5DBB60251Ff1F4BD57394976F4526987d05d1eB6")
+DEPOSIT_FUSE = parse_fuse_address("0x56460Eb21aFD387B9A05b9dC73ca4Ad64af4842b")
 # HyperCoreSendFuse: spotSend / sendAsset between Core accounts and back to EVM.
-SEND_FUSE = parse_fuse_address("0x0C7b6788716eD1563De79743C2b7690D82f7C999")
+SEND_FUSE = parse_fuse_address("0x01F14e0BD481269b3EaadA57e698fD904d45079b")
 # HyperCoreOrderFuse: perp limit orders (CoreWriter action 1).
-ORDER_FUSE = parse_fuse_address("0x96f97c088E9610A036a2738B004DF04Ee9Cf17a2")
+ORDER_FUSE = parse_fuse_address("0xC51a74b7c7299D90993B5162B0a64f5E3CEb132c")
 # HyperCoreBalanceFuse: values the vault's Core account for market 55.
-BALANCE_FUSE = parse_fuse_address("0xbEd25202529DCD2a05f7D8944B10779b6dbc6Fa6")
+BALANCE_FUSE = parse_fuse_address("0xac4e98210027313E25f1a4655096FFAd0d47b7F7")
 # HyperCoreCapitalFlowPreHook and HyperCorePendingActionPreHook.
 CAPITAL_FLOW_PRE_HOOK = parse_checksum_address(
-    "0xbA999E8b50bDC2672CcE13A1F896aaD7Dc5BE547"
+    "0x3ef32a6005AadF9A696347e99c0Fc3C4Dafe344C"
 )
 PENDING_ACTION_PRE_HOOK = parse_checksum_address(
-    "0xd240690cf7C41dDD75863c4b4a9358ea62B20c85"
+    "0xB4c7B646Ad0FF89D7fAF9Efc36550b062e72883e"
 )
 # HyperCorePendingReader: the stateless helper the vault delegatecalls to report
 # its pending-action record. The SDK's default for chain 999 is this address.
@@ -206,10 +207,10 @@ OWNER = parse_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 ALPHA = parse_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
 DEPOSITOR = parse_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
 
-# Pinned HyperEVM block, after the official HyperCore contracts and the factory
-# upgrade. If your provider cannot serve state at this height, BUMP IT to a
-# later block it can reach.
-PINNED_BLOCK = 49_297_000  # HyperEVM, 2026-10-23
+# Pinned HyperEVM block, where the official HyperCore contracts and factory
+# version 11 are deployed. If your provider cannot serve state at this height,
+# BUMP IT to a later block it can reach.
+PINNED_BLOCK = 52_624_291  # HyperEVM, 2026-11-30
 
 # The gas limit of a HyperEVM big block (small blocks hold 3 M).
 BIG_BLOCK_GAS_LIMIT = 30_000_000
@@ -575,6 +576,11 @@ def run_simulation(
     preview = factory.clone(**clone_args()).call(ctx)
     vault_address = preview.plasma_vault
     log.info("predicted vault=%s (factory version %d)", vault_address, preview.version)
+    _check(
+        preview.version == FACTORY_VERSION,
+        f"factory version {preview.version} at block {block}, "
+        f"expected {FACTORY_VERSION}",
+    )
     log.info("unsigned clone calldata: 0x%s", unsigned_clone_calldata().hex())
     vault = PlasmaVault(vault_address)
     access_manager = AccessManager(preview.access_manager)

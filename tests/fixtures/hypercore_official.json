@@ -1,21 +1,21 @@
 {
-  "_source": "ipor-abi mainnet/mainnet-hyperevm-fusion/addresses.json at 5bb6913 (2026-10-22), contracts release 2026-10-21",
+  "_source": "ipor-abi mainnet/mainnet-hyperevm-fusion/addresses.json at cacb8be (2026-11-23), Fusion factory v11, contracts release 2026-11-19",
   "chain_id": 999,
   "build": {
     "_note": "The deployed executable bytecode of every contract below reproduces from this ipor-fusion revision with optimizer runs of 100000 or more; the checkout's default profile (2 runs) does not.",
-    "source_revision": "10f0f8e4",
+    "source_revision": "e0dbbdeb",
     "optimizer_runs": 1000000
   },
   "contracts": {
-    "HyperCoreBalanceFuse": "0xbEd25202529DCD2a05f7D8944B10779b6dbc6Fa6",
-    "HyperCoreBuilderFeeFuse": "0xf6dF3B5D427E9B46C5D14684512E467C9B71AD6c",
-    "HyperCoreCancelFuse": "0xdbf6833211A41B2edD5575e639E2Bb5C6dea6fD8",
-    "HyperCoreCapitalFlowPreHook": "0xbA999E8b50bDC2672CcE13A1F896aaD7Dc5BE547",
-    "HyperCoreDepositFuse": "0x5DBB60251Ff1F4BD57394976F4526987d05d1eB6",
-    "HyperCoreMarginFuse": "0xE7e8a7D15e4eb558B953d91c602EFfDbE913959e",
-    "HyperCoreOrderFuse": "0x96f97c088E9610A036a2738B004DF04Ee9Cf17a2",
-    "HyperCorePendingActionPreHook": "0xd240690cf7C41dDD75863c4b4a9358ea62B20c85",
+    "HyperCoreBalanceFuse": "0xac4e98210027313E25f1a4655096FFAd0d47b7F7",
+    "HyperCoreBuilderFeeFuse": "0xa4476CF46C9CE9bC53704d1df11306a8269aF41b",
+    "HyperCoreCancelFuse": "0x78c8Ba7B1899e86A7D865aF9d932C1F52DAB7F5c",
+    "HyperCoreCapitalFlowPreHook": "0x3ef32a6005AadF9A696347e99c0Fc3C4Dafe344C",
+    "HyperCoreDepositFuse": "0x56460Eb21aFD387B9A05b9dC73ca4Ad64af4842b",
+    "HyperCoreMarginFuse": "0x374fc547610098a48E17686F43579b61A3512D66",
+    "HyperCoreOrderFuse": "0xC51a74b7c7299D90993B5162B0a64f5E3CEb132c",
+    "HyperCorePendingActionPreHook": "0xB4c7B646Ad0FF89D7fAF9Efc36550b062e72883e",
     "HyperCorePendingReader": "0x43bfe673E7305CDF6cfF85f38117563A41683305",
-    "HyperCoreSendFuse": "0x0C7b6788716eD1563De79743C2b7690D82f7C999"
+    "HyperCoreSendFuse": "0x01F14e0BD481269b3EaadA57e698fD904d45079b"
   }
 }
