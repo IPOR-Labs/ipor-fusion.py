@@ -34,8 +34,10 @@ from ipor_fusion.fuses.hypercore import USDC_TOKEN_INDEX
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.hypercore import (
     USD6_DECIMALS,
+    WAD_DECIMALS,
     HyperCoreNav,
     HyperCoreVaultState,
+    format_fixed,
 )
 from ipor_fusion.readers.lending_health import VaultLendingHealth
 from ipor_fusion.substrates import decode_substrate, format_market_label
@@ -554,8 +556,8 @@ def _hypercore_nav_findings(hypercore: HyperCoreVaultState) -> list[Finding]:
     else:
         expected, source = hypercore.nav.value_wad, "the live NAV"
     line = (
-        f"HyperCore balance fuse {fuse_value / 10**18:.6f} USD vs {source} "
-        f"{expected / 10**18:.6f} USD"
+        f"HyperCore balance fuse {format_fixed(fuse_value, WAD_DECIMALS)} USD "
+        f"vs {source} {format_fixed(expected, WAD_DECIMALS)} USD"
     )
     if fuse_value == expected:
         return [Finding("hypercore_nav", "ok", line)]
@@ -583,7 +585,7 @@ def _hypercore_perp_findings(nav: HyperCoreNav) -> list[Finding]:
         Finding(
             "hypercore_perp_uncounted",
             "warning",
-            f"WARNING — HyperCore perp equity {equity / 10**USD6_DECIMALS:.6f} "
+            f"WARNING — HyperCore perp equity {format_fixed(equity, USD6_DECIMALS)} "
             "USDC is left out of the HyperCore NAV and totalAssets: the vault "
             "has no SpotToken(0) grant to price it",
         )

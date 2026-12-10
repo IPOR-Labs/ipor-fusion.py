@@ -141,6 +141,22 @@ def perp_px_decimals(sz_decimals: Decimals) -> Decimals:
     return Decimals(PERP_MAX_DECIMALS - sz_decimals)
 
 
+def format_fixed(value: int, decimals: int, places: int = 6) -> str:
+    """``value / 10**decimals`` with exactly ``places`` digits after the point,
+    rounded half away from zero, in integer arithmetic (``:.6f`` goes through a
+    float and loses digits past 2**53). A result of zero carries no sign."""
+    if places >= decimals:
+        scaled = abs(value) * 10 ** (places - decimals)
+    else:
+        unit = 10 ** (decimals - places)
+        scaled, remainder = divmod(abs(value), unit)
+        if 2 * remainder >= unit:
+            scaled += 1
+    sign = "-" if value < 0 and scaled else ""
+    whole, fraction = divmod(scaled, 10**places)
+    return f"{sign}{whole}.{fraction:0{places}d}" if places else f"{sign}{whole}"
+
+
 @dataclass(frozen=True, slots=True)
 class HyperCoreSpotBalance:
     """``spotBalance`` precompile result, all in Core wei of the token."""

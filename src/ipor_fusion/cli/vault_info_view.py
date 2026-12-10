@@ -29,8 +29,10 @@ from ipor_fusion.core.fee_manager import RecipientFee
 from ipor_fusion.explorer import get_contract_name
 from ipor_fusion.readers.hypercore import (
     USD6_DECIMALS,
+    WAD_DECIMALS,
     HyperCorePendingState,
     HyperCorePerpLeg,
+    format_fixed,
 )
 from ipor_fusion.substrates import (
     format_market_label,
@@ -48,7 +50,6 @@ from ipor_fusion.vault_info import (
     _role_accounts_json,
     _unix_to_iso,
     _wad_to_percent,
-    _wad_to_usd,
     build_vault_info_json,
 )
 
@@ -316,16 +317,18 @@ def _print_hypercore(data: VaultData) -> None:
         fuse_text = "unavailable"
     else:
         verdict = "match" if state.nav_matches_balance_fuse else "MISMATCH"
-        fuse_text = f"{_wad_to_usd(state.balance_fuse_value_wad):.6f} USD ({verdict})"
+        fuse_value = format_fixed(state.balance_fuse_value_wad, WAD_DECIMALS)
+        fuse_text = f"{fuse_value} USD ({verdict})"
     click.echo(
-        f"  NAV: {_wad_to_usd(nav.value_wad):.6f} USD | balance fuse: {fuse_text}"
+        f"  NAV: {format_fixed(nav.value_wad, WAD_DECIMALS)} USD"
+        f" | balance fuse: {fuse_text}"
     )
     for leg in nav.spot:
         price = f"{leg.price.readable():.4f} USD" if leg.price else "unpriced"
         click.echo(
             f"  Spot token {leg.token_index} ({leg.evm_asset}): {leg.total} wei"
             f" ({leg.wei_decimals} dec), hold {leg.hold}, @ {price}"
-            f" = {_wad_to_usd(leg.value_wad):.6f} USD"
+            f" = {format_fixed(leg.value_wad, WAD_DECIMALS)} USD"
         )
     if nav.native_perp is not None:
         click.echo(
@@ -346,12 +349,11 @@ def _print_hypercore(data: VaultData) -> None:
 
 
 def _perp_leg_line(label: str, leg: HyperCorePerpLeg, price: Price | None) -> str:
-    amount = f"  {label}: {leg.account_value / 10**USD6_DECIMALS:.6f} USDC"
+    amount = f"  {label}: {format_fixed(leg.account_value, USD6_DECIMALS)} USDC"
     if price is None:
         return f"{amount} @ unpriced"
-    return (
-        f"{amount} @ {price.readable():.4f} USD = {_wad_to_usd(leg.value_wad):.6f} USD"
-    )
+    value = format_fixed(leg.value_wad, WAD_DECIMALS)
+    return f"{amount} @ {price.readable():.4f} USD = {value} USD"
 
 
 def _print_hypercore_pending(pending: HyperCorePendingState | None) -> None:

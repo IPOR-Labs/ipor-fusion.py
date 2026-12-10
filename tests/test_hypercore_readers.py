@@ -48,6 +48,7 @@ from ipor_fusion.readers.hypercore import (
     SPOT_BALANCE_PRECOMPILE,
     TOKEN_INFO_PRECOMPILE,
     HyperCoreVaultState,
+    format_fixed,
     read_hypercore_vault_state,
 )
 from ipor_fusion.types import (
@@ -436,6 +437,32 @@ def test_perp_px_decimals(sz_decimals, expected):
 def test_perp_px_decimals_rejects_out_of_range(sz_decimals):
     with pytest.raises(ValueError, match="sz_decimals"):
         perp_px_decimals(sz_decimals)
+
+
+@pytest.mark.parametrize(
+    ("value", "decimals", "places", "expected"),
+    [
+        (1_234_567, 6, 6, "1.234567"),
+        (5, 7, 6, "0.000001"),  # a tie rounds away from zero
+        (-5, 7, 6, "-0.000001"),
+        (25, 7, 6, "0.000003"),  # half to even would give 0.000002
+        (4, 7, 6, "0.000000"),
+        (-4, 7, 6, "0.000000"),  # rounds to zero: no sign
+        (-1_500_000, 6, 6, "-1.500000"),
+        (12, 2, 6, "0.120000"),  # places above decimals
+        (1_235, 3, 2, "1.24"),  # places below decimals
+        (2**60 + 1, 0, 6, "1152921504606846977.000000"),  # past 2**53
+        (7, 1, 0, "1"),
+    ],
+)
+def test_format_fixed(value, decimals, places, expected):
+    assert format_fixed(value, decimals, places) == expected
+
+
+def test_format_fixed_keeps_digits_a_float_loses():
+    value = 2**60 + 1
+    assert format_fixed(value, 6) == "1152921504606.846977"
+    assert f"{value / 10**6:.6f}" != "1152921504606.846977"
 
 
 def _universal_read(
