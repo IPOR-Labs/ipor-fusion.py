@@ -30,8 +30,11 @@ from ipor_fusion import (
     ExternalStateOperationArgs,
     ExternalStateUnpausedArgs,
     ExternalStateUnpausedEvent,
+    FactoryAddresses,
     FileContractCache,
     FuseAddress,
+    FusionFactory,
+    FusionInstance,
     IporFusionMarkets,
     LegacyPriceOracleMiddleware,
     MarketId,
@@ -260,7 +263,20 @@ def offline_wrappers_and_executors(
     legacy = LegacyPriceOracleMiddleware(token, Decimals(8))
     price: Price = legacy.get_asset_price(account).call(ctx)
     price_oracle_middleware(ctx, token).get_asset_price(account).call(ctx)
+    factories_call = FusionFactory(account).get_factory_addresses()
+    assert_type(factories_call, Call[FactoryAddresses])
+    factories = factories_call.call(ctx, block=1)
+    assert_type(factories.access_manager_factory, ChecksumAddress)
     del calldata, decimals, price
+
+
+def clone_receipt_with_factories(
+    receipt: TxReceipt, factories: FactoryAddresses
+) -> None:
+    instance = FusionFactory(VAULT).decode_clone_receipt(
+        receipt, component_factories=factories
+    )
+    assert_type(instance, FusionInstance)
 
 
 def mixed_batches_keep_their_types(

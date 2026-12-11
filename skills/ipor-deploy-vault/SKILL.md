@@ -174,7 +174,9 @@ clone = factory.clone(
     owner=owner,
 )
 receipt = clone.send(ctx)
-instance = factory.decode_clone_receipt(receipt)
+# The factory's admin can replace the component factories: read them at the receipt's block.
+factories = factory.get_factory_addresses().call(ctx, block=receipt["blockHash"])
+instance = factory.decode_clone_receipt(receipt, component_factories=factories)
 vault_address = instance.plasma_vault
 access_manager_address = instance.access_manager
 

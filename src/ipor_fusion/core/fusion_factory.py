@@ -13,7 +13,9 @@ and the current one expose only the 6-arg variant (selector 0x8697b10a). Always
 trust the impl bytecode over the registry when they disagree.
 
 `clone()` is a write — call `.send(ctx)` for a real tx, then decode the
-created addresses from its receipt with `factory.decode_clone_receipt(receipt)`.
+created addresses from its receipt with `factory.decode_clone_receipt(receipt)`,
+passing `component_factories=` (`factory.get_factory_addresses()` read at
+`receipt["blockHash"]`) to accept each component only from its factory.
 An `.call(ctx)` dry run can preview the next CREATE addresses for an atomic
 simulation, but a separate transaction can consume them before broadcast.
 For external-signer flows, grab the bytes directly:
@@ -115,6 +117,25 @@ class FusionInstance:
         )
 
 
+@dataclass(slots=True, frozen=True)
+class FactoryAddresses:
+    """The seven factories that deploy the contracts of a FusionFactory clone,
+    read from `getFactoryAddresses()`.
+
+    The factory's admin can replace them (`updateFactoryAddresses`), so read
+    them at the block of the clone in question; a block older than the node's
+    state window needs an archive node.
+    """
+
+    access_manager_factory: ChecksumAddress
+    plasma_vault_factory: ChecksumAddress
+    fee_manager_factory: ChecksumAddress
+    withdraw_manager_factory: ChecksumAddress
+    rewards_manager_factory: ChecksumAddress
+    context_manager_factory: ChecksumAddress
+    price_manager_factory: ChecksumAddress
+
+
 def _integer(value: object) -> int:
     # Exactly int: a bool or an IntEnum is not a JSON integer field.
     if type(value) is int:
@@ -212,6 +233,16 @@ def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
 _FUSION_INSTANCE_TUPLE_TYPE = "(" + ",".join(_FUSION_INSTANCE_OUTPUT_TYPES) + ")"
 
 
+# FusionFactoryStorageLib.FactoryAddresses: seven addresses, in field order.
+_FACTORY_ADDRESSES_TUPLE_TYPE = "(" + ",".join(["address"] * 7) + ")"
+
+
+def _factory_addresses_decoder(
+    values: tuple[str, str, str, str, str, str, str],
+) -> FactoryAddresses:
+    return FactoryAddresses(*(Web3.to_checksum_address(value) for value in values))
+
+
 _CLONE_ARG_TYPES = ["string", "string", "address", "uint256", "address", "uint256"]
 
 _FUSION_INSTANCE_CREATED = (
@@ -261,6 +292,19 @@ _COMPONENT_EVENTS: dict[str, tuple[str, list[str], int]] = {
 }
 
 
+def _component_emitters(
+    factories: FactoryAddresses,
+) -> dict[str, ChecksumAddress | None]:
+    """The factory that emits each `_COMPONENT_EVENTS` event."""
+    return {
+        "access_manager": factories.access_manager_factory,
+        "rewards_manager": factories.rewards_manager_factory,
+        "withdraw_manager": factories.withdraw_manager_factory,
+        "context_manager": factories.context_manager_factory,
+        "price_manager": factories.price_manager_factory,
+    }
+
+
 def _event_values(
     receipt: TxReceipt,
     event_signature: str,
@@ -283,9 +327,10 @@ def _event_values(
             continue
         matches.append(values)
     if len(matches) != 1:
+        emitter = "" if contract_address is None else f" from {contract_address}"
         raise ValueError(
-            f"clone receipt must contain exactly one {event_signature} event; "
-            f"found {len(matches)}"
+            f"clone receipt must contain exactly one {event_signature} event"
+            f"{emitter}; found {len(matches)}"
         )
     return matches[0]
 
@@ -317,13 +362,27 @@ class FusionFactory(ContractWrapper):
         (values,) = abi_decode([_FUSION_INSTANCE_TUPLE_TYPE], data)
         return _fusion_instance_decoder(values)
 
-    def decode_clone_receipt(self, receipt: TxReceipt) -> FusionInstance:
+    def decode_clone_receipt(
+        self,
+        receipt: TxReceipt,
+        *,
+        component_factories: FactoryAddresses | None = None,
+    ) -> FusionInstance:
         """Return the Fusion instance actually created by ``receipt``.
 
         The factory proxy's ``FusionInstanceCreated`` log and the component
         factory logs are correlated by instance index. Missing or duplicate
         events raise ``ValueError`` instead of returning an address that was
         only predicted before the transaction landed.
+
+        Pass ``component_factories`` to accept each component log only from
+        its factory: read them with
+        ``get_factory_addresses().call(ctx, block=receipt["blockHash"])``,
+        since the factory's admin can replace them; the hash pins the
+        receipt's own block, which a number may not after a reorg. Without
+        it, a component log from any contract counts, and a second one
+        raises. If the admin replaces a factory later in the clone's block,
+        the read names the new one and the decode raises.
         """
         values = _event_values(
             receipt,
@@ -332,12 +391,18 @@ class FusionFactory(ContractWrapper):
             contract_address=self._address,
         )
         instance_index = _integer(values[0])
+        emitters: dict[str, ChecksumAddress | None] = (
+            dict.fromkeys(_COMPONENT_EVENTS)
+            if component_factories is None
+            else _component_emitters(component_factories)
+        )
         components = {
             field: _address(
                 _event_values(
                     receipt,
                     signature,
                     abi_types,
+                    contract_address=emitters[field],
                     instance_index=instance_index,
                 )[address_position]
             )
@@ -362,6 +427,17 @@ class FusionFactory(ContractWrapper):
             fee_manager=_address(values[11]),
             access_manager=AccessManagerAddress(components.pop("access_manager")),
             **components,
+        )
+
+    def get_factory_addresses(self) -> Call[FactoryAddresses]:
+        """Read the component factories this FusionFactory clones with.
+
+        Pass ``block=`` to ``.call(ctx)`` to read them at a clone's block.
+        """
+        return self._view(
+            "getFactoryAddresses()",
+            output_types=[_FACTORY_ADDRESSES_TUPLE_TYPE],
+            decoder=_factory_addresses_decoder,
         )
 
     @classmethod
