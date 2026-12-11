@@ -90,7 +90,12 @@ def _closure(root: Path) -> dict[Path, str]:
 
 
 def _type_name(declaration: str) -> str:
-    name = declaration.split()[0].split(".")[-1]
+    # An array type runs to its last ``]``, whatever the spacing: ``uint [2] x``.
+    if "[" in declaration and "]" in declaration:
+        type_part = "".join(declaration[: declaration.rindex("]") + 1].split())
+    else:
+        type_part = declaration.split()[0]
+    name = type_part.split(".")[-1]
     return f"{name}256" if name in ("uint", "int") else name
 
 

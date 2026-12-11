@@ -296,6 +296,23 @@ def test_the_generator_canonicalizes_structs(
             id="struct-array",
         ),
         pytest.param(
+            "contract A { error E(uint256 [2] values); }\n",
+            r"E: no canonical form for parameter type 'uint256\[2\]'",
+            id="spaced-array",
+        ),
+        pytest.param(
+            "struct Pair { uint256 [ 2 ] [] values; }\n"
+            "contract A { error E(Pair p); }\n",
+            r"E -> Pair: no canonical form for parameter type 'uint256\[2\]\[\]'",
+            id="spaced-array-field",
+        ),
+        pytest.param(
+            "uint256 constant N = 2;\nstruct Pair { uint256 [N * 2] values; }\n"
+            "contract A { error E(Pair p); }\n",
+            r"E -> Pair: no canonical form for parameter type 'uint256\[N\*2\]'",
+            id="spaced-array-expression",
+        ),
+        pytest.param(
             "type Price is uint256;\nstruct Pair { Price p; }\n"
             "contract A { error E(Pair p); }\n",
             "E -> Pair: no canonical form for parameter type 'Price'",
