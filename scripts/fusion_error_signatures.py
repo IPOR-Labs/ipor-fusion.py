@@ -9,7 +9,10 @@ contract, interface and library types ``address``, ``uint``/``int`` their
 256-bit form, and structs the tuple of their fields' canonical forms. Type
 names are matched without their qualifier, so the run stops when an error uses
 a struct name declared with different fields elsewhere, or a name declared as
-more than one of struct, enum, contract and user-defined value type. Any other
+more than one of struct, enum, contract and user-defined value type. A name
+that any import of the closure renames a symbol to (``import {A as B}``) stops
+the run as well, even where a file declares that name itself: aliases are not
+tracked per file, so the name may stand for another declaration. Any other
 parameter type (a struct array, a user-defined value type) stops the run too,
 because its canonical form needs the compiler.
 
@@ -36,6 +39,8 @@ _RETIRED_NAME = "RETIRED_FUSION_ERROR_SIGNATURES"
 #: What ``collect`` emits; nothing else may reach the rendered string literals.
 _CANONICAL = re.compile(r"\w+\([\w,()\[\]]*\)")
 _IMPORT = re.compile(r'^\s*import\s+(?:[^"\']*\s+from\s+)?["\']([^"\']+)["\']', re.M)
+_IMPORTED_NAMES = re.compile(r"\bimport\s*\{([^}]*)\}")
+_ALIAS = re.compile(r"\b\w+\s+as\s+(\w+)")
 _ERROR = re.compile(r"\berror\s+(\w+)\s*\(([^)]*)\)\s*;")
 _ENUM = re.compile(r"\benum\s+(\w+)")
 _CONTRACT = re.compile(r"\b(?:abstract\s+)?(?:contract|interface|library)\s+(\w+)")
@@ -108,6 +113,12 @@ class _Types:
         def names(pattern: re.Pattern[str]) -> set[str]:
             return {name for text in texts for name in pattern.findall(text)}
 
+        self._aliases = {
+            alias
+            for text in texts
+            for imported in _IMPORTED_NAMES.findall(text)
+            for alias in _ALIAS.findall(imported)
+        }
         self._enums = names(_ENUM)
         self._contracts = names(_CONTRACT)
         # Unrelated structs share names across the tree, so a conflict counts
@@ -130,6 +141,10 @@ class _Types:
         kind = _type_name(param)
         if _ELEMENTARY.fullmatch(kind):
             return kind
+        if kind in self._aliases:
+            raise SystemExit(
+                f"{where}: some import in the source tree renames a symbol to {kind!r}"
+            )
         kinds = [label for label, names in self._declared.items() if kind in names]
         if len(kinds) > 1:
             raise SystemExit(f"{where}: {kind!r} is declared as {', '.join(kinds)}")

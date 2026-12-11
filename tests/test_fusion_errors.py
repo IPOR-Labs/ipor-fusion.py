@@ -327,6 +327,73 @@ def test_the_generator_refuses_a_type_it_cannot_canonicalize(
         _collect_one(tmp_path, source)
 
 
+@pytest.mark.parametrize(
+    ("user", "match"),
+    [
+        pytest.param(
+            'import {Actual as Payload} from "./Actual.sol";\n'
+            "contract A { error E(Payload p); }\n",
+            "E: some import in the source tree renames a symbol to 'Payload'",
+            id="parameter",
+        ),
+        pytest.param(
+            'import {Other, Actual as Payload} from "./Actual.sol";\n'
+            "struct Outer { Payload p; }\ncontract A { error E(Outer o); }\n",
+            "E -> Outer: some import in the source tree renames a symbol to 'Payload'",
+            id="field",
+        ),
+        pytest.param(
+            'import {\n    Other,\n    Actual as Payload\n} from "./Actual.sol";\n'
+            "contract A { error E(Payload p); }\n",
+            "E: some import in the source tree renames a symbol to 'Payload'",
+            id="multi-line",
+        ),
+    ],
+)
+def test_the_generator_refuses_an_import_alias(tmp_path: Path, user: str, match: str):
+    """The alias names ``Actual``; an unrelated ``Payload`` exists elsewhere."""
+    _write(tmp_path, "contracts/Actual.sol", "struct Actual { uint256 v; }\n")
+    _write(tmp_path, "contracts/Payload.sol", "struct Payload { address a; }\n")
+    with pytest.raises(SystemExit, match=match):
+        _collect_one(tmp_path, user)
+
+
+def test_the_generator_refuses_an_alias_from_another_file(tmp_path: Path):
+    """Aliases are not tracked per file, so a correct ``Payload`` stops too."""
+    _write(tmp_path, "contracts/Actual.sol", "struct Actual { uint256 v; }\n")
+    _write(
+        tmp_path,
+        "contracts/Other.sol",
+        'import {Actual as Payload} from "./Actual.sol";\n',
+    )
+    source = "struct Payload { address a; }\ncontract A { error E(Payload p); }\n"
+    with pytest.raises(SystemExit, match="renames a symbol to 'Payload'"):
+        _collect_one(tmp_path, source)
+
+
+def test_the_generator_ignores_an_alias_no_error_uses(tmp_path: Path):
+    _write(tmp_path, "contracts/Actual.sol", "struct Actual { uint256 v; }\n")
+    source = (
+        'import {Actual as Payload} from "./Actual.sol";\n'
+        "contract A { error E(Actual a); }\n"
+    )
+    assert _collect_one(tmp_path, source) == ["E((uint256))"]
+
+
+@pytest.mark.parametrize(
+    "imported",
+    [
+        pytest.param('import * as Lib from "./Actual.sol";\n', id="star"),
+        pytest.param('import "./Actual.sol" as Lib;\n', id="path"),
+    ],
+)
+def test_the_generator_resolves_a_namespace_import(tmp_path: Path, imported: str):
+    """A namespace alias only qualifies names, so ``Lib.Actual`` is ``Actual``."""
+    _write(tmp_path, "contracts/Actual.sol", "struct Actual { uint256 v; }\n")
+    source = imported + "contract A { error E(Lib.Actual a); }\n"
+    assert _collect_one(tmp_path, source) == ["E((uint256))"]
+
+
 def test_the_generator_matches_the_compiled_struct_error_selector(tmp_path: Path):
     (signature,) = _collect_one(
         tmp_path,
