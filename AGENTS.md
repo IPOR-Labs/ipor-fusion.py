@@ -255,7 +255,9 @@ checkout's default profile), the pending reader included.
   `errors.py` registers it too, and `tests/test_fusion_errors.py` fails on a
   selector the two tuples share. Generated, never edited by hand: `uv run python
   scripts/fusion_error_signatures.py ../ipor-fusion --source <commit>` (needs the
-  checkout's `npm ci`)
+  checkout's `npm ci`). Regenerate only from a release commit: the retired tuple
+  is built from the previous output and never shrinks, so an error that only a
+  feature branch declares would stay in it for good
 - `about.py` — package version, repository URL, CHANGELOG parsing (`fusion changelog`,
   `server_info`); `field_docs.py` — `DOCS`, the JSON field descriptions shared by CLI
   output and MCP models

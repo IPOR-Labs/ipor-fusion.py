@@ -18,7 +18,9 @@ because its canonical form needs the compiler.
 
 The output also has a retired tuple: every signature of the previous output,
 current or retired, that the checkout lacks. Reverts of older deployments that
-declare those errors decode by name.
+declare those errors decode by name. The tuple never shrinks, so run this only
+on a release commit: an error that only a feature branch declares would stay
+retired for good.
 
     uv run python scripts/fusion_error_signatures.py ../ipor-fusion --source <commit>
 """
