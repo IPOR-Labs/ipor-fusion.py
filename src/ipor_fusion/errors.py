@@ -45,6 +45,8 @@ CUSTOM_ERRORS: dict[bytes, tuple[str, tuple[str, ...]]] = {}
 
 _SIGNATURE_RE = re.compile(r"^(\w+)\(.*\)$")
 _SPACE_AROUND_DELIMITERS = re.compile(r"\s*([(),\[\]])\s*")
+# eth_abi encodes ``function`` as ``bytes24``, but the selector hashes ``function``.
+_FUNCTION_TYPE = re.compile(r"\bfunction\b")
 
 
 def register_custom_errors(signatures: Iterable[str]) -> None:
@@ -52,8 +54,9 @@ def register_custom_errors(signatures: Iterable[str]) -> None:
     data decodes to ``Name(arg, arg)``. A struct parameter is written as a
     tuple type, ``Name((uint256,address),bool)``, and decodes to
     ``Name((1, 0xAb...), true)``. An alias such as ``uint`` registers as its
-    canonical type. A type eth_abi cannot encode raises ``ValueError``. A
-    later registration of the same selector replaces the earlier one."""
+    canonical type. A type eth_abi cannot encode raises ``ValueError``, and
+    so does a ``function`` type, at any depth. A later registration of the
+    same selector replaces the earlier one."""
     for signature in signatures:
         compact = _SPACE_AROUND_DELIMITERS.sub(r"\1", signature.strip())
         match = _SIGNATURE_RE.fullmatch(compact)
@@ -63,6 +66,8 @@ def register_custom_errors(signatures: Iterable[str]) -> None:
         types = tuple(split_param_types(compact))
         if not all(is_encodable_type(abi_type) for abi_type in types):
             raise ValueError(f"not a custom error signature: {signature!r}")
+        if any(_FUNCTION_TYPE.search(abi_type) for abi_type in types):
+            raise ValueError(f"function types are not supported: {signature!r}")
         types = tuple(normalize(abi_type) for abi_type in types)
         canonical = f"{name}({','.join(types)})"
         CUSTOM_ERRORS[function_signature_to_4byte_selector(canonical)] = (name, types)

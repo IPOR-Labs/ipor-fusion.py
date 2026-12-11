@@ -416,6 +416,29 @@ def test_register_rejects_a_malformed_parameter_type(signature: str):
     assert before == CUSTOM_ERRORS
 
 
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "SdkTestFunction(function)",
+        "SdkTestFunctionArray(function[])",
+        "SdkTestFunctionField((uint256,function)[],bool)",
+    ],
+)
+def test_register_rejects_a_function_type(signature: str):
+    """eth_abi names the type ``bytes24``; Solidity hashes ``function``."""
+    from eth_utils import function_signature_to_4byte_selector
+
+    from ipor_fusion.errors import CUSTOM_ERRORS, register_custom_errors
+
+    before = dict(CUSTOM_ERRORS)
+    with pytest.raises(ValueError, match="function types are not supported"):
+        register_custom_errors([signature])
+    assert before == CUSTOM_ERRORS
+    as_bytes24 = signature.replace("function", "bytes24")
+    for spelling in (signature, as_bytes24):
+        assert function_signature_to_4byte_selector(spelling) not in CUSTOM_ERRORS
+
+
 def test_get_revert_reason_uses_the_registry():
     from ipor_fusion.errors import register_custom_errors
 
