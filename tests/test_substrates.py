@@ -16,6 +16,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from ipor_fusion import substrates
+from ipor_fusion.hypercore import HyperCoreConfigKey, HyperCoreSubstrates
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.substrates import SubstrateInfo, decode_substrate, market_name
 from ipor_fusion.types import parse_hex_address
@@ -509,7 +510,13 @@ def test_hypercore_typed_substrates():
     assert timeout.extra == {"key": "TransferTimeoutSeconds", "value": "600"}
     floor = decode_substrate("0x050b" + "00" * 28 + "0007", market_id=market)
     assert floor.extra == {"key": "NavJumpFloorUsd6", "value": "7"}
-    assert decode_substrate("0x050c" + "00" * 30, market_id=market).is_error
+    # Labeled whatever the value, 0 included: decodeConfig accepts any key-12
+    # value, only the valuation refuses some.
+    for value in (0, 7, (1 << 240) - 1):
+        cap = decode_substrate("0x050c" + f"{value:060x}", market_id=market)
+        assert not cap.is_error
+        assert cap.extra == {"key": "NavZeroBaselineCapUsd6", "value": str(value)}
+    assert decode_substrate("0x050d" + "00" * 30, market_id=market).is_error
 
     cap_word = "0x07" + f"{110_002:08x}" + f"{25_000_000_000:022x}" + "00" * 16
     pos_cap = decode_substrate(cap_word, market_id=market)
@@ -524,6 +531,19 @@ def test_hypercore_typed_substrates():
     builder = decode_substrate(HYPERCORE_WORDS["builder"], market_id=market)
     assert builder.address == "0xcee5c4272e246a424aede992c987966736e0f63b"
     assert builder.extra == {"max_fee_rate_decibps": "1"}
+
+
+@pytest.mark.parametrize("key", list(HyperCoreConfigKey), ids=lambda key: key.name)
+def test_every_hypercore_config_key_decodes_by_its_name(key):
+    # The decoder's names and the encoder's enum both mirror
+    # HyperCoreSubstrateLib.ConfigKey; a key added to one only fails here.
+    # 64 passes every key's check (bit 6 is a supported perp dex).
+    word = "0x" + HyperCoreSubstrates.config(key, 64).hex()
+    info = decode_substrate(word, market_id=IporFusionMarkets.HYPERCORE)
+    assert not info.is_error
+    name = "".join(part.capitalize() for part in key.name.split("_"))
+    assert info.extra["key"] == name
+    assert info.extra["value"] == "64"
 
 
 @pytest.mark.parametrize(
@@ -565,8 +585,8 @@ def test_hypercore_typed_substrates():
         # tags the library has no member for
         ("0x00" + "00" * 31, "type=0"),
         ("0x08" + "00" * 31, "type=8"),
-        # a config key outside 1..6
-        ("0x050c" + "00" * 30, "CONFIG key=12"),
+        # a config key outside 1..12
+        ("0x050d" + "00" * 30, "CONFIG key=13"),
     ],
 )
 def test_hypercore_words_the_library_rejects_are_errors(word, label):

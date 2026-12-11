@@ -98,7 +98,14 @@ class HyperCoreConfigKey(IntEnum):
 
     The numbering is stable: ``WINDOW_ORDER_SECONDS`` (2) and
     ``SETTLEMENT_MODE`` (5) are reserved and ignored by the fuses; orders
-    settle by time and the observed effect only."""
+    settle by time and the observed effect only.
+
+    Grant ``NAV_ZERO_BASELINE_CAP_USD6`` (12) only after the whole HyperCore
+    set runs a build that decodes it: the seven fuses plus the capital-flow
+    pre-hook the vault uses. Re-register that hook on its six share-priced
+    selectors before the grant. Older builds revert
+    ``HyperCoreInvalidConfigKey(12)`` on every config read of a market that
+    holds the key (ipor-fusion ``contracts/fuses/hypercore/README.md``)."""
 
     WINDOW_TRANSFER_SECONDS = 1
     WINDOW_ORDER_SECONDS = 2
@@ -111,12 +118,44 @@ class HyperCoreConfigKey(IntEnum):
     MAX_NAV_JUMP_BPS = 9
     MAX_MARK_ORACLE_DEVIATION_BPS = 10
     NAV_JUMP_FLOOR_USD6 = 11
+    NAV_ZERO_BASELINE_CAP_USD6 = 12
 
 
 #: Config keys the fuses ignore (kept for their stable numbering).
 RESERVED_HYPERCORE_CONFIG_KEYS = frozenset(
     {HyperCoreConfigKey.WINDOW_ORDER_SECONDS, HyperCoreConfigKey.SETTLEMENT_MODE}
 )
+
+_UINT64_MAX = (1 << 64) - 1
+# The values the contracts accept for each key on its own; anything outside
+# makes the fuses or the valuation revert. PERP_DEX_IDS is checked against
+# SUPPORTED_HIP3_DEXES. The reserved keys 2 and 5, and SPOT_SEND_BRIDGE_ENABLED
+# (any value but 1 disables the bridge), take any uint240.
+_CONFIG_RANGES: dict[HyperCoreConfigKey, tuple[int, int]] = {
+    HyperCoreConfigKey.WINDOW_TRANSFER_SECONDS: (2, _UINT64_MAX),
+    HyperCoreConfigKey.MAX_USD_CLASS_TRANSFER_USD6: (1, (1 << 240) - 1),
+    HyperCoreConfigKey.TRANSFER_TIMEOUT_SECONDS: (60, _UINT64_MAX),
+    HyperCoreConfigKey.ACTIVATION_FEE_ALLOWANCE_USDC_WEI: (0, _UINT64_MAX),
+    HyperCoreConfigKey.MAX_NAV_JUMP_BPS: (1, _UINT64_MAX),
+    HyperCoreConfigKey.MAX_MARK_ORACLE_DEVIATION_BPS: (1, _UINT64_MAX),
+    HyperCoreConfigKey.NAV_JUMP_FLOOR_USD6: (0, _UINT64_MAX),
+    HyperCoreConfigKey.NAV_ZERO_BASELINE_CAP_USD6: (1, _UINT64_MAX),
+}
+
+
+def _validate_config_value(key: HyperCoreConfigKey, value: int) -> None:
+    if key is HyperCoreConfigKey.PERP_DEX_IDS:
+        if value & ~sum(1 << dex for dex in SUPPORTED_HIP3_DEXES):
+            raise ValueError(
+                f"value of {key.name} may set only the bits "
+                f"{sorted(SUPPORTED_HIP3_DEXES)}, got {value:#x}"
+            )
+        return
+    accepted = _CONFIG_RANGES.get(key)
+    if accepted is not None and not accepted[0] <= value <= accepted[1]:
+        raise ValueError(
+            f"value of {key.name} must be in {accepted[0]}..{accepted[1]}, got {value}"
+        )
 
 
 def hip3_action_asset(dex: int, index_in_dex: int) -> HyperCoreAsset:
@@ -377,9 +416,13 @@ class HyperCoreSubstrates:
     keys. ``MAX_USD_CLASS_TRANSFER_USD6`` is required before a margin transfer;
     ``WINDOW_TRANSFER_SECONDS`` defaults to 2 s, ``SPOT_SEND_BRIDGE_ENABLED`` to
     disabled, ``TRANSFER_TIMEOUT_SECONDS`` to 600 s (at least 60),
-    ``MAX_NAV_JUMP_BPS`` to 5000 and ``MAX_MARK_ORACLE_DEVIATION_BPS`` to 500;
-    the reserved keys are ignored. :func:`ipor_fusion.decode_substrate`
-    inverts these.
+    ``MAX_NAV_JUMP_BPS`` to 5000, ``MAX_MARK_ORACLE_DEVIATION_BPS`` to 500 and
+    ``ACTIVATION_FEE_ALLOWANCE_USDC_WEI`` to 1 USDC in Core wei; the reserved
+    keys are ignored. ``NAV_JUMP_FLOOR_USD6`` is required and has no default:
+    without it every valuation reverts ``HyperCoreNavJumpFloorNotConfigured()``.
+    A floor of 0 leaves only the relative check; set it per vault, at 0.5-1 % of
+    the expected TVL. ``NAV_ZERO_BASELINE_CAP_USD6`` is optional, and unset
+    means no cap. :func:`ipor_fusion.decode_substrate` inverts these.
     """
 
     @staticmethod
@@ -423,9 +466,22 @@ class HyperCoreSubstrates:
         """One Config key; ``PERP_DEX_IDS`` is a bitmap (bit i enables perp
         dex i, bit 0 stays clear). The reserved keys
         (:data:`RESERVED_HYPERCORE_CONFIG_KEYS`) encode but the fuses ignore
-        them."""
+        them.
+
+        Raises ``ValueError`` for a value the contracts refuse for that key
+        alone: a ``PERP_DEX_IDS`` bit outside :data:`SUPPORTED_HIP3_DEXES`, or
+        a value outside the key's range (a window below 2 s, a timeout below
+        60 s, zero for a cap or a bps limit, or above ``uint64`` for a key the
+        contracts read as ``uint64``). The dex check uses the HyperEVM mainnet
+        set, since the encoder takes no chain; on any other chain the contracts
+        admit no HIP-3 dex. ``NAV_ZERO_BASELINE_CAP_USD6`` must also be at
+        least ``NAV_JUMP_FLOOR_USD6``; that spans two grants, so it is not
+        checked here. Keep ``WINDOW_TRANSFER_SECONDS`` and
+        ``TRANSFER_TIMEOUT_SECONDS`` real durations: near ``2**64 - 1`` every
+        transfer reverts ``HyperCorePendingWindowOverflow``."""
         key = HyperCoreConfigKey(key)
         _validate_uint(value, 240, "value")
+        _validate_config_value(key, value)
         return _word(5, (int(key) << 240) | value)
 
     @staticmethod
