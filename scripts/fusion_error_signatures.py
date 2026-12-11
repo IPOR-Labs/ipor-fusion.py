@@ -33,6 +33,10 @@ import tomllib
 from collections.abc import Container
 from pathlib import Path
 
+from eth_abi import is_encodable_type
+from eth_abi.exceptions import ParseError
+from eth_abi.grammar import normalize
+
 _OUTPUT = Path(__file__).resolve().parent.parent / "src/ipor_fusion/fusion_errors.py"
 _CURRENT_NAME = "FUSION_ERROR_SIGNATURES"
 _RETIRED_NAME = "RETIRED_FUSION_ERROR_SIGNATURES"
@@ -185,13 +189,27 @@ def retire(previous: set[str], current: set[str]) -> list[str]:
     return sorted(previous - current)
 
 
+def _is_canonical(signature: str) -> bool:
+    """Whether the registry can register ``signature`` as written: the shape
+    ``collect`` emits, with parameter types eth_abi encodes under these names."""
+    if not _CANONICAL.fullmatch(signature):
+        return False
+    params = signature[signature.index("(") :]
+    if params == "()":
+        return True
+    try:
+        return is_encodable_type(params) and normalize(params) == params
+    except ParseError:
+        return False
+
+
 def _read_tuple(path: Path, name: str, value: ast.expr) -> set[str]:
     try:
         signatures = ast.literal_eval(value)
     except (ValueError, TypeError, RecursionError) as error:
         raise SystemExit(f"{path}: {name} is not a literal: {error}") from error
     if not isinstance(signatures, tuple) or not all(
-        isinstance(signature, str) and _CANONICAL.fullmatch(signature)
+        isinstance(signature, str) and _is_canonical(signature)
         for signature in signatures
     ):
         raise SystemExit(f"{path}: {name} is not a tuple of canonical signatures")

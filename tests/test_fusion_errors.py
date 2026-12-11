@@ -489,6 +489,37 @@ def test_the_generator_reads_a_missing_output_as_empty(tmp_path: Path):
             id="quote",
         ),
         pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("A()", "Bad(uint257)")\n',
+            "FUSION_ERROR_SIGNATURES is not a tuple of canonical signatures",
+            id="unencodable-type",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("A()",)\n'
+            'RETIRED_FUSION_ERROR_SIGNATURES = ("Bad((uint256,Pair)[])",)\n',
+            "RETIRED_FUSION_ERROR_SIGNATURES is not a tuple of canonical signatures",
+            id="unknown-nested-type",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("Bad(uint)",)\n',
+            "not a tuple of canonical signatures",
+            id="alias",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("Bad(function)",)\n',
+            "not a tuple of canonical signatures",
+            id="function-type",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("Bad(uint256,)",)\n',
+            "not a tuple of canonical signatures",
+            id="trailing-comma",
+        ),
+        pytest.param(
+            'FUSION_ERROR_SIGNATURES = ("Bad(uint256)(bool)",)\n',
+            "not a tuple of canonical signatures",
+            id="two-parameter-lists",
+        ),
+        pytest.param(
             "FUSION_ERROR_SIGNATURES = {[]}\n",
             "FUSION_ERROR_SIGNATURES is not a literal",
             id="unhashable",
@@ -541,6 +572,9 @@ def test_the_generator_retires_what_a_regeneration_drops(
     [
         pytest.param(["A()", "B(uint256)"], ["C(address)"], id="both"),
         pytest.param(["A()"], [], id="none-retired"),
+        pytest.param(
+            ["E((uint256,(address,bool)),bool)"], ["R((uint8,address))"], id="structs"
+        ),
     ],
 )
 def test_the_generator_reads_back_what_it_renders(
