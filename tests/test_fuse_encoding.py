@@ -63,6 +63,13 @@ from ipor_fusion.fuses.hypercore import (
     precompile_index_of,
     system_address,
 )
+from ipor_fusion.fuses.hyperlend import (
+    HyperlendBorrowFuse,
+    HyperlendCollateralFuse,
+    HyperlendRepayWithATokensFuse,
+    HyperlendSubstrates,
+    HyperlendSupplyFuse,
+)
 from ipor_fusion.fuses.merkl import MerklClaimWrapperFuse
 from ipor_fusion.fuses.morpho import (
     MorphoBorrowFuse,
@@ -192,6 +199,225 @@ class TestAaveV3BorrowFuse:
         (addr, amount) = decode(["address", "uint256"], action.data[4:])
         assert addr.lower() == TOKEN_B_LOW
         assert amount == 3000
+
+
+# ── Hyperlend ───────────────────────────────────────────────────────────
+# Selectors are the compiled ones of contracts/fuses/hyperlend/ in the public
+# ipor-fusion repository; the struct layouts are written out below, not read
+# back from the SDK.
+
+
+class TestHyperlendSupplyFuse:
+    def test_supply_selector_and_payload(self):
+        # enter((address,uint256)) -- struct HyperlendSupplyFuseEnterData {asset, amount}
+        action = HyperlendSupplyFuse(FUSE_ADDR).supply(asset=TOKEN_A, amount=1000)
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("d5ee7916")
+        (addr, amount) = decode(["address", "uint256"], action.data[4:])
+        assert addr.lower() == TOKEN_A_LOW
+        assert amount == 1000
+
+    def test_withdraw_selector_and_payload(self):
+        # exit((address,uint256)) -- struct HyperlendSupplyFuseExitData {asset, amount}
+        action = HyperlendSupplyFuse(FUSE_ADDR).withdraw(asset=TOKEN_B, amount=999)
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("92876ac8")
+        (addr, amount) = decode(["address", "uint256"], action.data[4:])
+        assert addr.lower() == TOKEN_B_LOW
+        assert amount == 999
+
+    def test_max_uint256_amount_is_encoded(self):
+        action = HyperlendSupplyFuse(FUSE_ADDR).withdraw(
+            asset=TOKEN_A, amount=MAX_UINT256
+        )
+        (_, amount) = decode(["address", "uint256"], action.data[4:])
+        assert amount == MAX_UINT256
+
+    @pytest.mark.parametrize("method", ["supply", "withdraw"])
+    @pytest.mark.parametrize("amount", [0, -1])
+    def test_rejects_non_positive_amount(self, method, amount):
+        with pytest.raises(ValueError, match="amount"):
+            getattr(HyperlendSupplyFuse(FUSE_ADDR), method)(
+                asset=TOKEN_A, amount=amount
+            )
+
+    @pytest.mark.parametrize("method", ["supply", "withdraw"])
+    def test_rejects_zero_address(self, method):
+        with pytest.raises(ValueError, match="asset"):
+            getattr(HyperlendSupplyFuse(FUSE_ADDR), method)(
+                asset=ZERO_ADDRESS, amount=1
+            )
+
+
+class TestHyperlendBorrowFuse:
+    def test_borrow_selector_and_payload(self):
+        # enter((address,uint256)) -- struct HyperlendBorrowFuseEnterData {asset, amount}
+        action = HyperlendBorrowFuse(FUSE_ADDR).borrow(asset=TOKEN_A, amount=5000)
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("d5ee7916")
+        (addr, amount) = decode(["address", "uint256"], action.data[4:])
+        assert addr.lower() == TOKEN_A_LOW
+        assert amount == 5000
+
+    def test_repay_selector_and_payload(self):
+        # exit((address,uint256)) -- struct HyperlendBorrowFuseExitData {asset, amount}
+        action = HyperlendBorrowFuse(FUSE_ADDR).repay(asset=TOKEN_B, amount=3000)
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("92876ac8")
+        (addr, amount) = decode(["address", "uint256"], action.data[4:])
+        assert addr.lower() == TOKEN_B_LOW
+        assert amount == 3000
+
+    def test_full_repay_is_max_uint256(self):
+        action = HyperlendBorrowFuse(FUSE_ADDR).repay(asset=TOKEN_A, amount=MAX_UINT256)
+        (_, amount) = decode(["address", "uint256"], action.data[4:])
+        assert amount == MAX_UINT256
+
+    @pytest.mark.parametrize("method", ["borrow", "repay"])
+    @pytest.mark.parametrize("amount", [0, -1])
+    def test_rejects_non_positive_amount(self, method, amount):
+        with pytest.raises(ValueError, match="amount"):
+            getattr(HyperlendBorrowFuse(FUSE_ADDR), method)(
+                asset=TOKEN_A, amount=amount
+            )
+
+    @pytest.mark.parametrize("method", ["borrow", "repay"])
+    def test_rejects_zero_address(self, method):
+        with pytest.raises(ValueError, match="asset"):
+            getattr(HyperlendBorrowFuse(FUSE_ADDR), method)(
+                asset=ZERO_ADDRESS, amount=1
+            )
+
+
+class TestHyperlendCollateralFuse:
+    def test_enable_collateral_selector_and_payload(self):
+        # enter(address assetAddress_)
+        action = HyperlendCollateralFuse(FUSE_ADDR).enable_collateral(asset=TOKEN_A)
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("d014c01f")
+        (addr,) = decode(["address"], action.data[4:])
+        assert addr.lower() == TOKEN_A_LOW
+
+    def test_disable_collateral_selector_and_payload(self):
+        # exit(address assetAddress_)
+        action = HyperlendCollateralFuse(FUSE_ADDR).disable_collateral(asset=TOKEN_B)
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("b42652e9")
+        (addr,) = decode(["address"], action.data[4:])
+        assert addr.lower() == TOKEN_B_LOW
+
+    @pytest.mark.parametrize("method", ["enable_collateral", "disable_collateral"])
+    def test_rejects_zero_address(self, method):
+        with pytest.raises(ValueError, match="asset"):
+            getattr(HyperlendCollateralFuse(FUSE_ADDR), method)(asset=ZERO_ADDRESS)
+
+
+class TestHyperlendRepayWithATokensFuse:
+    def test_selector_and_payload(self):
+        # enter((address,uint256,uint256)) -- struct
+        # HyperlendRepayWithATokensFuseEnterData {asset, amount, minAmount}
+        action = HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+            asset=TOKEN_A, amount=7000, min_amount=6500
+        )
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("41b11ae7")
+        (addr, amount, min_amount) = decode(
+            ["address", "uint256", "uint256"], action.data[4:]
+        )
+        assert addr.lower() == TOKEN_A_LOW
+        assert amount == 7000
+        assert min_amount == 6500
+
+    def test_min_amount_has_no_default(self):
+        fuse = HyperlendRepayWithATokensFuse(FUSE_ADDR)
+        with pytest.raises(TypeError):
+            fuse.repay_with_atokens(asset=TOKEN_A, amount=1)  # pyright: ignore[reportCallIssue]
+
+    def test_zero_min_amount_and_max_amount_are_encoded(self):
+        action = HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+            asset=TOKEN_A, amount=MAX_UINT256, min_amount=0
+        )
+        (_, amount, min_amount) = decode(
+            ["address", "uint256", "uint256"], action.data[4:]
+        )
+        assert amount == MAX_UINT256
+        assert min_amount == 0
+
+    def test_rejects_min_amount_above_amount(self):
+        with pytest.raises(ValueError, match="min_amount"):
+            HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+                asset=TOKEN_A, amount=100, min_amount=101
+            )
+
+    def test_min_amount_equal_to_amount_is_encoded(self):
+        action = HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+            asset=TOKEN_A, amount=100, min_amount=100
+        )
+        (_, amount, min_amount) = decode(
+            ["address", "uint256", "uint256"], action.data[4:]
+        )
+        assert (amount, min_amount) == (100, 100)
+
+    def test_max_amount_accepts_any_min_amount(self):
+        action = HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+            asset=TOKEN_A, amount=MAX_UINT256, min_amount=10**30
+        )
+        (_, amount, min_amount) = decode(
+            ["address", "uint256", "uint256"], action.data[4:]
+        )
+        assert (amount, min_amount) == (MAX_UINT256, 10**30)
+
+    @pytest.mark.parametrize("amount", [0, -1])
+    def test_rejects_non_positive_amount(self, amount):
+        with pytest.raises(ValueError, match="amount"):
+            HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+                asset=TOKEN_A, amount=amount, min_amount=0
+            )
+
+    def test_rejects_negative_min_amount(self):
+        with pytest.raises(ValueError, match="min_amount"):
+            HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+                asset=TOKEN_A, amount=1, min_amount=-1
+            )
+
+    def test_rejects_zero_address(self):
+        with pytest.raises(ValueError, match="asset"):
+            HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+                asset=ZERO_ADDRESS, amount=1, min_amount=0
+            )
+
+    def test_aave_v3_supply_class_encodes_a_different_action_with_the_same_bytes(self):
+        # The selector 0x41b11ae7 is shared: the third word is an e-mode for
+        # AaveV3SupplyFuse and a minimum repaid amount here.
+        aave = AaveV3SupplyFuse(FUSE_ADDR).supply(asset=TOKEN_A, amount=100, e_mode=5)
+        hyperlend = HyperlendRepayWithATokensFuse(FUSE_ADDR).repay_with_atokens(
+            asset=TOKEN_A, amount=100, min_amount=5
+        )
+        assert aave.data == hyperlend.data
+
+
+class TestHyperlendSubstrates:
+    def test_asset_word(self):
+        word = HyperlendSubstrates.asset(TOKEN_A)
+        assert word == bytes(12) + bytes.fromhex("aa" * 20)
+        assert len(word) == 32
+
+    def test_asset_rejects_zero_address(self):
+        with pytest.raises(ValueError, match="asset"):
+            HyperlendSubstrates.asset(ZERO_ADDRESS)
+
+    @pytest.mark.parametrize("value", [0, 3 * 10**17, 10**18])
+    def test_max_ltv_word(self, value):
+        # tag 0x01 in bits 255..248, zeros in 247..64, the cap in bits 63..0
+        word = HyperlendSubstrates.max_ltv(value)
+        assert word == ((1 << 248) | value).to_bytes(32, "big")
+        assert word[0] == 1
+        assert word[1:24] == bytes(23)
+
+    @pytest.mark.parametrize("value", [10**18 + 1, -1])
+    def test_max_ltv_rejects_out_of_range(self, value):
+        with pytest.raises(ValueError, match="max_ltv"):
+            HyperlendSubstrates.max_ltv(value)
 
 
 # ── Morpho ──────────────────────────────────────────────────────────────

@@ -110,6 +110,11 @@ class IporFusionMarkets:
     # the Compound V3 fuses are deployed again under this id; substrates: asset
     # addresses, as for COMPOUND_V3_USDC
     COMPOUND_V3_INSTITUTIONAL_USDC = MarketId(57)
+    # Hyperlend core pool (Aave V3 fork on HyperEVM). Substrates per
+    # HyperlendSubstrateLib.sol: Asset (plain address word) and MaxLtv (tag 0x01,
+    # cap in WAD in the low 64 bits). A vault that uses it needs the dependency
+    # edge HYPERLEND -> ERC20_VAULT_BALANCE.
+    HYPERLEND = MarketId(63)
     # POL unstaking via sPOLController. The out-of-band id is baked into the
     # deployed fuses as an immutable (424243 = 0x67933), so it must match the
     # deployments. Substrates per IporFusionMarkets.sol: the sPOLController

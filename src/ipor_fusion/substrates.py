@@ -23,6 +23,10 @@ from ipor_fusion.fuses.hypercore import (
     perp_dex_of,
     precompile_index_of,
 )
+from ipor_fusion.fuses.hyperlend import (
+    HYPERLEND_MAX_LTV_SUBSTRATE_TYPE,
+    HYPERLEND_MAX_LTV_VALUE_BITS,
+)
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import HyperCoreAsset, MarketId, parse_hex_address
 
@@ -501,6 +505,46 @@ def _hypercore_invalid(hex_str: str, label: str) -> SubstrateInfo:
     )
 
 
+def _decode_hyperlend(hex_str: str) -> SubstrateInfo:
+    """Decode Hyperlend substrates (HyperlendSubstrateLib.sol).
+
+    - Asset: a plain address word, bits 255..160 zero and the word non-zero.
+    - MaxLtv: tag 0x01 in bits 255..248, zeros in bits 247..64, the cap in WAD
+      in bits 63..0; a value above 1e18 is canonical on chain (the fuse clips
+      it), so it decodes without an error.
+
+    The library skips every other word (the zero word, a tag-0x00 word with
+    dirty bits, an unknown tag), and a MaxLtv word with dirty reserved bits
+    reverts the cap check once the vault has debt: those are flagged, with no
+    address and no fields. Works on integers, never on hex slices.
+    """
+    word = int(hex_str, 16)
+    if word != 0 and word >> 160 == 0:
+        return SubstrateInfo(address=_address(hex_str[24:]), type_label="ASSET")
+    tag = word >> 248
+    if tag == HYPERLEND_MAX_LTV_SUBSTRATE_TYPE:
+        return _hyperlend_max_ltv(word, hex_str)
+    if tag == 0:
+        return _noncanonical(hex_str)
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}", type_label=f"type={tag}", is_error=True
+    )
+
+
+def _hyperlend_max_ltv(word: int, hex_str: str) -> SubstrateInfo:
+    reserved = (word & ((1 << 248) - 1)) >> HYPERLEND_MAX_LTV_VALUE_BITS
+    if reserved:
+        return SubstrateInfo(
+            raw_hex=f"0x{hex_str}", type_label="MAX_LTV", is_error=True
+        )
+    value = word & ((1 << HYPERLEND_MAX_LTV_VALUE_BITS) - 1)
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}",
+        type_label="MAX_LTV",
+        extra={"max_ltv_wad": str(value)},
+    )
+
+
 # Market ID → decoder function.  Markets not listed here get raw hex output.
 _SUBSTRATE_DECODERS: dict[MarketId, Callable[[str], SubstrateInfo]] = {}
 
@@ -662,6 +706,9 @@ _register_markets([54], _decode_crosschain)
 # HyperCore (55): typed substrates per HyperCoreSubstrateLib.sol at the
 # release the official deployment was built from.
 _register_markets([55], _decode_hypercore)
+# Hyperlend (63): Asset and MaxLtv substrates per HyperlendSubstrateLib.sol
+# (contracts/fuses/hyperlend/lib/).
+_register_markets([IporFusionMarkets.HYPERLEND], _decode_hyperlend)
 
 
 # Markets left without a decoder on purpose, each with the reason; they decode

@@ -8,12 +8,14 @@
 Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 
 > **Preview, not production:** the crosschain market (54: Stargate and CCIP executors,
-> dispatchers, lanes, fuses) and the HyperCore market (55: fuses, readers, events) are
-> under active development. The SDK follows their official deployment (the 2026-10-21
-> contracts release, listed in ipor-abi) and nothing earlier, and their interfaces may
-> change or be removed between minor versions, with no backward compatibility. Route
-> no production capital through them. Everything
-> else in the package is production. `server_info` and `fusion changelog` list the same
+> dispatchers, lanes, fuses), the HyperCore market (55: fuses, readers, events) and the
+> Hyperlend market (63: fuses and substrates) are under active development. For the
+> crosschain and HyperCore markets the SDK follows their official deployment (the
+> 2026-10-21 contracts release, listed in ipor-abi) and nothing earlier. The Hyperlend
+> market follows the public contracts only and is not deployed yet. Their interfaces
+> may change or be removed between minor versions, with no backward compatibility.
+> Route no production capital through them. Everything else in the package is
+> production. `server_info` and `fusion changelog` list the same
 > status (`PREVIEW_FEATURES`).
 
 [Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
@@ -428,9 +430,9 @@ release; adding one does not.
   and tools, not as Python modules.
 - **Preview features** (`PREVIEW_FEATURES` in `ipor_fusion.about`) export only
   from their own subpackages, `ipor_fusion.crosschain` (with `crosschain.fuses`,
-  `crosschain.ccip` and `crosschain.stargate`) and `ipor_fusion.hypercore`, never
-  from the top level, and keep no backward compatibility: a minor release may
-  change or remove them (see [Preview features](#preview-features-ipor_fusioncrosschain-ipor_fusionhypercore)). Their exception classes
+  `crosschain.ccip` and `crosschain.stargate`), `ipor_fusion.hypercore` and
+  `ipor_fusion.hyperlend`, never from the top level, and keep no backward
+  compatibility: a minor release may change or remove them (see [Preview features](#preview-features-ipor_fusioncrosschain-ipor_fusionhypercore-ipor_fusionhyperlend)). Their exception classes
   stay in `ipor_fusion.errors`, and the `vault info` document's HyperCore blocks
   (`HyperCoreJson`, ...) stay with the document.
 - **Third-party types** are not re-exported: import `ChecksumAddress` and
@@ -507,7 +509,7 @@ Fuse.method()  -->  FuseAction  -->  PlasmaVault.execute([actions])  -->  Call  
 
 Omitting `abi=` selects `LEGACY` and emits a `FutureWarning`. A future major release will require `abi=`. Code that turns warnings into errors (`-W error`, or pytest's `filterwarnings = error`) fails without it, so pass `abi=` explicitly, `LEGACY` included.
 
-### Preview features (`ipor_fusion.crosschain`, `ipor_fusion.hypercore`)
+### Preview features (`ipor_fusion.crosschain`, `ipor_fusion.hypercore`, `ipor_fusion.hyperlend`)
 
 Not production (see the note at the top) and outside the stable top level:
 import these from their subpackage. They track the current official contracts
@@ -527,6 +529,7 @@ the pilot executors and factories). Pin an exact version if you depend on them.
 | `decode_hypercore_event`, `hypercore_events` | The HyperCore fuse events and the pending library's `HyperCoreActionEnqueued` / `HyperCoreActionSettled`, decoded by topic with their raw log identity under the same input contract as `decode_external_state_event`; a malformed listed log raises `HyperCoreEventDecodeError` |
 | Crosschain fuses (market 54): `StargateCrosschainSupplyFuse`, `StargateCrosschainCommandFuse`, `CcipCrosschainSupplyFuse`, `CcipCrosschainCommandFuse`, `CrosschainClaimFuse`; transport-agnostic bases `CrosschainSupplyFuse` / `CrosschainCommandFuse` with `StargateSendParams` / `CcipSendParams`, plus `Command`, `CrosschainSubstrateLib`, `OptionsBuilder` | `ipor_fusion.crosschain` |
 | HyperCore fuses (market 55): `HyperCoreDepositFuse`, `HyperCoreMarginFuse`, `HyperCoreSendFuse`, `HyperCoreOrderFuse`, `HyperCoreCancelFuse`, `HyperCoreBuilderFeeFuse`, `HyperCoreSubstrates` | `ipor_fusion.hypercore`, with `HyperCoreReader`, `read_hypercore_vault_state`, the event decoders and `HyperCorePreHookWiring` (the capital-flow and pending-action pre-hooks on their selectors, `HYPERCORE_CAPITAL_FLOW_SELECTORS` / `HYPERCORE_PENDING_ACTION_SELECTORS`; `read_hypercore_pre_hook_check` catches a swapped pair on chain, raising `HyperCorePreHookWiringError`; `HYPERCORE_CAPITAL_FLOW_PRE_HOOK_ID` is the capital-flow hook's marker, which `capital_flow_pre_hook_id` reads) |
+| Hyperlend fuses (market 63): `HyperlendSupplyFuse`, `HyperlendBorrowFuse`, `HyperlendCollateralFuse`, `HyperlendRepayWithATokensFuse`, `HyperlendSubstrates` | `ipor_fusion.hyperlend` |
 
 The crosschain API supports only the contracts of the 2026-10-21 release; earlier
 deployments are unreadable (`MIGRATION_4.md`). `open_lane` and `discover_deployment`
@@ -574,6 +577,59 @@ an `ERROR: pip's dependency resolver ...` message about the `eth-utils`
 conflict, yet it succeeds. `pip check` reports the same conflict. Ignore both:
 the Hyperliquid SDK uses only `keccak` and `to_hex`, which `eth-utils` 6 keeps. The alternative is to call the Hyperliquid
 HTTP API directly.
+
+#### Hyperlend (market 63)
+
+`ipor_fusion.hyperlend` holds the fuse encoders of the Hyperlend lending market
+(`contracts/fuses/hyperlend/` in `ipor-fusion`). It is a preview: the family is
+not deployed yet and has no audit, and it follows only the official contracts,
+with no backward compatibility.
+
+| Class.method | Solidity function | Action |
+|---|---|---|
+| `HyperlendSupplyFuse.supply(asset, amount)` | `HyperlendSupplyFuse.enter((address,uint256))` | Supply, clipped to the vault's balance |
+| `HyperlendSupplyFuse.withdraw(asset, amount)` | `HyperlendSupplyFuse.exit((address,uint256))` | Withdraw, clipped to the aToken balance |
+| `HyperlendBorrowFuse.borrow(asset, amount)` | `HyperlendBorrowFuse.enter((address,uint256))` | Borrow at the variable rate |
+| `HyperlendBorrowFuse.repay(asset, amount)` | `HyperlendBorrowFuse.exit((address,uint256))` | Repay; `MAX_UINT256` repays all |
+| `HyperlendCollateralFuse.enable_collateral(asset)` | `HyperlendCollateralFuse.enter(address)` | Enable the asset as collateral |
+| `HyperlendCollateralFuse.disable_collateral(asset)` | `HyperlendCollateralFuse.exit(address)` | Disable the asset as collateral |
+| `HyperlendRepayWithATokensFuse.repay_with_atokens(asset, amount, min_amount)` | `HyperlendRepayWithATokensFuse.enter((address,uint256,uint256))` | Repay debt by burning aTokens; the call reverts below `min_amount`, and zero turns that guard off |
+
+Build an action with the fuse class for the Hyperlend address you were given, and
+pass its arguments by name, for example
+`HyperlendSupplyFuse(parse_fuse_address("0xFUSE_ADDRESS")).supply(asset=usdc, amount=Amount(1_000_000))`.
+The result is a fuse action for `execute()`, as in the Aave V3 example above.
+Import the classes and `HyperlendSubstrates` from `ipor_fusion.hyperlend`.
+
+Do not build Hyperlend actions with the Aave V3 classes. `AaveV3BorrowFuse.borrow` and
+`repay` and `AaveV3SupplyFuse.withdraw` encode the same bytes as the Hyperlend
+actions of the same shape. `AaveV3SupplyFuse.supply` does not: its `enter` selector
+`0x41b11ae7` is shared with `HyperlendRepayWithATokensFuse.repay_with_atokens`, and
+its extra e-mode word becomes `min_amount`. Aimed at a repay-with-aTokens fuse it
+repays debt with the aTokens (the default `e_mode=0` means no minimum); aimed at a
+`HyperlendSupplyFuse` it reverts.
+
+Substrates (`HyperlendSubstrates`): grant an `asset(asset)` word for each asset the
+fuses act on, and a `max_ltv(max_ltv)` word for the cap (WAD, at most 1e18). The
+effective cap is the lowest granted MaxLtv, at most the limit set in the fuse
+constructor. A borrow, a collateral disable and a withdrawal of a collateral asset
+revert with `HyperlendLtvCapExceeded` when the position is over that cap. Changing
+the cap means granting the whole substrate list again.
+
+Instant withdraw: `HyperlendSupplyFuse` is also an instant withdraw fuse. Its entry
+is `(fuse address, [amount, asset])`. `amount` is in the vault's base asset and
+the vault overwrites it. `asset` is that asset's address as a right-aligned word, the
+same word as `HyperlendSubstrates.asset(asset)`. Add entries only for the vault's
+base asset. The withdrawal is clipped to the free liquidity of the reserve. When the
+asset is enabled as collateral and the vault has debt, the LTV check runs after the
+withdrawal, outside the try/catch, so an instant withdrawal that crosses the cap
+fails that entry: newer vaults skip it, older vaults revert the whole redemption.
+Hyperlend enables collateral on the first supply from a zero balance, so keep a
+base-asset buffer unflagged (`supply`, then `disable_collateral`, in one `execute`).
+
+Not in this preview: reading a Hyperlend position. `fusion vault info` shows the
+market's substrates, and lending health reports market 63 as not read. A health
+reading comes in a later release.
 
 ### Readers (`ipor_fusion.readers`)
 

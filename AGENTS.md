@@ -142,8 +142,8 @@ checkout's default profile), the pending reader included.
   `commit-lint.yml` fails a PR whose commit subjects or title break it. Never
   hand-bump `project.version`; the release workflow stamps it and re-locks
   `uv.lock`.
-- Preview features (`ipor_fusion.crosschain` with its subpackages, and
-  `ipor_fusion.hypercore`) keep no backward compatibility: they follow the
+- Preview features (`ipor_fusion.crosschain` with its subpackages,
+  `ipor_fusion.hypercore` and `ipor_fusion.hyperlend`) keep no backward compatibility: they follow the
   current official contracts only, and support for retired deployments (the
   pilot executors and factories, canaries) is removed rather than kept beside
   them. From 4.1 on, a breaking change confined to them ships as `feat`/`fix`
@@ -206,8 +206,8 @@ checkout's default profile), the pending reader included.
   subpackage's `__all__`. Preview features (`PREVIEW_FEATURES`) export only from
   their own subpackages, never from the top level: crosschain from `crosschain`
   (`crosschain.fuses`, `crosschain.ccip`, `crosschain.stargate`), HyperCore from
-  `hypercore` (which re-exports from `fuses/` and `readers/` modules; those
-  subpackages do not list them). Their exceptions stay in `errors` and the top
+  `hypercore`, Hyperlend from `hyperlend` (these re-export from `fuses/` and
+  `readers/` modules; those subpackages do not list them). Their exceptions stay in `errors` and the top
   level. `ipor_fusion.guide` keeps its own namespace. The
   public modules (`about`, `cache`, `chains`, `dependency_graph`, `errors`, `explorer`,
   `field_docs`, `fuse_whitelist`, `market_ids`, `market_info`, `morpho_api`, `preflight`, `registry`, `substrates`, `types`,
@@ -337,7 +337,9 @@ checkout's default profile), the pending reader included.
   and decoders; internal modules, the ExternalState names are exported from
   `ipor_fusion.fuses`, the HyperCore ones from `ipor_fusion.hypercore`), `hypercore.py`
   (the HyperCore fuses, market 55), `hypercore_pre_hooks.py` (the `PlasmaVault` call
-  that wires their pre-hooks);
+  that wires their pre-hooks), `hyperlend.py` (the Hyperlend fuses and substrates,
+  market 63, a preview; do not use the Aave V3 classes for them, see the README
+  Hyperlend section);
   `base.py` re-exports the `core/fuse.py` base and validators,
   `FuseAction` and `ZERO_ADDRESS` (from `types`). A fuse is a value: equality and
   hash cover its class and every attribute it stores
@@ -392,6 +394,8 @@ checkout's default profile), the pending reader included.
   transfer outcomes)
 - `hypercore/` — the preview HyperCore names re-exported from `fuses/hypercore*.py`
   and `readers/hypercore*.py`; no code of its own
+- `hyperlend/` — the preview Hyperlend names re-exported from `fuses/hyperlend.py`;
+  no code of its own
 - `cli/` — `main.py` root group; `changelog_cmd.py`, `config_cmd.py`, `market_cmd.py`,
   `vault_cmd.py` command orchestration over `vault_data` / `vault_info`; `options.py`
   the shared `--chain-id` / address param types and chain/provider resolution;
