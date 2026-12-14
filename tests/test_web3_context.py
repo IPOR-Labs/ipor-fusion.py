@@ -503,6 +503,28 @@ def _reset() -> RequestsConnectionError:
     return RequestsConnectionError(ProtocolError("Connection aborted."))
 
 
+def _node_error(message: str) -> Web3RPCError:
+    """How web3 reports a JSON-RPC error answer."""
+    error = {"code": -32000, "message": message}
+    return Web3RPCError(
+        repr(error), rpc_response={"jsonrpc": "2.0", "id": 1, "error": error}
+    )
+
+
+# Each client's answer to a post of a transaction its pool already holds:
+# Geth core/txpool/errors.go, Nethermind TxPoolErrorMessages.cs and Reth
+# rpc-eth-types/src/error/mod.rs "already known"; Erigon txpoolcfg.go plus the
+# prefix from rpc/jsonrpc/send_transaction.go; Besu RpcErrorType.java.
+_ALREADY_KNOWN_ANSWERS = [
+    "already known",
+    "ALREADY_EXISTS: already known",
+    "Known transaction",
+]
+
+_POSTS_ONCE = _RETRY_POLICY
+_REPEATS_POST = ExceptionRetryConfiguration(errors=(RequestsConnectionError,))
+
+
 _NEVER_LEFT = [ConnectTimeout, _refused, _dns_failure]
 
 _MAYBE_SENT = [
@@ -548,9 +570,7 @@ class TestSendTransport:
 
     def test_a_provider_that_repeats_the_post_proves_nothing(self, sleep):
         ctx = _sending_ctx()
-        ctx.web3.provider.exception_retry_configuration = ExceptionRetryConfiguration(
-            errors=(RequestsConnectionError,)
-        )
+        ctx.web3.provider.exception_retry_configuration = _REPEATS_POST
         post = ctx.web3.eth.send_raw_transaction
         post.side_effect = _refused()
         with pytest.raises(TransactionOutcomeUnknown):
@@ -560,11 +580,9 @@ class TestSendTransport:
 
     def test_a_provider_that_repeats_the_post_cannot_prove_a_rejection(self, sleep):
         ctx = _sending_ctx()
-        ctx.web3.provider.exception_retry_configuration = ExceptionRetryConfiguration(
-            errors=(RequestsConnectionError,)
-        )
+        ctx.web3.provider.exception_retry_configuration = _REPEATS_POST
         post = ctx.web3.eth.send_raw_transaction
-        error = Web3RPCError("already known")
+        error = _node_error("nonce too low")
         post.side_effect = error
         with pytest.raises(TransactionOutcomeUnknown) as exc_info:
             ctx.send(TO_ADDR, b"\x01", nonce=41)
@@ -587,7 +605,7 @@ class TestSendTransport:
         ctx = _sending_ctx()
         ctx.web3.provider.exception_retry_configuration = _RETRY_POLICY
         post = ctx.web3.eth.send_raw_transaction
-        error = Web3RPCError("nonce too low")
+        error = _node_error("nonce too low")
         post.side_effect = [_refused(), error]
         with pytest.raises(Web3RPCError) as exc_info:
             ctx.send(TO_ADDR, b"\x01")
@@ -621,7 +639,7 @@ class TestSendTransport:
         ctx = _sending_ctx()
         ctx.web3.provider.exception_retry_configuration = _RETRY_POLICY
         post = ctx.web3.eth.send_raw_transaction
-        error = Web3RPCError("nonce too low")
+        error = _node_error("nonce too low")
         post.side_effect = error
         with pytest.raises(Web3RPCError) as exc_info:
             ctx.send(TO_ADDR, b"\x01")
@@ -661,6 +679,72 @@ class TestSendTransport:
         ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(
             Web3.keccak(raw).to_0x_hex()
         )
+
+    @pytest.mark.parametrize(
+        "retry_config",
+        [_POSTS_ONCE, _REPEATS_POST],
+        ids=["posts-once", "repeats-post"],
+    )
+    @pytest.mark.parametrize("answer", _ALREADY_KNOWN_ANSWERS)
+    def test_an_already_known_post_waits_for_the_receipt(
+        self, sleep, answer, retry_config
+    ):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = retry_config
+        post = ctx.web3.eth.send_raw_transaction
+        post.side_effect = _node_error(answer)
+        assert ctx.send(TO_ADDR, b"\x01") == {"status": 1}
+        ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(
+            SIGNED_HASH.to_0x_hex()
+        )
+        assert post.call_count == 1
+        sleep.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            lambda: _node_error("unknown transaction"),
+            # The phrase outside the JSON-RPC error's message counts for nothing.
+            lambda: Web3RPCError("already known"),
+        ],
+        ids=["unknown-transaction", "no-error-message"],
+    )
+    def test_other_answers_are_not_already_known(self, _sleep, answer):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        error = answer()
+        ctx.web3.eth.send_raw_transaction.side_effect = error
+        with pytest.raises(Web3RPCError) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        assert exc_info.value is error
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
+
+    def test_a_receipt_wait_timeout_after_already_known_is_a_timeout(self, _sleep):
+        ctx = _sending_ctx()
+        ctx.web3.eth.send_raw_transaction.side_effect = _node_error("already known")
+        ctx.web3.eth.wait_for_transaction_receipt.side_effect = TimeExhausted("120 s")
+        with pytest.raises(TransactionTimeout) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        assert exc_info.value.tx_hash == SIGNED_HASH.to_0x_hex()
+
+    def test_a_resend_after_a_lost_response_returns_the_receipt(self, _sleep):
+        signer = Account.from_key(PRIVATE_KEY)
+        ctx = _sending_ctx(signer=signer.address)
+        # Real signing: the mocked signer would post the same fixed bytes twice.
+        ctx.web3.eth.account = Account
+        post = ctx.web3.eth.send_raw_transaction
+        post.side_effect = [ReadTimeout(), _node_error("already known")]
+        with pytest.raises(TransactionOutcomeUnknown) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        lost = exc_info.value
+
+        # The mocked fees do not move, so the resend signs the same bytes. After
+        # a fee move it would not, and a node still holding the first would
+        # answer "replacement transaction underpriced".
+        assert ctx.send(TO_ADDR, b"\x01", nonce=lost.nonce) == {"status": 1}
+        first, resent = (c.args[0] for c in post.call_args_list)
+        assert resent == first
+        ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(lost.tx_hash)
 
 
 @pytest.mark.parametrize(
