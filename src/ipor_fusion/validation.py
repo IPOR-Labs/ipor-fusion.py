@@ -371,6 +371,7 @@ def validate_vault_state(
         *_rewards_manager_findings(state),
         *_orphan_fuse_findings(state),
         *_missing_erc20_dependency_findings(state),
+        *_hyperlend_untracked_asset_findings(state),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
         *_failed_read_findings(state),
@@ -650,6 +651,42 @@ def _missing_erc20_dependency_findings(state: VaultState) -> list[Finding]:
             f"through this market",
         )
         for market_id in missing
+    ]
+
+
+def _hyperlend_untracked_asset_findings(state: VaultState) -> list[Finding]:
+    """Granted Hyperlend assets that ERC20_VAULT_BALANCE does not track.
+
+    A withdrawal or a borrow moves the asset from market 63 onto the vault,
+    where only an ERC20_VAULT_BALANCE substrate values it (the underlying is
+    counted by the ERC4626 base accounting). Without that grant the amount is
+    in no market, so ``totalAssets`` understates the vault. The position is
+    not read, so this is latent exposure: a warning.
+    """
+    hyperlend = IporFusionMarkets.HYPERLEND
+    erc20 = IporFusionMarkets.ERC20_VAULT_BALANCE
+    tracked = _erc20_market_addresses(state) | {state.asset.lower()}
+    untracked = sorted(
+        {
+            info.address
+            for raw in (state.market_substrates or {}).get(hyperlend, [])
+            if (info := decode_substrate(raw, market_id=hyperlend)).address
+            and info.address.lower() not in tracked
+        }
+    )
+    fix = f"grant it as a substrate of {format_market_label(erc20)}"
+    if erc20 not in (state.dependency_graph or {}).get(hyperlend, []):
+        fix += f" and add the dependency edge {hyperlend} -> {erc20}"
+    return [
+        Finding(
+            "missing_erc20_dependency",
+            "warning",
+            f"WARNING — market {format_market_label(hyperlend)}: granted asset "
+            f"{address} is not an ERC20_VAULT_BALANCE substrate — an amount of "
+            f"it withdrawn from or borrowed on Hyperlend and left on the vault "
+            f"is in no market, so totalAssets omits it — fix: {fix}",
+        )
+        for address in untracked
     ]
 
 

@@ -331,6 +331,7 @@ class TestHyperlendRepayWithATokensFuse:
 
     def test_min_amount_has_no_default(self):
         fuse = HyperlendRepayWithATokensFuse(FUSE_ADDR)
+        # The missing argument is the point of the test.
         with pytest.raises(TypeError):
             fuse.repay_with_atokens(asset=TOKEN_A, amount=1)  # pyright: ignore[reportCallIssue]
 

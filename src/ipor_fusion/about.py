@@ -45,8 +45,9 @@ PREVIEW_FEATURES: tuple[PreviewFeature, ...] = (
 )
 PREVIEW_STATEMENT = (
     "Preview, not production: the contracts are under active development, the "
-    "SDK follows only their official deployment, and interfaces may change or "
-    "be removed between minor versions, with no backward compatibility."
+    "SDK follows only their official deployment (the official contracts where "
+    "none exists yet), and interfaces may change or be removed between minor "
+    "versions, with no backward compatibility."
 )
 
 _DISTRIBUTION = "ipor-fusion"

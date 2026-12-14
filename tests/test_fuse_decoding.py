@@ -250,6 +250,8 @@ def test_hyperlend_classes_are_loaded_by_importing_the_sdk():
         "names = {c.__name__ for c in ipor_fusion.fuse_classes_for(act)}\n"
         "assert 'HyperlendRepayWithATokensFuse' in names, names\n"
     )
+    # A fresh interpreter: this process has already imported the package.
+    # S603: the command is the running interpreter and a constant script.
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", probe], capture_output=True, text=True, check=False
     )

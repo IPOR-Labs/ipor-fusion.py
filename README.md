@@ -616,6 +616,22 @@ constructor. A borrow, a collateral disable and a withdrawal of a collateral ass
 revert with `HyperlendLtvCapExceeded` when the position is over that cap. Changing
 the cap means granting the whole substrate list again.
 
+Required vault configuration, besides the fuses and the substrates above:
+
+- The dependency edge `HYPERLEND (63) -> ERC20_VAULT_BALANCE (7)`.
+- Every granted asset other than the vault's underlying is also granted as a
+  substrate of `ERC20_VAULT_BALANCE` (7). A withdrawal or a borrow leaves the asset
+  on the vault, and only market 7 values it there; without the grant `totalAssets`
+  omits it. `fusion vault validate` warns about a granted Hyperlend asset that
+  market 7 does not track.
+- Every granted asset is a listed reserve of the Hyperlend pool and has a price in
+  the vault's PriceOracleMiddleware before it is granted. The balance fuse reads
+  the reserve of every granted asset, position or not, and that read reverts for
+  an asset the pool does not list: `balanceOf()` of market 63 and every `execute`
+  that touches it then revert, and an instant withdraw entry for it reverts the
+  whole redemption. The SDK checks the price (an `unpriceable_token` finding) but
+  does not read the pool's reserve list yet.
+
 Instant withdraw: `HyperlendSupplyFuse` is also an instant withdraw fuse. Its entry
 is `(fuse address, [amount, asset])`. `amount` is in the vault's base asset and
 the vault overwrites it. `asset` is that asset's address as a right-aligned word, the

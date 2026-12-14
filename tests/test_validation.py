@@ -231,6 +231,54 @@ class TestRouting:
         )
         assert _checks(validate(state)) == [("missing_erc20_dependency", "critical")]
 
+    def test_hyperlend_asset_outside_erc20_market_is_a_warning(self):
+        hyperlend = IporFusionMarkets.HYPERLEND
+        max_ltv = ((1 << 248) | 8 * 10**17).to_bytes(32, "big")
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(hyperlend, FUSE)],
+            market_substrates={
+                hyperlend: [_substrate(TOKEN), _substrate(ASSET), max_ltv]
+            },
+            dependency_graph={hyperlend: []},
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("missing_erc20_dependency", "warning")]
+        (line,) = validation.warnings
+        assert TOKEN.lower() in line.lower()
+        assert ASSET.lower() not in line.lower()
+        assert line.endswith(
+            "fix: grant it as a substrate of ERC20_VAULT_BALANCE (7) and add "
+            "the dependency edge 63 -> 7"
+        )
+
+    def test_hyperlend_asset_fix_names_only_the_missing_part(self):
+        hyperlend = IporFusionMarkets.HYPERLEND
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(hyperlend, FUSE)],
+            market_substrates={hyperlend: [_substrate(TOKEN)]},
+            dependency_graph={hyperlend: [ERC20_MARKET]},
+        )
+        (line,) = validate(state).warnings
+        assert line.endswith("fix: grant it as a substrate of ERC20_VAULT_BALANCE (7)")
+
+    def test_hyperlend_asset_tracked_by_erc20_market_is_clean(self):
+        hyperlend = IporFusionMarkets.HYPERLEND
+        state = State(
+            total_assets=0,
+            balance_fuses=[
+                BalanceFuse(hyperlend, FUSE),
+                BalanceFuse(ERC20_MARKET, FUSE),
+            ],
+            market_substrates={
+                hyperlend: [_substrate(TOKEN)],
+                ERC20_MARKET: [_substrate(TOKEN)],
+            },
+            dependency_graph={hyperlend: [ERC20_MARKET]},
+        )
+        assert "missing_erc20_dependency" not in dict(_checks(validate(state)))
+
     @pytest.mark.parametrize(
         ("token", "severity"),
         [
