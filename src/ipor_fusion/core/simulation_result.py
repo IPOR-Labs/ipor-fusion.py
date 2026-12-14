@@ -103,12 +103,12 @@ class SimulatedCallResult:
 
 @dataclass(frozen=True, slots=True)
 class SimulationResult:
-    """One `VaultSimulator.run()`. ``success``, ``gas_used`` and
-    ``execute_logs`` cover the execute-style calls only (`execute`,
-    `execute_call`, `add_transaction`); ``all_success`` and ``failed_calls``
-    cover every call. ``revert_reason`` is that of the first failed
-    execute-style call, else of the first failed call of any kind, else
-    ``None``."""
+    """One `VaultSimulator.run()`. ``success`` covers the execute-style calls
+    (`execute`, `execute_call`, `add_transaction`), or every call when the run
+    queued none; ``gas_used`` and ``execute_logs`` cover the execute-style
+    calls only; ``all_success`` and ``failed_calls`` cover every call.
+    ``revert_reason`` is that of the first failed execute-style call, else of
+    the first failed call of any kind, else ``None``."""
 
     success: bool
     all_success: bool
@@ -170,9 +170,10 @@ def parse_simulate_response(
     if revert_reason is None and failed_calls:
         # No execute call reverted but a setup/observation did — surface it.
         revert_reason = failed_calls[0].revert_reason
+    has_execute = any(source.is_execute for source in sources)
 
     return SimulationResult(
-        success=execute_success,
+        success=execute_success if has_execute else not failed_calls,
         all_success=not failed_calls,
         revert_reason=revert_reason,
         gas_used=execute_gas,
