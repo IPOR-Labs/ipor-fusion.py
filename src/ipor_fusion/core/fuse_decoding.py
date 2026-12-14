@@ -10,7 +10,7 @@ from eth_abi.exceptions import DecodingError
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 
-from ipor_fusion.core.contract import _parse_param_types
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse import Fuse
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.types import FuseAddress
@@ -103,7 +103,7 @@ def decode_fuse_action(action: FuseAction, fuse_class: type[Fuse]) -> DecodedFus
             f"{fuse_class.__name__} encodes no function with selector 0x{selector.hex()}"
         )
     try:
-        args = decode(_parse_param_types(signature), bytes(action.data[4:]))
+        args = decode(split_param_types(signature), bytes(action.data[4:]))
     except (DecodingError, OverflowError) as exc:
         raise ValueError(f"{signature} arguments do not decode: {exc}") from exc
     return DecodedFuseAction(
