@@ -19,6 +19,7 @@ from web3.types import Timestamp
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.plasma_vault import BalanceFuse
 from ipor_fusion.dependency_graph import (
+    compute_update_reach,
     erc20_balance_tracks_non_underlying,
     find_markets_missing_erc20_dependency,
     find_orphan_fuse_markets,
@@ -674,9 +675,14 @@ def _hyperlend_untracked_asset_findings(state: VaultState) -> list[Finding]:
             and info.address.lower() not in tracked
         }
     )
+    # The order matters on chain: an edge to a market without a balance fuse
+    # reverts every refresh of market 63 (MarketWithoutBalanceFuse).
     fix = f"grant it as a substrate of {format_market_label(erc20)}"
-    if erc20 not in (state.dependency_graph or {}).get(hyperlend, []):
-        fix += f" and add the dependency edge {hyperlend} -> {erc20}"
+    if erc20 not in {bf.market_id for bf in state.balance_fuses}:
+        fix = f"register an Erc20BalanceFuse for market {erc20}, then {fix}"
+    graph = {m: list(deps) for m, deps in (state.dependency_graph or {}).items()}
+    if erc20 not in compute_update_reach(graph).get(hyperlend, set()):
+        fix += f", then add the dependency edge {hyperlend} -> {erc20}"
     return [
         Finding(
             "missing_erc20_dependency",

@@ -248,17 +248,23 @@ class TestRouting:
         assert TOKEN.lower() in line.lower()
         assert ASSET.lower() not in line.lower()
         assert line.endswith(
-            "fix: grant it as a substrate of ERC20_VAULT_BALANCE (7) and add "
-            "the dependency edge 63 -> 7"
+            "fix: register an Erc20BalanceFuse for market 7, then grant it as a "
+            "substrate of ERC20_VAULT_BALANCE (7), then add the dependency edge "
+            "63 -> 7"
         )
 
     def test_hyperlend_asset_fix_names_only_the_missing_part(self):
         hyperlend = IporFusionMarkets.HYPERLEND
         state = State(
             total_assets=0,
-            balance_fuses=[BalanceFuse(hyperlend, FUSE)],
+            balance_fuses=[
+                BalanceFuse(hyperlend, FUSE),
+                BalanceFuse(AAVE, FUSE),
+                BalanceFuse(ERC20_MARKET, FUSE),
+            ],
             market_substrates={hyperlend: [_substrate(TOKEN)]},
-            dependency_graph={hyperlend: [ERC20_MARKET]},
+            # A transitive edge refreshes market 7 as well.
+            dependency_graph={hyperlend: [AAVE], AAVE: [ERC20_MARKET]},
         )
         (line,) = validate(state).warnings
         assert line.endswith("fix: grant it as a substrate of ERC20_VAULT_BALANCE (7)")
