@@ -613,9 +613,9 @@
     "nav_wad_note": "Signed NAV the HyperCore valuation library computes (18 decimals): granted spot tokens at the oracle price plus every valued dex's account value. The balance fuse reverts when it is negative.",
     "nav_usd": 0.00824,
     "balance_fuse_value_wad": 8240000000000000,
-    "balance_fuse_value_wad_note": "balanceOf() of the HyperCore balance fuse evaluated in the vault's storage context through the universal reader: the figure updateMarketsBalances would store now. Null when the read failed.",
+    "balance_fuse_value_wad_note": "balanceOf() of the HyperCore balance fuse evaluated in the vault's storage context through the universal reader: the figure updateMarketsBalances would store now. Null when the read failed, for example when the fuse's NAV-jump check against the stored market value reverts. nav_wad does not apply that check.",
     "nav_matches_balance_fuse": true,
-    "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable. While a HyperCore action is pending the fuse reports the value cached when it was enqueued, so a mismatch is expected then; with no action pending a mismatch means the SDK's identity and the contract disagree and must be investigated.",
+    "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable, a NAV-jump revert included. While a HyperCore action is pending the fuse reports the value cached when it was enqueued, so a mismatch is expected then; with no action pending a mismatch means the SDK's identity and the contract disagree and must be investigated.",
     "spot": [
       {
         "token_index": 0,

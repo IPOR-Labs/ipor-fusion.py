@@ -15,8 +15,8 @@ from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.address import _validate_not_zero_address
-from ipor_fusion.core.contract import _parse_param_types
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.types import MAX_UINT256, Amount, FuseAddress
 
@@ -103,7 +103,7 @@ class Fuse(ABC):  # noqa: B024  # ABC marks intent; no shared abstract method
 
     def _action_raw(self, signature: str, values: Sequence[object]) -> FuseAction:
         selector = function_signature_to_4byte_selector(signature)
-        abi_types = _parse_param_types(signature)
+        abi_types = split_param_types(signature)
         data = selector + encode(abi_types, values)
         return FuseAction(fuse=self._address, data=data)
 

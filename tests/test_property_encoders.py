@@ -23,7 +23,7 @@ from ipor_fusion import (
     euler_substrate,
     fuse_classes_for,
 )
-from ipor_fusion.core.contract import _parse_param_types
+from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_decoding import _loaded_fuse_classes
 from ipor_fusion.crosschain import (
     CrosschainSubstrate,
@@ -136,7 +136,7 @@ def test_decoder_dispatches_every_declared_signature(fuse_class, signature, data
     """Dispatch only: the selector picks the declared signature and class, and
     the signature parser yields types that decode its arguments. Whether an
     encoder builds the right arguments is test_fuse_encoding.py's job."""
-    types = _parse_param_types(signature)
+    types = split_param_types(signature)
     args = data.draw(abi_args(types))
     calldata = function_signature_to_4byte_selector(signature) + encode(types, args)
     action = FuseAction(fuse=fuse, data=calldata)

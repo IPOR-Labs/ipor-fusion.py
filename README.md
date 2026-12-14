@@ -18,7 +18,7 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > production. `server_info` and `fusion changelog` list the same
 > status (`PREVIEW_FEATURES`).
 
-[Documentation](https://docs.ipor.io/build-on-fusion) · [SDK docs](https://docs.ipor.io/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
+[Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
 
 <table>
   <tr>
@@ -238,7 +238,7 @@ claude mcp add --transport http ipor-fusion https://mcp.ipor.io/mcp
 }
 ```
 
-Tools: `vaults_list`, `vault_info`, `vault_validate`, `vault_oracle_mapping`, `fusion_addresses_list`, `fusion_address_names`, `fusion_address_lookup`, `market_morpho_blue`, `market_meta_morpho`.
+Tools: `vaults_list`, `vault_info`, `vault_validate`, `vault_preflight`, `vault_oracle_mapping`, `fuse_whitelist`, `fusion_addresses_list`, `fusion_address_names`, `fusion_address_lookup`, `market_morpho_blue`, `market_meta_morpho`, `docs_search`, `docs_get`.
 
 ### Local server (from the SDK)
 
