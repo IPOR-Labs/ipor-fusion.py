@@ -243,7 +243,7 @@ class TestRouting:
             dependency_graph={hyperlend: []},
         )
         validation = validate(state)
-        assert _checks(validation) == [("missing_erc20_dependency", "warning")]
+        assert _checks(validation) == [("untracked_erc20_asset", "warning")]
         (line,) = validation.warnings
         assert TOKEN.lower() in line.lower()
         assert ASSET.lower() not in line.lower()
@@ -283,7 +283,90 @@ class TestRouting:
             },
             dependency_graph={hyperlend: [ERC20_MARKET]},
         )
-        assert "missing_erc20_dependency" not in dict(_checks(validate(state)))
+        assert _checks(validate(state)) == []
+
+    def test_hyperlend_transitive_erc20_dependency_is_clean(self):
+        """The vault expands the graph transitively, so 63 -> AAVE -> 7
+        refreshes market 7: the configuration the fix hint leads to is clean."""
+        hyperlend = IporFusionMarkets.HYPERLEND
+        state = State(
+            total_assets=0,
+            balance_fuses=[
+                BalanceFuse(hyperlend, FUSE),
+                BalanceFuse(AAVE, FUSE),
+                BalanceFuse(ERC20_MARKET, FUSE),
+            ],
+            market_substrates={
+                hyperlend: [_substrate(TOKEN)],
+                ERC20_MARKET: [_substrate(TOKEN)],
+            },
+            dependency_graph={hyperlend: [AAVE], AAVE: [ERC20_MARKET]},
+        )
+        assert _checks(validate(state)) == []
+
+    @pytest.mark.parametrize(
+        "substrates",
+        [
+            # Only the underlying on Hyperlend: no token check applies.
+            {IporFusionMarkets.HYPERLEND: [_substrate(ASSET)]},
+            {
+                IporFusionMarkets.HYPERLEND: [_substrate(TOKEN)],
+                ERC20_MARKET: [_substrate(TOKEN)],
+            },
+        ],
+        ids=["underlying_only", "asset_tracked"],
+    )
+    def test_dependency_on_a_market_without_balance_fuse_is_critical(self, substrates):
+        hyperlend = IporFusionMarkets.HYPERLEND
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(hyperlend, FUSE), BalanceFuse(AAVE, FUSE)],
+            market_substrates=substrates,
+            dependency_graph={hyperlend: [AAVE], AAVE: [ERC20_MARKET]},
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("dependency_without_balance_fuse", "critical")]
+        (line,) = validation.criticals
+        assert "market ERC20_VAULT_BALANCE (7) has no balance fuse" in line
+        assert "dependency of AAVE_V3 (1)" in line
+        assert "MarketWithoutBalanceFuse(7)" in line
+
+    def test_dependency_targets_with_balance_fuses_are_clean(self):
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(AAVE, FUSE), BalanceFuse(ERC20_MARKET, FUSE)],
+            # Market id 0 terminates the on-chain list and is never refreshed.
+            dependency_graph={AAVE: [ERC20_MARKET, 0]},
+        )
+        assert _checks(validate(state)) == []
+
+    def test_hyperlend_malformed_words_are_warnings(self):
+        hyperlend = IporFusionMarkets.HYPERLEND
+        max_ltv = ((1 << 248) | 8 * 10**17).to_bytes(32, "big")
+        dirty_max_ltv = ((1 << 248) | (1 << 64) | 5).to_bytes(32, "big")
+        dirty_asset = ((1 << 200) | int(ASSET, 16)).to_bytes(32, "big")
+        unknown_tag = (2 << 248).to_bytes(32, "big")
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(hyperlend, FUSE)],
+            market_substrates={
+                hyperlend: [
+                    _substrate(ASSET),
+                    max_ltv,
+                    dirty_max_ltv,
+                    dirty_asset,
+                    unknown_tag,
+                    bytes(32),
+                ]
+            },
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("malformed_substrate", "warning")] * 4
+        cap, asset, tag, zero = validation.warnings
+        assert f"substrate 0x{dirty_max_ltv.hex()} is a MaxLtv word" in cap
+        assert "HyperlendInvalidMaxLtvSubstrate" in cap
+        for line, raw in ((asset, dirty_asset), (tag, unknown_tag), (zero, bytes(32))):
+            assert f"substrate 0x{raw.hex()} is neither an Asset nor a MaxLtv" in line
 
     @pytest.mark.parametrize(
         ("token", "severity"),

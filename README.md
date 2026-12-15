@@ -614,7 +614,10 @@ fuses act on, and a `max_ltv(max_ltv)` word for the cap (WAD, at most 1e18). The
 effective cap is the lowest granted MaxLtv, at most the limit set in the fuse
 constructor. A borrow, a collateral disable and a withdrawal of a collateral asset
 revert with `HyperlendLtvCapExceeded` when the position is over that cap. Changing
-the cap means granting the whole substrate list again.
+the cap means granting the whole substrate list again. A MaxLtv word with a bit set
+above the low 64 reverts that check once the vault has debt; `fusion vault validate`
+warns about it and about any other word that is neither kind (a
+`malformed_substrate` finding).
 
 Required vault configuration, besides the fuses and the substrates above:
 
@@ -622,13 +625,16 @@ Required vault configuration, besides the fuses and the substrates above:
   substrate of `ERC20_VAULT_BALANCE` (7), which needs its `Erc20BalanceFuse`. A
   withdrawal or a borrow leaves the asset on the vault, and only market 7 values it
   there; without the grant `totalAssets` omits it. `fusion vault validate` warns
-  about a granted Hyperlend asset that market 7 does not track. A vault that grants
+  about a granted Hyperlend asset that market 7 does not track (an
+  `untracked_erc20_asset` finding). A vault that grants
   only its underlying on Hyperlend needs neither this nor the edge below: idle
   underlying is already in `totalAssets`.
 - With such an asset granted, a dependency from `HYPERLEND` (63) to
   `ERC20_VAULT_BALANCE` (7), direct or through another market. Register the market 7
   balance fuse before adding it, or in the same transaction: an edge to a market
-  without a balance fuse reverts every refresh of market 63.
+  without a balance fuse reverts every refresh of market 63. `fusion vault
+  validate` reports such an edge on any vault as a critical
+  `dependency_without_balance_fuse` finding.
 - Every granted asset is a listed reserve of the Hyperlend pool and has a price in
   the vault's PriceOracleMiddleware before it is granted. The balance fuse reads
   the reserve of every granted asset, position or not, and that read reverts for

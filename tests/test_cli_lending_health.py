@@ -1212,9 +1212,13 @@ class TestOrphanFuseMarketsHealthCheck:
             market_id=IporFusionMarkets.EULER_V2,
             fuse=Web3.to_checksum_address("0x" + "bb" * 20),
         )
+        erc20_bf = BalanceFuse(
+            market_id=IporFusionMarkets.ERC20_VAULT_BALANCE,
+            fuse=Web3.to_checksum_address("0x" + "cc" * 20),
+        )
         data = self._make_data(
             fuse_markets=None,
-            balance_fuses=[bf],
+            balance_fuses=[bf, erc20_bf],
             dependency_graph={
                 IporFusionMarkets.EULER_V2: [IporFusionMarkets.ERC20_VAULT_BALANCE]
             },
