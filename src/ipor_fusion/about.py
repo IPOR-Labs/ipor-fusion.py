@@ -37,11 +37,17 @@ PREVIEW_FEATURES: tuple[PreviewFeature, ...] = (
         "hypercore",
         "HyperCore (Hyperliquid) vaults, market 55: fuses, readers and events",
     ),
+    PreviewFeature(
+        "hyperlend",
+        "Hyperlend lending vaults, market 63: supply, borrow, collateral and "
+        "repay-with-aTokens fuses and substrates; the family is not deployed yet",
+    ),
 )
 PREVIEW_STATEMENT = (
     "Preview, not production: the contracts are under active development, the "
-    "SDK follows only their official deployment, and interfaces may change or "
-    "be removed between minor versions, with no backward compatibility."
+    "SDK follows only their official deployment (the official contracts where "
+    "none exists yet), and interfaces may change or be removed between minor "
+    "versions, with no backward compatibility."
 )
 
 _DISTRIBUTION = "ipor-fusion"
