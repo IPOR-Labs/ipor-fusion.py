@@ -9,16 +9,36 @@ built on this SDK serves the same text.
 from __future__ import annotations
 
 import inspect
+import re
 from collections.abc import Callable
 from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
+from ipor_fusion.about import package_version
 from ipor_fusion.guide import RESOURCES, GuideResource
 
 _SDK_URL = "https://github.com/IPOR-Labs/ipor-fusion.py"
 _REGISTRY_URL = "https://github.com/IPOR-Labs/ipor-abi"
+EXAMPLES_PATH = "examples/README.md"
+
+
+def examples_url(version: str) -> str:
+    """The examples index on GitHub at the release tag of `version`.
+
+    A version with no tag links `main`: a dev build, a post or local version,
+    and the `"0.0.0"` that `package_version()` returns without an installed
+    package. The release tags follow python-semantic-release's default
+    `tag_format`, `v{version}`. The wheel ships no examples, and the tag keeps
+    them in step with the SDK the server runs.
+    """
+    tagged = re.fullmatch(r"\d+\.\d+\.\d+", version) is not None and version != "0.0.0"
+    ref = f"v{version}" if tagged else "main"
+    return f"{_SDK_URL}/blob/{ref}/{EXAMPLES_PATH}"
+
+
+EXAMPLES_URL = examples_url(package_version())
 
 ChainIdArg = Annotated[str, Field(description="Chain id, e.g. 8453 for Base")]
 VaultArg = Annotated[str, Field(description="Plasma Vault address (0x...)")]
@@ -54,7 +74,9 @@ the `ipor-fusion` Python SDK with a `Web3Context` that carries a private key \
 (`pip install ipor-fusion`, {_SDK_URL}). Say so explicitly when a user asks \
 this server to change something. To write that code, read `fusion://quickstart`: \
 the executed walk from clone to the first execute, with the factory proxy for \
-every chain. Keep its steps and their order; change only addresses and names.
+every chain. Keep its steps and their order; change only addresses and names. \
+For other operations on a vault (supply, withdraw, claim, rebalance, inspect), \
+start from the runnable SDK examples indexed at {EXAMPLES_URL}.
 
 Addresses are per chain. Resolve factory and fuse addresses by contract name in \
 the ipor-abi registry ({_REGISTRY_URL}); never reuse an address from one chain \

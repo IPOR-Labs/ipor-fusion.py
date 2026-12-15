@@ -38,7 +38,7 @@ from ipor_fusion.market_info import (
     build_meta_morpho_json,
     build_morpho_blue_market_json,
 )
-from ipor_fusion.mcp.guide import register_guide
+from ipor_fusion.mcp.guide import EXAMPLES_URL, register_guide
 from ipor_fusion.mcp.models import (
     ActionResult,
     AddressListResponse,
@@ -113,7 +113,8 @@ mcp = _RedactingFastMCP(
         "Inspection and configuration tools for IPOR Fusion Plasma Vaults. "
         "Start with config_show / vault_list; vault_info is the "
         "comprehensive per-vault summary. Read the fusion://invariants "
-        "resource before writing code that deploys or configures a vault."
+        "resource before writing code that deploys or configures a vault. "
+        f"Runnable SDK examples are indexed at {EXAMPLES_URL}."
     ),
     website_url=repository_url() or None,
 )
