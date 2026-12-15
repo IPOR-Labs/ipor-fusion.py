@@ -14,7 +14,12 @@ from requests import ConnectionError as RequestsConnectionError
 from requests import ConnectTimeout, HTTPError, Timeout
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 from web3 import Web3
-from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
+from web3.exceptions import (
+    ContractLogicError,
+    MethodUnavailable,
+    TimeExhausted,
+    Web3RPCError,
+)
 from web3.middleware import ExtraDataToPOAMiddleware, Web3Middleware
 from web3.providers.rpc.utils import (
     REQUEST_RETRY_ALLOWLIST,
@@ -47,6 +52,7 @@ from ipor_fusion.errors import (
     LogSourceUnavailable,
     TransactionError,
     TransactionOutcomeUnknown,
+    TransactionRejected,
     TransactionTimeout,
     get_revert_reason,
 )
@@ -378,15 +384,21 @@ class Web3Context:
         """Sign the `build_transaction` dict, post it, and wait for the
         receipt; a reverted transaction raises `TransactionError`.
 
-        A node that rejects the transaction raises web3's ``Web3RPCError`` on a
-        provider that posts once (see the next paragraph). An "already known"
-        answer means the node holds this very transaction, so ``send`` waits
-        for its receipt as after an accepted post. A receipt wait that
-        times out raises `TransactionTimeout`, and any other failure of the
-        post or the receipt wait `TransactionOutcomeUnknown`: the transaction
-        may still land, so look up the exception's ``tx_hash`` or the signer's
-        nonce before sending again, and resend with its ``nonce``. The
-        ``nonce`` argument is passed to `build_transaction`.
+        On a provider that posts once (see the next paragraph), a node's error
+        answer to the post raises `TransactionRejected`, a ``Web3RPCError``
+        with the transaction's ``tx_hash`` and ``nonce``; the answer does not
+        prove a refusal, so look up ``tx_hash`` before sending again. There,
+        web3's ``MethodUnavailable`` (the endpoint does not serve the post)
+        propagates unchanged, and an answer web3 gives another
+        ``Web3RPCError`` subclass, such as ``RequestTimedOut``, is
+        `TransactionOutcomeUnknown`. An "already known" answer means the node
+        holds this very transaction, so ``send`` waits for its receipt as after
+        an accepted post. A receipt wait that times out raises
+        `TransactionTimeout`, and any other failure of the post or the receipt
+        wait `TransactionOutcomeUnknown`: the transaction may still land, so
+        look up the exception's ``tx_hash`` or the signer's nonce before
+        sending again, and resend with its ``nonce``. The ``nonce`` argument is
+        passed to `build_transaction`.
 
         On a provider that posts once, as a `from_url` context's does, a post
         that never reached a node (a connect timeout, a refused connection) is
@@ -427,9 +439,21 @@ class Web3Context:
                 if _is_already_known(exc):
                     return
                 if posts_once:
-                    raise
-                # The answer may be to a repeat of a post that reached a node,
-                # mined since: "nonce too low".
+                    if type(exc) is Web3RPCError:
+                        raise TransactionRejected(
+                            exc.message,
+                            tx_hash,
+                            nonce,
+                            exc.rpc_response,
+                            exc.user_message,
+                        ) from exc
+                    # The endpoint does not serve the post: nothing was sent.
+                    if isinstance(exc, MethodUnavailable):
+                        raise
+                # web3 picks its other classes by the answer's text
+                # (RequestTimedOut, TransactionNotFound), which may follow a
+                # post the node took; on a provider that repeats the post, the
+                # answer may be to a repeat, mined since: "nonce too low".
                 raise TransactionOutcomeUnknown(
                     _OUTCOME_UNKNOWN, tx_hash, nonce
                 ) from exc

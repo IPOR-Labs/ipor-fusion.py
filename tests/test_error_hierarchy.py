@@ -9,7 +9,7 @@ import pkgutil
 
 import pytest
 from eth_abi.exceptions import DecodingError
-from web3.exceptions import TimeExhausted
+from web3.exceptions import TimeExhausted, Web3RPCError
 from web3.types import Nonce
 
 import ipor_fusion
@@ -34,6 +34,7 @@ from ipor_fusion import (
     SimulationRunError,
     TransactionError,
     TransactionOutcomeUnknown,
+    TransactionRejected,
     TransactionTimeout,
     UnsupportedChainError,
     UnsupportedContractVersionError,
@@ -129,6 +130,7 @@ def test_builtin_bases_are_kept(error, builtin):
         SimulationRunError,
         TransactionError,
         TransactionOutcomeUnknown,
+        TransactionRejected,
         TransactionTimeout,
         VerifierResultUnavailable,
         OwnerNotFoundError,
@@ -157,6 +159,43 @@ def test_an_unknown_outcome_survives_pickling(error):
     assert restored.tx_hash == tx_hash
     assert restored.nonce == 9
     assert str(restored) == f"lost, tx_hash={tx_hash}, nonce=9"
+
+
+def _rejected() -> TransactionRejected:
+    error = {"code": -32000, "message": "nonce too low"}
+    return TransactionRejected(
+        repr(error),
+        parse_tx_hash("0x" + "ef" * 32),
+        Nonce(5),
+        {"jsonrpc": "2.0", "id": 1, "error": error},
+        "node said no",
+    )
+
+
+def test_a_rejection_is_web3s_rpc_error():
+    error = _rejected()
+    assert isinstance(error, Web3RPCError)
+    assert not isinstance(error, TransactionOutcomeUnknown)
+    assert error.message == "{'code': -32000, 'message': 'nonce too low'}"
+    assert str(error) == f"{error.message}, tx_hash={error.tx_hash}, nonce=5"
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        _rejected,
+        lambda: TransactionRejected(
+            "refused", parse_tx_hash("0x" + "ef" * 32), Nonce(5)
+        ),
+    ],
+    ids=["node-answer", "defaults"],
+)
+def test_a_rejection_survives_pickling(make):
+    error = make()
+    restored = pickle.loads(pickle.dumps(error))  # noqa: S301 -- our own bytes
+    assert type(restored) is TransactionRejected
+    assert vars(restored) == vars(error)
+    assert str(restored) == str(error)
 
 
 def test_empty_call_result_is_no_longer_an_abi_decoding_error():
