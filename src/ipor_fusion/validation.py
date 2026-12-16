@@ -371,6 +371,9 @@ def validate_vault_state(
         *_rewards_manager_findings(state),
         *_orphan_fuse_findings(state),
         *_missing_erc20_dependency_findings(state),
+        *_dependency_without_balance_fuse_findings(state),
+        *_hyperlend_untracked_asset_findings(state),
+        *_hyperlend_malformed_substrate_findings(state),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
         *_failed_read_findings(state),
@@ -651,6 +654,112 @@ def _missing_erc20_dependency_findings(state: VaultState) -> list[Finding]:
         )
         for market_id in missing
     ]
+
+
+def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding]:
+    """Dependency edges to a market without a balance fuse.
+
+    A refresh expands the graph transitively and reverts with
+    ``MarketWithoutBalanceFuse`` on the first market that has none, so every
+    ``execute`` touching a market that reaches it reverts.
+    """
+    balance_markets = {bf.market_id for bf in state.balance_fuses}
+    sources: dict[MarketId, list[MarketId]] = {}
+    for market_id, deps in (state.dependency_graph or {}).items():
+        for dep in deps:
+            if dep and dep not in balance_markets:
+                sources.setdefault(dep, []).append(market_id)
+    return [
+        Finding(
+            "dependency_without_balance_fuse",
+            "critical",
+            f"CRITICAL — market {format_market_label(dep)} has no balance fuse "
+            f"but is a dependency of "
+            f"{', '.join(format_market_label(m) for m in sorted(sources[dep]))} "
+            f"— every balance refresh that reaches it reverts with "
+            f"MarketWithoutBalanceFuse({dep}) — fix: register a balance fuse "
+            f"for market {dep} or remove the edge",
+        )
+        for dep in sorted(sources)
+    ]
+
+
+def _hyperlend_untracked_asset_findings(state: VaultState) -> list[Finding]:
+    """Granted Hyperlend assets that ERC20_VAULT_BALANCE does not track.
+
+    A withdrawal or a borrow moves the asset from market 63 onto the vault,
+    where only an ERC20_VAULT_BALANCE substrate values it (the underlying is
+    counted by the ERC4626 base accounting). Without that grant the amount is
+    in no market, so ``totalAssets`` understates the vault. The position is
+    not read, so this is latent exposure: a warning.
+    """
+    hyperlend = IporFusionMarkets.HYPERLEND
+    erc20 = IporFusionMarkets.ERC20_VAULT_BALANCE
+    tracked = _erc20_market_addresses(state) | {state.asset.lower()}
+    untracked = sorted(
+        {
+            info.address
+            for raw in (state.market_substrates or {}).get(hyperlend, [])
+            if (info := decode_substrate(raw, market_id=hyperlend)).address
+            and info.address.lower() not in tracked
+        }
+    )
+    # The order matters on chain: an edge to a market without a balance fuse
+    # reverts every refresh of market 63 (MarketWithoutBalanceFuse).
+    fix = f"grant it as a substrate of {format_market_label(erc20)}"
+    if erc20 not in {bf.market_id for bf in state.balance_fuses}:
+        fix = f"register an Erc20BalanceFuse for market {erc20}, then {fix}"
+    if find_markets_missing_erc20_dependency({hyperlend}, state.dependency_graph or {}):
+        fix += f", then add the dependency edge {hyperlend} -> {erc20}"
+    return [
+        Finding(
+            "untracked_erc20_asset",
+            "warning",
+            f"WARNING — market {format_market_label(hyperlend)}: granted asset "
+            f"{address} is not an ERC20_VAULT_BALANCE substrate — an amount of "
+            f"it withdrawn from or borrowed on Hyperlend and left on the vault "
+            f"is in no market, so totalAssets omits it — fix: {fix}",
+        )
+        for address in untracked
+    ]
+
+
+def _hyperlend_malformed_substrate_findings(state: VaultState) -> list[Finding]:
+    """Hyperlend substrate words the contracts do not read as granted.
+
+    A MaxLtv word with non-zero reserved bits reverts the cap check once the
+    vault has debt; any other malformed word is skipped by the fuses and the
+    valuation. The position is not read, so both are warnings.
+    """
+    hyperlend = IporFusionMarkets.HYPERLEND
+    label = format_market_label(hyperlend)
+    findings: list[Finding] = []
+    for raw in (state.market_substrates or {}).get(hyperlend, []):
+        info = decode_substrate(raw, market_id=hyperlend)
+        if not info.is_error:
+            continue
+        if info.type_label == "MAX_LTV":
+            effect = (
+                "is a MaxLtv word with non-zero reserved bits (247..64) — every "
+                "borrow and, while the vault has debt, every collateral disable "
+                "and withdrawal of collateral reverts with "
+                "HyperlendInvalidMaxLtvSubstrate — fix: grant the substrate "
+                "list again with a canonical MaxLtv word"
+            )
+        else:
+            effect = (
+                "is neither an Asset nor a MaxLtv word — the fuses and the "
+                "valuation skip it, so it grants nothing — fix: grant the "
+                "substrate list again without it"
+            )
+        findings.append(
+            Finding(
+                "malformed_substrate",
+                "warning",
+                f"WARNING — market {label}: substrate 0x{raw.hex()} {effect}",
+            )
+        )
+    return findings
 
 
 def _unpriceable_token_findings(state: VaultState) -> list[Finding]:
