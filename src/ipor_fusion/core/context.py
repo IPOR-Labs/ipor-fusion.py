@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 import threading
 import time
 
@@ -46,6 +47,7 @@ from ipor_fusion.errors import (
     LogSourceUnavailable,
     TransactionError,
     TransactionOutcomeUnknown,
+    TransactionRejected,
     TransactionTimeout,
     get_revert_reason,
 )
@@ -57,8 +59,8 @@ from ipor_fusion.types import ChainId, TxHash, parse_tx_hash
 # would be sent five times before the adaptive scan could shrink it.
 #
 # eth_sendRawTransaction: a post whose answer timed out may already be in the
-# mempool. Its repeat fails with "already known" or "nonce too low", which
-# would make send raise for a transaction that lands.
+# mempool. Once it is mined, its repeat fails with "nonce too low", which
+# would make send raise for a transaction that landed.
 _NOT_RETRIED = frozenset({"eth_getLogs", "eth_sendRawTransaction"})
 _RETRY_POLICY = ExceptionRetryConfiguration(
     errors=(RequestsConnectionError, HTTPError, Timeout),
@@ -68,6 +70,32 @@ _RETRY_POLICY = ExceptionRetryConfiguration(
 _SEND_CONNECT_ATTEMPTS = 3
 _SEND_CONNECT_BACKOFF_S = 0.25
 _OUTCOME_UNKNOWN = "Transaction outcome unknown; look up tx_hash before sending again"
+
+# The node already holds a transaction of this hash. Geth, Nethermind and Reth
+# answer "already known", Erigon prefixes it with "ALREADY_EXISTS: ", Besu
+# answers "Known transaction". Only the whole message counts: the phrase inside
+# another error ("fee too low to replace a known transaction") is not this
+# answer. Its usual source is a gateway that repeats a post upstream.
+_ALREADY_KNOWN = re.compile(
+    r"\s*(?:already known|ALREADY_EXISTS: already known|Known transaction)\s*"
+)
+
+
+def _rpc_error_message(exc: Web3RPCError) -> str | None:
+    """The ``message`` of the JSON-RPC error answer, if the node sent one."""
+    error = (exc.rpc_response or {}).get("error")
+    message = error.get("message") if isinstance(error, dict) else None
+    return message if isinstance(message, str) else None
+
+
+def _is_already_known(exc: Web3RPCError) -> bool:
+    """A plain ``Web3RPCError`` whose JSON-RPC message is a duplicate answer;
+    a class web3 picked for the answer (``MethodUnavailable``,
+    ``RequestTimedOut``, ...) is never one."""
+    if type(exc) is not Web3RPCError:
+        return False
+    message = _rpc_error_message(exc)
+    return message is not None and _ALREADY_KNOWN.fullmatch(message) is not None
 
 
 def _provider_retries_post(provider: object) -> bool:
@@ -113,9 +141,8 @@ _UNRECOGNIZED_REVERT_MARKER = "InvalidTransaction(Revert(RevertError"
 
 
 def _is_unrecognized_revert(exc: Web3RPCError) -> bool:
-    error = (exc.rpc_response or {}).get("error")
-    message = error.get("message") if isinstance(error, dict) else None
-    return isinstance(message, str) and _UNRECOGNIZED_REVERT_MARKER in message
+    message = _rpc_error_message(exc)
+    return message is not None and _UNRECOGNIZED_REVERT_MARKER in message
 
 
 class Web3Context:
@@ -360,13 +387,24 @@ class Web3Context:
         """Sign the `build_transaction` dict, post it, and wait for the
         receipt; a reverted transaction raises `TransactionError`.
 
-        A node that rejects the transaction raises web3's ``Web3RPCError`` on a
-        provider that posts once (see the next paragraph). A receipt wait that
-        times out raises `TransactionTimeout`, and any other failure of the
-        post or the receipt wait `TransactionOutcomeUnknown`: the transaction
-        may still land, so look up the exception's ``tx_hash`` or the signer's
-        nonce before sending again, and resend with its ``nonce``. The
-        ``nonce`` argument is passed to `build_transaction`.
+        On a provider that posts once (see the next paragraph), a node's error
+        answer to the post that web3 raises as a plain ``Web3RPCError`` raises
+        `TransactionRejected`, a ``Web3RPCError`` with the transaction's
+        ``tx_hash`` and ``nonce``; the answer does not prove a refusal, so look
+        up ``tx_hash`` before sending again. An answer web3 raises as a
+        subclass (``MethodUnavailable``, ``RequestTimedOut``,
+        ``TransactionNotFound``, ...) propagates unchanged; a
+        ``RequestTimedOut`` or ``TransactionNotFound`` may follow a post the
+        node took, so look up the transaction's hash (``keccak`` of the signed
+        bytes, or the signer's nonce) before sending again. An "already known"
+        answer (the whole message, as Geth, Erigon, Nethermind, Reth or Besu
+        word it) means the node holds this very transaction, so ``send`` waits
+        for its receipt as after an accepted post. A receipt wait that times out raises
+        `TransactionTimeout`, and any other failure of the post or the receipt
+        wait `TransactionOutcomeUnknown`: the transaction may still land, so
+        look up the exception's ``tx_hash`` or the signer's nonce before
+        sending again, and resend with its ``nonce``. The ``nonce`` argument is
+        passed to `build_transaction`.
 
         On a provider that posts once, as a `from_url` context's does, a post
         that never reached a node (a connect timeout, a refused connection) is
@@ -404,10 +442,22 @@ class Web3Context:
                 self.web3.eth.send_raw_transaction(raw)
                 return
             except Web3RPCError as exc:
+                if _is_already_known(exc):
+                    return
                 if posts_once:
-                    raise
-                # The answer may be to a repeat of a post that reached a node:
-                # "already known", "nonce too low".
+                    # A class web3 picked by the answer's text (MethodUnavailable,
+                    # RequestTimedOut, ...) propagates as it always has.
+                    if type(exc) is not Web3RPCError:
+                        raise
+                    raise TransactionRejected(
+                        exc.message,
+                        tx_hash,
+                        nonce,
+                        exc.rpc_response,
+                        exc.user_message,
+                    ) from exc
+                # On a provider that repeats the post, the answer may be to a
+                # repeat, mined since: "nonce too low".
                 raise TransactionOutcomeUnknown(
                     _OUTCOME_UNKNOWN, tx_hash, nonce
                 ) from exc

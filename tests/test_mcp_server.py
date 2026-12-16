@@ -2,11 +2,13 @@
 
 import asyncio
 import importlib.metadata
+from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from _addresses import miscased
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import TextContent
 from web3 import Web3
 
 from ipor_fusion import (
@@ -18,8 +20,10 @@ from ipor_fusion import (
     Roles,
     UnsupportedChainError,
 )
+from ipor_fusion.about import PREVIEW_FEATURES, PREVIEW_STATEMENT, package_version
 from ipor_fusion.errors import MorphoMarketNotFoundError
 from ipor_fusion.guide import RESOURCES
+from ipor_fusion.mcp.guide import EXAMPLES_PATH, EXAMPLES_URL, examples_url
 from ipor_fusion.mcp.models import (
     FeesSection,
     HyperCoreSection,
@@ -121,6 +125,46 @@ class TestGuide:
         opts = mcp._mcp_server.create_initialization_options()
         assert "fusion://invariants" in (opts.instructions or "")
 
+    def test_handshake_and_quickstart_point_at_the_examples_index(self):
+        assert EXAMPLES_URL == examples_url(package_version())
+        opts = mcp._mcp_server.create_initialization_options()
+        assert EXAMPLES_URL in (opts.instructions or "")
+        result = asyncio.run(mcp.get_prompt("quickstart"))
+        (message,) = result.messages
+        assert isinstance(message.content, TextContent)
+        assert EXAMPLES_URL in message.content.text
+
+    def test_examples_index_exists_in_the_repository(self):
+        assert (Path(__file__).parents[1] / EXAMPLES_PATH).is_file()
+
+    @pytest.mark.parametrize(
+        ("version", "ref"),
+        [
+            ("4.4.0", "v4.4.0"),
+            ("4.5.0.dev3", "main"),
+            ("4.5.0rc1", "main"),
+            ("0.0.0", "main"),
+            ("4.4.0.post1", "main"),
+            ("4.4.0+g1234", "main"),
+            ("v4.4.0", "main"),
+        ],
+    )
+    def test_examples_url_links_the_release_tag(self, version, ref):
+        assert examples_url(version) == (
+            f"https://github.com/IPOR-Labs/ipor-fusion.py/blob/{ref}/examples/README.md"
+        )
+
+    def test_quickstart_names_every_preview_feature(self):
+        result = asyncio.run(mcp.get_prompt("quickstart"))
+        (message,) = result.messages
+        assert isinstance(message.content, TextContent)
+        text = message.content.text
+        for market in ("market 54", "market 55", "market 63"):
+            assert market in text
+        for feature in PREVIEW_FEATURES:
+            assert feature.scope in text
+        assert PREVIEW_STATEMENT in text
+
     def test_serves_every_guide_document_as_a_resource(self):
         listed = {str(r.uri): r for r in asyncio.run(mcp.list_resources())}
         assert set(listed) == {doc.uri for doc in RESOURCES}
@@ -162,7 +206,8 @@ class TestGuide:
     def test_quickstart_names_the_read_write_split(self):
         result = asyncio.run(mcp.get_prompt("quickstart"))
         (message,) = result.messages
-        text = message.content.text  # type: ignore[union-attr]
+        assert isinstance(message.content, TextContent)
+        text = message.content.text
         assert message.role == "user"
         assert "fusion://invariants" in text
         assert "fusion://quickstart" in text

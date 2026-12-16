@@ -10,8 +10,8 @@ from eth_abi.grammar import normalize
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
-from web3.exceptions import TimeExhausted
-from web3.types import Nonce, TxParams, TxReceipt
+from web3.exceptions import TimeExhausted, Web3RPCError
+from web3.types import Nonce, RPCResponse, TxParams, TxReceipt
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.fusion_errors import (
@@ -453,3 +453,51 @@ class TransactionTimeout(TransactionOutcomeUnknown, TimeExhausted):
     Also web3's ``TimeExhausted``, so a handler for ``TimeExhausted`` catches
     it.
     """
+
+
+class TransactionRejected(IporFusionError, Web3RPCError):
+    """A node answered the post of a signed transaction with an error.
+
+    Raised by `Web3Context.send` on a provider that posts once, from the
+    node's error answer when web3 raises it as a plain ``Web3RPCError``; it
+    keeps that error's ``message``, ``rpc_response`` and ``user_message``, and
+    is a ``Web3RPCError`` too, so a handler for that catches it. ``tx_hash``
+    and ``nonce`` name the transaction. The answer is usually a refusal
+    ("nonce too low", "insufficient funds") but does not prove one: a gateway
+    may answer with an error after forwarding the post, and one that repeats
+    the post upstream may answer "nonce too low" to a post that landed. Look
+    up ``tx_hash`` before sending again.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        tx_hash: TxHash,
+        nonce: Nonce,
+        rpc_response: RPCResponse | None = None,
+        user_message: str | None = None,
+    ):
+        Web3RPCError.__init__(
+            self,
+            f"{message}, tx_hash={tx_hash}, nonce={nonce}",
+            rpc_response=rpc_response,
+            user_message=user_message,
+        )
+        self.message = message
+        self.tx_hash = tx_hash
+        self.nonce = nonce
+
+    def __reduce__(
+        self,
+    ) -> tuple[
+        type[TransactionRejected],
+        tuple[str, TxHash, Nonce, RPCResponse | None, str | None],
+    ]:
+        # args holds only the formatted text, which __init__ cannot take back.
+        return type(self), (
+            self.message,
+            self.tx_hash,
+            self.nonce,
+            self.rpc_response,
+            self.user_message,
+        )
