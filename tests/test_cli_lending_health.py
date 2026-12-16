@@ -1326,8 +1326,14 @@ def _euler_ctx(
         assert selector == _SELECTOR_LTV_LIQUIDATION
         return encode(["uint16"], [9700])
 
+    def recording(to: str, data: bytes) -> bytes:
+        if data[:4] == _SELECTOR_DEBT_OF:
+            ctx.debt_reads.append(to)
+        return handler(to, data)
+
     ctx = MagicMock()
-    ctx.call.side_effect = multicall_aware(handler)
+    ctx.debt_reads = []
+    ctx.call.side_effect = multicall_aware(recording)
     ctx.web3.eth.get_code.return_value = pool_code
     return ctx
 
@@ -1434,25 +1440,31 @@ class TestEulerV2Health:
 
     def test_swap_pool_borrow_vaults_join_the_granted_ones(self):
         """A pool entry names no vault itself; its borrow vault, also granted,
-        is read once."""
-        result = self._pool_health(
-            _euler_ctx(pool_borrow_vaults=(EULER_BORROW, ZERO_ADDRESS)),
-            [*EULER_SUBSTRATES, EULER_POOL_ENTRY],
-        )
+        is read once, and a pool that answers needs no code check."""
+        ctx = _euler_ctx(pool_borrow_vaults=(EULER_BORROW, ZERO_ADDRESS))
+        result = self._pool_health(ctx, [*EULER_SUBSTRATES, EULER_POOL_ENTRY])
 
         assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
         assert result.is_complete
+        assert ctx.debt_reads == [EULER_BORROW]
+        ctx.web3.eth.get_code.assert_not_called()
 
-    def test_swap_pool_debt_is_read_after_its_borrow_row_was_dropped(self):
+    @pytest.mark.parametrize(
+        "pool_borrow_vaults",
+        [(EULER_BORROW, ZERO_ADDRESS), (ZERO_ADDRESS, EULER_BORROW)],
+        ids=["borrowVault0", "borrowVault1"],
+    )
+    def test_swap_pool_debt_is_read_after_its_borrow_row_was_dropped(
+        self, pool_borrow_vaults
+    ):
         # a later grant kept the pool but dropped its canBorrow row: the debt
-        # is still found through the pool's own borrow vault
-        result = self._pool_health(
-            _euler_ctx(pool_borrow_vaults=(ZERO_ADDRESS, EULER_BORROW)),
-            [EULER_SUBSTRATES[0], EULER_POOL_ENTRY],
-        )
+        # is still found through the pool's own borrow vault, on either leg
+        ctx = _euler_ctx(pool_borrow_vaults=pool_borrow_vaults)
+        result = self._pool_health(ctx, [EULER_SUBSTRATES[0], EULER_POOL_ENTRY])
 
         assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
         assert result.is_complete
+        assert ctx.debt_reads == [EULER_BORROW]
 
     def test_swap_pool_whose_params_fail_is_unreadable(self):
         result = self._pool_health(
@@ -1461,6 +1473,21 @@ class TestEulerV2Health:
 
         [unreadable] = result.unreadable
         assert unreadable.substrate_id == EULER_SUB_ACCOUNT
+        assert EULER_POOL in unreadable.reason
+        assert not result.is_complete
+
+    def test_unreadable_swap_pool_keeps_the_granted_debt_critical(self):
+        """The pool's own vaults cannot be read, but the granted borrow vault
+        can: its health factor of 1.0 stays reported, beside the gap."""
+        result = self._pool_health(
+            _euler_ctx(adjusted=EULER_LIABILITY),
+            [*EULER_SUBSTRATES, EULER_POOL_ENTRY],
+        )
+
+        [market] = result.markets
+        assert market.health_factor == 1.0
+        assert market.is_critical
+        [unreadable] = result.unreadable
         assert EULER_POOL in unreadable.reason
         assert not result.is_complete
 

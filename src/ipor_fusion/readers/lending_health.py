@@ -8,7 +8,7 @@ for lending positions held by Plasma Vaults.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
@@ -523,7 +523,7 @@ def _compute_compound_v3_market_health(
 class _EulerV2Account:
     """An EVC sub-account of the vault, the Euler vaults its ``canBorrow``
     entries name and the EulerSwap pools granted on it, whose borrow vaults
-    are read from the pool."""
+    `_resolve_pool_borrow_vaults` joins to them."""
 
     sub_account: ChecksumAddress
     borrow_vaults: tuple[ChecksumAddress, ...]
@@ -553,23 +553,63 @@ def _static_params_call(pool: ChecksumAddress) -> Call[tuple[ChecksumAddress, ..
     )
 
 
-def _with_pool_borrow_vaults(
-    ctx: Web3Context, account: _EulerV2Account
-) -> tuple[ChecksumAddress, ...]:
-    """The account's borrow vaults plus those of its deployed pools. A pool
-    with no code holds nothing; one whose ``getStaticParams()`` fails raises
-    a read error."""
-    deployed = [
-        pool
-        for pool in account.pools
-        if ctx.web3.eth.get_code(pool, block_identifier=ctx.default_block)
-    ]
-    vaults = list(account.borrow_vaults)
-    for borrow_vaults in Multicall3(ctx).aggregate(
-        [_static_params_call(pool) for pool in deployed]
-    ):
-        vaults += borrow_vaults
-    return tuple(dict.fromkeys(vaults))
+def undeployed(
+    ctx: Web3Context, addresses: Iterable[ChecksumAddress]
+) -> set[ChecksumAddress]:
+    """The ``addresses`` with no code at the context's block; one ``eth_getCode``
+    each, so callers ask only about the reads that failed."""
+    return {
+        address
+        for address in addresses
+        if not ctx.web3.eth.get_code(address, block_identifier=ctx.default_block)
+    }
+
+
+def _resolve_pool_borrow_vaults(
+    ctx: Web3Context, euler_v2: list[tuple[MarketId, str, _EulerV2Account]]
+) -> tuple[list[tuple[MarketId, str, _EulerV2Account]], list[UnreadableLendingMarket]]:
+    """Each account with its pools' borrow vaults joined to the granted ones,
+    read in one batch, and the pools whose ``getStaticParams()`` failed though
+    they have code. Such a pool leaves the account's granted borrow vaults
+    readable: its health is still computed, beside the unreadable entry."""
+    pools = list(dict.fromkeys(p for _, _, account in euler_v2 for p in account.pools))
+    if not pools:
+        return euler_v2, []
+    params = dict(
+        zip(
+            pools,
+            Multicall3(ctx).try_aggregate([_static_params_call(p) for p in pools]),
+            strict=True,
+        )
+    )
+    no_code = undeployed(ctx, [p for p, vaults in params.items() if vaults is None])
+    resolved: list[tuple[MarketId, str, _EulerV2Account]] = []
+    unreadable: list[UnreadableLendingMarket] = []
+    for mid, name, account in euler_v2:
+        vaults = list(account.borrow_vaults)
+        for pool in account.pools:
+            pool_vaults = params[pool]
+            if pool_vaults is not None:
+                vaults += pool_vaults
+            elif pool not in no_code:
+                unreadable.append(
+                    UnreadableLendingMarket(
+                        protocol="euler_v2",
+                        market_id=mid,
+                        market_name=name,
+                        reason=f"the borrow vaults of EulerSwap pool {pool} "
+                        "(getStaticParams() failed); its debt is not read",
+                        substrate_id=account.sub_account,
+                    )
+                )
+        resolved.append(
+            (
+                mid,
+                name,
+                _EulerV2Account(account.sub_account, tuple(dict.fromkeys(vaults))),
+            )
+        )
+    return resolved, unreadable
 
 
 def _compute_euler_v2_account_health(
@@ -584,19 +624,8 @@ def _compute_euler_v2_account_health(
     is recovered by dividing that LTV back out.
     """
     sub_account = account.sub_account
+    borrow_vaults = account.borrow_vaults
     multicall = Multicall3(ctx)
-    try:
-        borrow_vaults = _with_pool_borrow_vaults(ctx, account)
-    except _READ_ERRORS as exc:
-        return UnreadableLendingMarket(
-            protocol="euler_v2",
-            market_id=ipor_market_id,
-            market_name=market_name,
-            reason=_reason(
-                f"the borrow vaults of EulerSwap pools {', '.join(account.pools)}", exc
-            ),
-            substrate_id=sub_account,
-        )
     try:
         debts = multicall.aggregate(
             [EulerV2VaultReader(v).debt_of(sub_account) for v in borrow_vaults]
@@ -882,8 +911,11 @@ def fetch_vault_lending_health(
         vault, balance_fuse_market_ids, market_substrates, aave_pools, comets or {}
     )
 
+    markets.euler_v2, pool_unreadable = _resolve_pool_borrow_vaults(
+        ctx, markets.euler_v2
+    )
     results: list[LendingMarketHealth] = []
-    unreadable = list(markets.unreadable)
+    unreadable = [*markets.unreadable, *pool_unreadable]
 
     with ThreadPoolExecutor() as pool:
         futures = [pool.submit(read) for read in _health_reads(ctx, vault, markets)]
