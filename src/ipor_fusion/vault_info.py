@@ -400,6 +400,14 @@ class HyperCorePendingJson(TypedDict):
     expected_balance: int
     timeout_at: Timestamp
     last_order_l1_block: int
+    # Added after 4.4.0: optional, so a document built in the earlier shape
+    # still type-checks; the builder always writes them.
+    effect_rewards_manager: NotRequired[ChecksumAddress]
+    effect_rewards_update_balance_timestamp: NotRequired[Timestamp]
+    expected_rewards_raw_sum: NotRequired[int]
+    expected_rewards_vested_sum: NotRequired[int]
+    effect_rewards_transferred_tokens: NotRequired[int]
+    effect_rewards_last_update_balance: NotRequired[int]
     current_l1_block: int
     current_timestamp: Timestamp
     l1_block_available: bool
@@ -421,6 +429,9 @@ class HyperCoreJson(TypedDict):
     spot: list[HyperCoreSpotLegJson]
     native_perp: HyperCorePerpLegJson | None
     hip3: list[HyperCorePerpLegJson]
+    # Added after 4.4.0: optional, so a document built in the earlier shape
+    # still type-checks; the builder always writes it.
+    perp_price_usd: NotRequired[float | None]
     perp_markets: list[HyperCorePerpMarketJson]
     pending: HyperCorePendingJson | None
     core_user_exists_note: str
@@ -431,6 +442,7 @@ class HyperCoreJson(TypedDict):
     spot_note: str
     native_perp_note: str
     hip3_note: str
+    perp_price_usd_note: NotRequired[str]
     perp_markets_note: str
     pending_note: str
 
@@ -1336,6 +1348,14 @@ def _hypercore_pending_json(
         "expected_balance": pending.expected_balance,
         "timeout_at": pending.timeout_at,
         "last_order_l1_block": pending.last_order_l1_block,
+        "effect_rewards_manager": pending.effect_rewards_manager,
+        "effect_rewards_update_balance_timestamp": (
+            pending.effect_rewards_update_balance_timestamp
+        ),
+        "expected_rewards_raw_sum": pending.expected_rewards_raw_sum,
+        "expected_rewards_vested_sum": pending.expected_rewards_vested_sum,
+        "effect_rewards_transferred_tokens": pending.effect_rewards_transferred_tokens,
+        "effect_rewards_last_update_balance": pending.effect_rewards_last_update_balance,
         "current_l1_block": pending.current_l1_block,
         "current_timestamp": pending.current_timestamp,
         "l1_block_available": pending.l1_block_available,
@@ -1379,6 +1399,7 @@ def _build_hypercore_json(data: VaultData) -> HyperCoreJson | None:
         ],
         "native_perp": _perp_leg_json(nav.native_perp) if nav.native_perp else None,
         "hip3": [_perp_leg_json(leg) for leg in nav.hip3],
+        "perp_price_usd": nav.perp_price.readable() if nav.perp_price else None,
         "perp_markets": [
             {
                 "asset": pm.asset,
@@ -1399,6 +1420,7 @@ def _build_hypercore_json(data: VaultData) -> HyperCoreJson | None:
         "spot_note": _HYPERCORE_DOCS["spot"],
         "native_perp_note": _HYPERCORE_DOCS["native_perp"],
         "hip3_note": _HYPERCORE_DOCS["hip3"],
+        "perp_price_usd_note": _HYPERCORE_DOCS["perp_price_usd"],
         "perp_markets_note": _HYPERCORE_DOCS["perp_markets"],
         "pending_note": _HYPERCORE_DOCS["pending"],
     }

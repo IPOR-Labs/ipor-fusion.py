@@ -10,13 +10,13 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > **Preview, not production:** the crosschain market (54: Stargate and CCIP executors,
 > dispatchers, lanes, fuses), the HyperCore market (55: fuses, readers, events) and the
 > Hyperlend market (63: fuses and substrates) are under active development. For the
-> crosschain and HyperCore markets the SDK follows their official deployment (the
-> 2026-10-21 contracts release, listed in ipor-abi) and nothing earlier. The Hyperlend
-> market follows the public contracts only and is not deployed yet. Their interfaces
-> may change or be removed between minor versions, with no backward compatibility.
-> Route no production capital through them. Everything else in the package is
-> production. `server_info` and `fusion changelog` list the same
-> status (`PREVIEW_FEATURES`).
+> crosschain and HyperCore markets the SDK follows their official deployment listed in
+> ipor-abi (the 2026-10-21 contracts release for crosschain, the 2026-11-19 one for
+> HyperCore) and nothing earlier. The Hyperlend market follows the public contracts only
+> and is not deployed yet. Their interfaces may change or be removed between minor
+> versions, with no backward compatibility. Route no production capital through them.
+> Everything else in the package is production. `server_info` and `fusion changelog`
+> list the same status (`PREVIEW_FEATURES`).
 
 [Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
 
@@ -550,6 +550,22 @@ take the market ID explicitly (54, or a keccak-derived one from
 `crosschain_market_id(name)` for a vault built with its own): `discover_deployment`
 reads the market's executor grants; `open_lane` takes an executor address and uses the
 market ID to find the vault's matching fuses unless they are passed.
+
+The HyperCore API supports only the contracts of the 2026-11-19 release. The SDK
+reads a market-55 vault of an earlier build by the rules of that release, so two of
+its answers can be wrong for such a vault:
+
+- The pending state comes from the release's `HyperCorePendingReader`, whose
+  pending and settled rules can differ from the vault's own pre-hooks.
+- Perp equity is priced through the vault's USDC oracle. An earlier balance fuse
+  counts it 1:1, so `nav_matches_balance_fuse` can be false and validation warns.
+
+At a block before the release's `HyperCorePendingReader` was deployed, the reader
+has no code. The pending state is then missing, and validation reports an
+`incomplete_read` warning.
+
+Such a vault moves to the supported release by replacing its market-55 fuses,
+balance fuse and pre-hooks with the ones ipor-abi lists.
 
 #### HyperCore with `hyperliquid-python-sdk`
 

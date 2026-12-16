@@ -14,7 +14,7 @@ from typing import assert_type
 
 from eth_typing import ChecksumAddress
 from web3 import Web3
-from web3.types import Nonce, TxReceipt
+from web3.types import Nonce, Timestamp, TxReceipt
 
 from ipor_fusion import (
     ERC20,
@@ -35,6 +35,8 @@ from ipor_fusion import (
     FuseAddress,
     FusionFactory,
     FusionInstance,
+    HyperCoreJson,
+    HyperCorePendingJson,
     IporFusionMarkets,
     LegacyPriceOracleMiddleware,
     MarketId,
@@ -111,6 +113,7 @@ from ipor_fusion.hypercore import (
     HyperCoreDepositFuseEnterArgs,
     HyperCoreDepositFuseEnterEvent,
     HyperCorePendingReader,
+    HyperCoreTokenIndex,
     hypercore_events,
 )
 
@@ -429,3 +432,56 @@ def oracle_mapping_document(mapping: OracleMapping) -> None:
         detail = node["source_detail"]
         if detail is not None and "aggregator" in detail:
             print(detail["description"], detail["phase_id"])
+
+
+def hypercore_documents_of_the_previous_release(fuse: FuseAddress) -> None:
+    """A client that builds the HyperCore blocks as 4.4.0 shaped them keeps
+    type-checking: keys added since are optional."""
+    pending: HyperCorePendingJson = {
+        "pending": False,
+        "settled": True,
+        "action_class": "TRANSFER",
+        "action_id": HyperCoreActionId(0),
+        "action_nonce": 0,
+        "pending_until": Timestamp(0),
+        "pending_until_utc": "1970-01-01T00:00:00Z",
+        "enqueued_l1_block": 0,
+        "enqueued_evm_block": 0,
+        "cached_value_wad": 0,
+        "effect_kind": "NONE",
+        "effect_token_index": HyperCoreTokenIndex(0),
+        "effect_evm_asset": Web3.to_checksum_address("0x" + "00" * 20),
+        "expected_balance": 0,
+        "timeout_at": Timestamp(0),
+        "last_order_l1_block": 0,
+        "current_l1_block": 0,
+        "current_timestamp": Timestamp(0),
+        "l1_block_available": True,
+    }
+    document: HyperCoreJson = {
+        "market_id": IporFusionMarkets.HYPERCORE,
+        "market": "HYPERCORE",
+        "balance_fuse": fuse,
+        "core_user_exists": True,
+        "perp_dex_bitmap": 0,
+        "nav_wad": 0,
+        "nav_usd": 0.0,
+        "balance_fuse_value_wad": None,
+        "nav_matches_balance_fuse": None,
+        "spot": [],
+        "native_perp": None,
+        "hip3": [],
+        "perp_markets": [],
+        "pending": pending,
+        "core_user_exists_note": "",
+        "perp_dex_bitmap_note": "",
+        "nav_wad_note": "",
+        "balance_fuse_value_wad_note": "",
+        "nav_matches_balance_fuse_note": "",
+        "spot_note": "",
+        "native_perp_note": "",
+        "hip3_note": "",
+        "perp_markets_note": "",
+        "pending_note": "",
+    }
+    print(document["pending"])

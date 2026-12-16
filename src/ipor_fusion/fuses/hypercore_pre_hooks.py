@@ -69,9 +69,13 @@ class HyperCorePreHookWiring:
     The capital-flow hook refreshes the market through the vault's own
     ``updateMarketsBalances``: the vault must hold
     ``Roles.UPDATE_MARKETS_BALANCES_ROLE`` itself, with no execution delay, or
-    every deposit and exit reverts, and the deposit and exit selectors must not
-    be routed through the ContextManager, whose sender substitution breaks that
-    nested call.
+    every deposit and exit reverts. The vault authorizes that self-call against
+    itself, so a deposit or exit relayed through the ContextManager works like a
+    direct one. A vault built from a PlasmaVault implementation older than
+    that rule authorizes it against the context sender instead: there a
+    relayed deposit or exit reverts unless the sender itself holds
+    ``UPDATE_MARKETS_BALANCES_ROLE``, so relayed calls on those selectors are
+    unsupported.
     """
 
     #: The pending-action selectors, then the capital-flow ones.

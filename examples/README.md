@@ -66,8 +66,9 @@ transaction.
   extra prerequisites, listed below.
 - [`hypercore_vault_official_deployment_hyperevm.py`](hypercore_vault_official_deployment_hyperevm.py) --
   a vault that is itself a Hyperliquid Core account (HyperCore, market 55; a
-  preview feature). No live vault uses the official HyperCore contracts yet, so
-  it clones a USDC vault from the official HyperEVM factory, wires the published
+  preview feature). It builds its own vault rather than reading a live one, so
+  that every fuse it runs is an official one: it clones a USDC vault from the
+  official HyperEVM factory, wires the published
   HyperCore fuses, balance fuse and pre-hooks with narrow market-55 grants, reads
   the post-deployment checklist back, checks its constants against live Core
   metadata at head, and builds the Core leg (EVM -> Core bridge, spot -> xyz dex,
