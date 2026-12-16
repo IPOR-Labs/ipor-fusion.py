@@ -1,3 +1,8 @@
+from ipor_fusion.fuses.euler_v2 import (
+    EulerV2Substrate,
+    EulerV2SwapPoolSubstrate,
+    decode_euler_v2_substrate,
+)
 from ipor_fusion.readers.aave_v3 import (
     AaveV3FuseReader,
     AaveV3PoolAddressesProvider,
@@ -20,7 +25,6 @@ from ipor_fusion.readers.compound_v3 import (
 from ipor_fusion.readers.euler_v2 import (
     EULER_USD_UNIT_OF_ACCOUNT,
     EulerV2AccountLiquidity,
-    EulerV2Substrate,
     EulerV2VaultReader,
 )
 from ipor_fusion.readers.hypercore import (
@@ -28,6 +32,7 @@ from ipor_fusion.readers.hypercore import (
 )
 from ipor_fusion.readers.lending_health import (
     LendingMarketHealth,
+    UnaccountedPoolDebt,
     UnreadableLendingMarket,
     VaultLendingHealth,
     fetch_vault_lending_health,
@@ -97,11 +102,14 @@ __all__ = [
     "EULER_USD_UNIT_OF_ACCOUNT",
     "EulerV2AccountLiquidity",
     "EulerV2Substrate",
+    "EulerV2SwapPoolSubstrate",
+    "decode_euler_v2_substrate",
     "EulerV2VaultReader",
     "HYPEREVM_CHAIN_ID",
     "LendingMarketHealth",
     "VaultLendingHealth",
     "UnreadableLendingMarket",
+    "UnaccountedPoolDebt",
     "fetch_vault_lending_health",
     "OracleAsset",
     "OracleMapping",

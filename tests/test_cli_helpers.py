@@ -390,6 +390,15 @@ class TestFormatSubstratePerMarket:
         assert info.extra["can_borrow"] == "True"
         assert info.extra["sub_account"] == "0x07"
 
+    # EulerSwap pool (pool<<96 | subAccount<<72 | 1<<64)
+    def test_euler_v2_swap_pool(self):
+        addr_hex = "ef" * 20
+        raw = bytes.fromhex(addr_hex + "01" + "01" + "03" + "01" + "00" * 8)
+        info = decode_substrate(raw, market_id=11)
+        assert info.address == f"0x{addr_hex}"
+        assert info.type_label == "EULER_SWAP_POOL"
+        assert info.extra == {"sub_account": "0x03"}
+
     # Unknown market — raw hex with no_decoder label
     def test_unknown_market(self):
         raw = bytes.fromhex("ff" * 32)
