@@ -9,16 +9,38 @@ built on this SDK serves the same text.
 from __future__ import annotations
 
 import inspect
+import re
 from collections.abc import Callable
 from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
+from ipor_fusion.about import PREVIEW_FEATURES, PREVIEW_STATEMENT, package_version
 from ipor_fusion.guide import RESOURCES, GuideResource
 
 _SDK_URL = "https://github.com/IPOR-Labs/ipor-fusion.py"
 _REGISTRY_URL = "https://github.com/IPOR-Labs/ipor-abi"
+EXAMPLES_PATH = "examples/README.md"
+
+
+def examples_url(version: str) -> str:
+    """The examples index on GitHub at the release tag of `version`.
+
+    A version with no tag links `main`: a dev build, a post or local version,
+    and the `"0.0.0"` that `package_version()` returns without an installed
+    package. The release tags follow python-semantic-release's default
+    `tag_format`, `v{version}`. The wheel ships no examples, and the tag keeps
+    them in step with the SDK the server runs.
+    """
+    tagged = re.fullmatch(r"\d+\.\d+\.\d+", version) is not None and version != "0.0.0"
+    ref = f"v{version}" if tagged else "main"
+    return f"{_SDK_URL}/blob/{ref}/{EXAMPLES_PATH}"
+
+
+EXAMPLES_URL = examples_url(package_version())
+# Every preview feature, so the quickstart cannot fall behind `PREVIEW_FEATURES`.
+_PREVIEW_SCOPES = "; ".join(feature.scope for feature in PREVIEW_FEATURES)
 
 ChainIdArg = Annotated[str, Field(description="Chain id, e.g. 8453 for Base")]
 VaultArg = Annotated[str, Field(description="Plasma Vault address (0x...)")]
@@ -34,12 +56,9 @@ Vault, a fuse, a balance fuse, a market and a substrate are.
 2. Read `fusion://invariants` before you write or review any code that deploys, \
 configures or operates a vault. Each rule there names the revert you get when \
 you break it.
-3. Know what is preview: crosschain (market 54) and HyperCore (market 55) — \
-`server_info`, where this server has it, lists them as `preview_features`. \
-Their contracts are under active \
-development, the SDK follows only their official deployment, and their \
-interfaces may change or be removed between minor versions, with no backward \
-compatibility; route no production capital through them.
+3. Know what is preview: {_PREVIEW_SCOPES}. `server_info`, where this \
+server has it, lists them as `preview_features`. {PREVIEW_STATEMENT} Route no \
+production capital through them.
 
 What this server does: read-only inspection. Start by listing vaults \
 (`vault_list` or `vaults_list`, whichever this server has), then \
@@ -54,7 +73,9 @@ the `ipor-fusion` Python SDK with a `Web3Context` that carries a private key \
 (`pip install ipor-fusion`, {_SDK_URL}). Say so explicitly when a user asks \
 this server to change something. To write that code, read `fusion://quickstart`: \
 the executed walk from clone to the first execute, with the factory proxy for \
-every chain. Keep its steps and their order; change only addresses and names.
+every chain. Keep its steps and their order; change only addresses and names. \
+For other operations on a vault (supply, withdraw, claim, rebalance, inspect), \
+start from the runnable SDK examples indexed at {EXAMPLES_URL}.
 
 Addresses are per chain. Resolve factory and fuse addresses by contract name in \
 the ipor-abi registry ({_REGISTRY_URL}); never reuse an address from one chain \
