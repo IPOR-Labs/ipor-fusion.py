@@ -124,7 +124,8 @@ DOCS: dict[str, dict[str, str]] = {
         "spot": (
             "One entry per granted SpotToken substrate: Core balance in Core "
             "wei, the EVM asset it is priced through, the oracle price and the "
-            "USD value. A token with no balance is listed unpriced at 0."
+            "USD value. A token with no balance values at 0; its price is shown when "
+            "the oracle answers."
         ),
         "native_perp": (
             "Account value on Hyperliquid's native perp dex (USDC units, 6 "

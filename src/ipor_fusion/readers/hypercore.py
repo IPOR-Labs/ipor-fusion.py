@@ -169,7 +169,7 @@ class HyperCoreSpotBalance:
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreAccountMarginSummary:
-    """``accountMarginSummary`` precompile result, USD with 6 decimals;
+    """``accountMarginSummary`` precompile result, USDC units with 6 decimals;
     ``account_value`` and ``raw_usd`` are signed."""
 
     account_value: int
@@ -876,7 +876,9 @@ def read_hypercore_nav(
     Mirrors the library's order and short-circuits: the Config grants and the
     dex bitmap are validated first, a vault without a Core account values at
     0 before its spot grants are decoded or any perp equity is read, a spot
-    token with no balance is neither priced nor looked up, perp equity that
+    token with no balance values at 0 whatever its price (the SDK still reads
+    the price, for display, and a failed price read does not raise), perp
+    equity that
     sums to 0 or comes without a ``SpotToken(0)`` grant counts as 0 whatever
     the price, and the conditions the library reverts on (an invalid Config
     or ``SpotToken`` grant, no price, overflow, a failed precompile) raise
@@ -1062,10 +1064,12 @@ def read_hypercore_pre_hook_check(
     hook answers the capital-flow marker, and its pending-action hook has code
     and does not answer the marker.
 
-    Run it before ``wiring.set_pre_hook_implementations``: a swapped pair or a
-    pending-action hook without code installs without error, then every
-    deposit, exit, ``execute`` and ``updateMarketsBalances`` reverts until the
-    hooks are re-wired. The check also catches a ``capital_flow_hook`` that is
+    Run it before ``wiring.set_pre_hook_implementations``. Governance refuses
+    capital-flow selectors not wired to a hook with the marker (so a swapped
+    pair) only once the market-55 balance fuse is registered; before that, and
+    for a pending-action hook without code at any time, the wiring installs
+    without error, then every deposit, exit, ``execute`` and
+    ``updateMarketsBalances`` reverts until the hooks are re-wired. The check also catches a ``capital_flow_hook`` that is
     not a capital-flow hook. It cannot prove ``pending_action_hook`` is a
     pending-action hook: any contract without the marker passes as one."""
     # Raw return data, compared whole: the action fuses accept exactly the

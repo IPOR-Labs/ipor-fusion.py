@@ -563,7 +563,9 @@ def run_simulation(
         HYPERCORE_PENDING_READERS[HYPEREVM_CHAIN_ID] == PENDING_READER,
         "the SDK's default HyperCorePendingReader is not the published one",
     )
-    # A swapped pair installs without error and then freezes every flow.
+    # Governance refuses a swapped pair only once the market-55 balance fuse
+    # is registered, and never a pending-action hook without code: either
+    # would install and then freeze every flow.
     read_hypercore_pre_hook_check(ctx, PRE_HOOKS)
 
     # SIMULATION ONLY: the pinned replay has no other clone between this

@@ -149,7 +149,7 @@
     "nav_matches_balance_fuse": true,
     "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable, a NAV-jump revert included. While a HyperCore action is pending the fuse reports the value cached when it was enqueued, so a mismatch is expected then; with no action pending a mismatch means the SDK's identity and the contract disagree and must be investigated.",
     "spot": [],
-    "spot_note": "One entry per granted SpotToken substrate: Core balance in Core wei, the EVM asset it is priced through, the oracle price and the USD value. A token with no balance is listed unpriced at 0.",
+    "spot_note": "One entry per granted SpotToken substrate: Core balance in Core wei, the EVM asset it is priced through, the oracle price and the USD value. A token with no balance values at 0; its price is shown when the oracle answers.",
     "native_perp": {
       "dex": 0,
       "account_value_usd6": 7000000,

@@ -627,7 +627,7 @@
         "value_usd": 0.008245
       }
     ],
-    "spot_note": "One entry per granted SpotToken substrate: Core balance in Core wei, the EVM asset it is priced through, the oracle price and the USD value. A token with no balance is listed unpriced at 0.",
+    "spot_note": "One entry per granted SpotToken substrate: Core balance in Core wei, the EVM asset it is priced through, the oracle price and the USD value. A token with no balance values at 0; its price is shown when the oracle answers.",
     "native_perp": {
       "dex": 0,
       "account_value_usd6": 0,

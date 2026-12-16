@@ -757,9 +757,7 @@ class TestNavIdentity:
         price = _INT256_MAX // (spot_scale + perp_scale) + 1
         assert max(spot_scale, perp_scale) * price <= _INT256_MAX
         ctx = _ctx()
-        ctx.call.side_effect = multicall_aware(
-            _vault_state_handler(price=(price, 8))
-        )
+        ctx.call.side_effect = multicall_aware(_vault_state_handler(price=(price, 8)))
         with pytest.raises(HyperCoreValuationError, match="overflow"):
             read_hypercore_nav(ctx, VAULT, MARKET)
 

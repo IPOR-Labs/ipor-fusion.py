@@ -277,8 +277,9 @@ class HyperCoreSendFuse(Fuse):
     A send to any destination but the vault itself needs a token whose granted
     EVM asset is the contract HyperCore links to that token. USDC also passes
     when its granted asset is the ``token()`` of its CoreDepositWallet.
-    Anything else, native HYPE included, reverts
-    ``HyperCoreSendFuseBridgeTokenMismatch``."""
+    A token HyperCore links to no EVM contract, native HYPE included, reverts
+    ``HyperCoreSendFuseUnsupportedToken`` first; any other granted asset
+    reverts ``HyperCoreSendFuseBridgeTokenMismatch``."""
 
     SIGNATURES = (
         "enterSendAsset((address,uint32,uint32,uint64,uint64))",
