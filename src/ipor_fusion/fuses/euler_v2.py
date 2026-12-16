@@ -444,7 +444,10 @@ class EulerV2SwapDeployFuse(Fuse):
     - The pool entry granted on market 11 for the deploy's pool and
       sub-account. `euler_swap_pool_substrate` builds it. Without it, `enter`
       reverts with `EulerV2SwapDeployFusePoolNotGranted`. Every later grant of
-      the market must keep the entry, since a grant replaces the whole list.
+      the market must keep the entry and the pool's supply, collateral and
+      borrow eVault entries, since a grant replaces the whole list: the
+      balance fuse keeps valuing a live pool without them, and the SDK then
+      reads the pool's assets and borrow vaults from the pool itself.
     - On sub-account 0, no supply vault whose address is the Plasma Vault's
       `asset()`. Otherwise `enter` reverts with
       `EulerV2SwapDeployFuseSubAccountZeroUsesVaultAsset`. A supply vault whose

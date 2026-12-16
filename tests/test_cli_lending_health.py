@@ -41,7 +41,7 @@ from ipor_fusion.readers.morpho import (
     to_assets_down,
     to_assets_up,
 )
-from ipor_fusion.types import ChainId, MarketId, MorphoBlueMarketId
+from ipor_fusion.types import ZERO_ADDRESS, ChainId, MarketId, MorphoBlueMarketId
 
 VAULT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
 ORACLE_ADDR = Web3.to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
@@ -1268,6 +1268,13 @@ EULER_SUBSTRATES = [
     ),
 ]
 EULER_ACCOUNT = _EulerV2Account(EULER_SUB_ACCOUNT, (EULER_BORROW,))
+EULER_POOL = Web3.to_checksum_address("0x" + "15" * 20)
+# EulerFuseLib.swapPoolSubstrateToBytes32 on sub-account 1, plus the collateral
+# and borrow bytes the contracts ignore: pool<<96 | 1<<88 | 1<<80 | 1<<72 | 1<<64.
+EULER_POOL_ENTRY = (
+    int(EULER_POOL, 16) << 96 | 1 << 88 | 1 << 80 | 1 << 72 | 1 << 64
+).to_bytes(32, "big")
+_SELECTOR_STATIC_PARAMS = function_signature_to_4byte_selector("getStaticParams()")
 
 
 def _euler_ctx(
@@ -1277,11 +1284,31 @@ def _euler_ctx(
     liquidity_reverts: bool = False,
     adjusted: int = EULER_ADJUSTED_COLLATERAL,
     liability: int = EULER_LIABILITY,
+    pool_borrow_vaults: tuple[str, str] | None = None,
+    pool_code: bytes = b"\x60\x80",
 ) -> MagicMock:
-    """Answer the TESS sub-account's reads; only the borrow vault is its controller."""
+    """Answer the TESS sub-account's reads; only the borrow vault is its
+    controller. ``EULER_POOL`` answers ``getStaticParams()`` with
+    ``pool_borrow_vaults`` (reverts when ``None``)."""
 
     def handler(to: str, data: bytes) -> bytes:
         selector = data[:4]
+        if to == EULER_POOL:
+            assert selector == _SELECTOR_STATIC_PARAMS
+            if pool_borrow_vaults is None:
+                raise ContractLogicError("execution reverted")
+            return encode(
+                ["(address,address,address,address,address,address)"],
+                [
+                    (
+                        EULER_COLLATERAL,
+                        EULER_COLLATERAL,
+                        *pool_borrow_vaults,
+                        EULER_SUB_ACCOUNT,
+                        ZERO_ADDRESS,
+                    )
+                ],
+            )
         assert to == EULER_BORROW
         if selector == _SELECTOR_DEBT_OF:
             (account,) = decode(["address"], data[4:])
@@ -1301,6 +1328,7 @@ def _euler_ctx(
 
     ctx = MagicMock()
     ctx.call.side_effect = multicall_aware(handler)
+    ctx.web3.eth.get_code.return_value = pool_code
     return ctx
 
 
@@ -1395,27 +1423,59 @@ class TestEulerV2Health:
         assert result.is_complete
         assert result.worst_ltv_usage == 85.45
 
-    def test_swap_pool_entry_is_not_read_as_a_borrow_vault(self):
-        """A pool entry with its ignored flag bytes set names no vault to read:
-        the context asserts every read goes to the borrow vault."""
-        pool = Web3.to_checksum_address("0x" + "15" * 20)
-        # EulerFuseLib.swapPoolSubstrateToBytes32 plus the collateral and borrow
-        # bytes: pool<<96 | 1<<88 | 1<<80 | subAccount<<72 | 1<<64.
-        pool_entry = (
-            int(pool, 16) << 96 | 1 << 88 | 1 << 80 | 1 << 72 | 1 << 64
-        ).to_bytes(32, "big")
-
-        result = fetch_vault_lending_health(
-            _euler_ctx(),
+    @staticmethod
+    def _pool_health(ctx: MagicMock, substrates: list[bytes]):
+        return fetch_vault_lending_health(
+            ctx,
             EULER_VAULT,
             balance_fuse_market_ids=[IporFusionMarkets.EULER_V2],
-            market_substrates={
-                IporFusionMarkets.EULER_V2: [*EULER_SUBSTRATES, pool_entry]
-            },
+            market_substrates={IporFusionMarkets.EULER_V2: substrates},
+        )
+
+    def test_swap_pool_borrow_vaults_join_the_granted_ones(self):
+        """A pool entry names no vault itself; its borrow vault, also granted,
+        is read once."""
+        result = self._pool_health(
+            _euler_ctx(pool_borrow_vaults=(EULER_BORROW, ZERO_ADDRESS)),
+            [*EULER_SUBSTRATES, EULER_POOL_ENTRY],
         )
 
         assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
         assert result.is_complete
+
+    def test_swap_pool_debt_is_read_after_its_borrow_row_was_dropped(self):
+        # a later grant kept the pool but dropped its canBorrow row: the debt
+        # is still found through the pool's own borrow vault
+        result = self._pool_health(
+            _euler_ctx(pool_borrow_vaults=(ZERO_ADDRESS, EULER_BORROW)),
+            [EULER_SUBSTRATES[0], EULER_POOL_ENTRY],
+        )
+
+        assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
+        assert result.is_complete
+
+    def test_swap_pool_whose_params_fail_is_unreadable(self):
+        result = self._pool_health(
+            _euler_ctx(), [EULER_SUBSTRATES[0], EULER_POOL_ENTRY]
+        )
+
+        [unreadable] = result.unreadable
+        assert unreadable.substrate_id == EULER_SUB_ACCOUNT
+        assert EULER_POOL in unreadable.reason
+        assert not result.is_complete
+
+    def test_supply_only_or_undeployed_swap_pool_has_no_position(self):
+        supply_only = self._pool_health(
+            _euler_ctx(pool_borrow_vaults=(ZERO_ADDRESS, ZERO_ADDRESS)),
+            [EULER_SUBSTRATES[0], EULER_POOL_ENTRY],
+        )
+        undeployed = self._pool_health(
+            _euler_ctx(pool_code=b""), [EULER_SUBSTRATES[0], EULER_POOL_ENTRY]
+        )
+
+        for result in (supply_only, undeployed):
+            assert result.markets == []
+            assert result.unreadable == []
 
     def test_supply_only_euler_market_has_no_position(self):
         ctx = MagicMock()

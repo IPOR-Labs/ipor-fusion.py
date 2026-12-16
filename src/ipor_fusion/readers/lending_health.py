@@ -28,9 +28,13 @@ from web3.exceptions import (
 )
 
 from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.errors import EmptyCallResultError
-from ipor_fusion.fuses.euler_v2 import EulerV2Substrate, decode_euler_v2_substrate
+from ipor_fusion.fuses.euler_v2 import (
+    EulerV2SwapPoolSubstrate,
+    decode_euler_v2_substrate,
+)
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
 from ipor_fusion.readers.aave_v4 import AaveV4OracleReader, AaveV4SpokeReader
@@ -517,10 +521,55 @@ def _compute_compound_v3_market_health(
 
 @dataclass(frozen=True, slots=True)
 class _EulerV2Account:
-    """An EVC sub-account of the vault and the Euler vaults it may borrow from."""
+    """An EVC sub-account of the vault, the Euler vaults its ``canBorrow``
+    entries name and the EulerSwap pools granted on it, whose borrow vaults
+    are read from the pool."""
 
     sub_account: ChecksumAddress
     borrow_vaults: tuple[ChecksumAddress, ...]
+    pools: tuple[ChecksumAddress, ...] = ()
+
+
+_GET_STATIC_PARAMS_SELECTOR = function_signature_to_4byte_selector("getStaticParams()")
+
+
+def _pool_borrow_vaults(
+    value: tuple[str, str, str, str, str, str],
+) -> tuple[ChecksumAddress, ...]:
+    """``borrowVault0`` and ``borrowVault1`` of ``IEulerV2Swap.StaticParams``,
+    zero (a supply-only pool) left out."""
+    _, _, vault0, vault1, _, _ = value
+    return tuple(
+        Web3.to_checksum_address(v) for v in (vault0, vault1) if int(v, 16) != 0
+    )
+
+
+def _static_params_call(pool: ChecksumAddress) -> Call[tuple[ChecksumAddress, ...]]:
+    return Call(
+        to=pool,
+        data=_GET_STATIC_PARAMS_SELECTOR,
+        output_types=["(address,address,address,address,address,address)"],
+        decoder=_pool_borrow_vaults,
+    )
+
+
+def _with_pool_borrow_vaults(
+    ctx: Web3Context, account: _EulerV2Account
+) -> tuple[ChecksumAddress, ...]:
+    """The account's borrow vaults plus those of its deployed pools. A pool
+    with no code holds nothing; one whose ``getStaticParams()`` fails raises
+    a read error."""
+    deployed = [
+        pool
+        for pool in account.pools
+        if ctx.web3.eth.get_code(pool, block_identifier=ctx.default_block)
+    ]
+    vaults = list(account.borrow_vaults)
+    for borrow_vaults in Multicall3(ctx).aggregate(
+        [_static_params_call(pool) for pool in deployed]
+    ):
+        vaults += borrow_vaults
+    return tuple(dict.fromkeys(vaults))
 
 
 def _compute_euler_v2_account_health(
@@ -537,8 +586,20 @@ def _compute_euler_v2_account_health(
     sub_account = account.sub_account
     multicall = Multicall3(ctx)
     try:
+        borrow_vaults = _with_pool_borrow_vaults(ctx, account)
+    except _READ_ERRORS as exc:
+        return UnreadableLendingMarket(
+            protocol="euler_v2",
+            market_id=ipor_market_id,
+            market_name=market_name,
+            reason=_reason(
+                f"the borrow vaults of EulerSwap pools {', '.join(account.pools)}", exc
+            ),
+            substrate_id=sub_account,
+        )
+    try:
         debts = multicall.aggregate(
-            [EulerV2VaultReader(v).debt_of(sub_account) for v in account.borrow_vaults]
+            [EulerV2VaultReader(v).debt_of(sub_account) for v in borrow_vaults]
         )
     except _READ_ERRORS as exc:
         return UnreadableLendingMarket(
@@ -550,7 +611,7 @@ def _compute_euler_v2_account_health(
         )
     # A sub-account has at most one controller: the only vault it can owe.
     controller = next(
-        (v for v, d in zip(account.borrow_vaults, debts, strict=True) if d > 0),
+        (v for v, d in zip(borrow_vaults, debts, strict=True) if d > 0),
         None,
     )
     if controller is None:
@@ -616,21 +677,30 @@ def _compute_euler_v2_account_health(
 def _euler_v2_borrow_accounts(
     substrates: list[bytes], vault: PlasmaVaultAddress
 ) -> list[_EulerV2Account]:
-    """The vault's sub-accounts that may borrow, from its Euler V2 substrates.
+    """The vault's sub-accounts that may borrow, from its Euler V2 substrates:
+    those with a ``canBorrow`` entry and those with an EulerSwap pool entry.
 
-    A pool entry is skipped: the deploy fuse requires a ``canBorrow`` vault
-    entry on the pool's sub-account for each of its borrow vaults, and those
-    entries are read here."""
+    The deploy fuse requires a ``canBorrow`` entry for each borrow vault of a
+    pool, but a later grant replaces the whole list and may drop it while the
+    pool keeps borrowing; the pool's own borrow vaults are read with its
+    health."""
     borrow_vaults: dict[ChecksumAddress, list[ChecksumAddress]] = {}
+    pools: dict[ChecksumAddress, list[ChecksumAddress]] = {}
     for raw in substrates:
         substrate = decode_euler_v2_substrate(raw)
-        if isinstance(substrate, EulerV2Substrate) and substrate.can_borrow:
+        if isinstance(substrate, EulerV2SwapPoolSubstrate):
+            pools.setdefault(substrate.sub_account(vault), []).append(substrate.pool)
+        elif substrate.can_borrow:
             borrow_vaults.setdefault(substrate.sub_account(vault), []).append(
                 substrate.euler_vault
             )
     return [
-        _EulerV2Account(sub_account, tuple(vaults))
-        for sub_account, vaults in borrow_vaults.items()
+        _EulerV2Account(
+            sub_account,
+            tuple(borrow_vaults.get(sub_account, ())),
+            tuple(pools.get(sub_account, ())),
+        )
+        for sub_account in dict.fromkeys([*borrow_vaults, *pools])
     ]
 
 
