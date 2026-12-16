@@ -400,12 +400,14 @@ class HyperCorePendingJson(TypedDict):
     expected_balance: int
     timeout_at: Timestamp
     last_order_l1_block: int
-    effect_rewards_manager: ChecksumAddress
-    effect_rewards_update_balance_timestamp: Timestamp
-    expected_rewards_raw_sum: int
-    expected_rewards_vested_sum: int
-    effect_rewards_transferred_tokens: int
-    effect_rewards_last_update_balance: int
+    # Added after 4.4.0: optional, so a document built in the earlier shape
+    # still type-checks; the builder always writes them.
+    effect_rewards_manager: NotRequired[ChecksumAddress]
+    effect_rewards_update_balance_timestamp: NotRequired[Timestamp]
+    expected_rewards_raw_sum: NotRequired[int]
+    expected_rewards_vested_sum: NotRequired[int]
+    effect_rewards_transferred_tokens: NotRequired[int]
+    effect_rewards_last_update_balance: NotRequired[int]
     current_l1_block: int
     current_timestamp: Timestamp
     l1_block_available: bool
@@ -427,7 +429,9 @@ class HyperCoreJson(TypedDict):
     spot: list[HyperCoreSpotLegJson]
     native_perp: HyperCorePerpLegJson | None
     hip3: list[HyperCorePerpLegJson]
-    perp_price_usd: float | None
+    # Added after 4.4.0: optional, so a document built in the earlier shape
+    # still type-checks; the builder always writes it.
+    perp_price_usd: NotRequired[float | None]
     perp_markets: list[HyperCorePerpMarketJson]
     pending: HyperCorePendingJson | None
     core_user_exists_note: str
@@ -438,7 +442,7 @@ class HyperCoreJson(TypedDict):
     spot_note: str
     native_perp_note: str
     hip3_note: str
-    perp_price_usd_note: str
+    perp_price_usd_note: NotRequired[str]
     perp_markets_note: str
     pending_note: str
 
