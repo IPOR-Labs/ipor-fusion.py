@@ -334,8 +334,11 @@ class AccessManager(ContractWrapper):
         Which account a deposit locks, and which accounts a withdrawal or transfer
         checks, depends on the contracts the vault was built from:
 
-        - before 2025-02-21: ``deposit``, ``mint`` and ``depositWithPermit`` lock
-          their caller; ``withdraw``, ``redeem`` and ``transfer`` check the caller,
+        - before 2025-02-17: ``deposit``, ``mint`` and ``depositWithPermit`` lock
+          their caller; ``withdraw`` and ``redeem`` check the caller; ``transfer``
+          and ``transferFrom`` are not checked, so locked shares can be moved
+          to another account and redeemed there;
+        - from 2025-02-17: as before, and ``transfer`` checks the caller,
           ``transferFrom`` both ``from`` and the caller;
         - from 2025-02-21: a deposit locks the share receiver; ``withdraw`` and
           ``redeem`` check both ``owner`` and the caller, ``transferFrom`` both
