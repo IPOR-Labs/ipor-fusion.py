@@ -36,7 +36,10 @@ from web3.eth import Eth
 from web3.exceptions import (
     BadResponseFormat,
     ContractLogicError,
+    MethodUnavailable,
+    RequestTimedOut,
     TimeExhausted,
+    TransactionNotFound,
     Web3RPCError,
 )
 from web3.providers.rpc import HTTPProvider
@@ -57,6 +60,7 @@ from ipor_fusion.errors import (
     LogSourceUnavailable,
     TransactionError,
     TransactionOutcomeUnknown,
+    TransactionRejected,
     TransactionTimeout,
 )
 from ipor_fusion.types import ChainId, parse_tx_hash
@@ -503,6 +507,41 @@ def _reset() -> RequestsConnectionError:
     return RequestsConnectionError(ProtocolError("Connection aborted."))
 
 
+def _node_error(message: str) -> Web3RPCError:
+    """How web3 reports a JSON-RPC error answer."""
+    error = {"code": -32000, "message": message}
+    return Web3RPCError(
+        repr(error), rpc_response={"jsonrpc": "2.0", "id": 1, "error": error}
+    )
+
+
+def _assert_rejected(
+    rejection: TransactionRejected, error: Web3RPCError, *, nonce: int
+) -> None:
+    """The rejection names the sent transaction and keeps the node's answer."""
+    assert isinstance(rejection, Web3RPCError)
+    assert rejection.__cause__ is error
+    assert rejection.tx_hash == SIGNED_HASH.to_0x_hex()
+    assert rejection.nonce == nonce
+    assert rejection.message == error.message
+    assert rejection.rpc_response == error.rpc_response
+    assert rejection.user_message == error.user_message
+
+
+# Each client's answer to a post of a transaction its pool already holds:
+# Geth core/txpool/errors.go, Nethermind TxPoolErrorMessages.cs and Reth
+# rpc-eth-types/src/error/mod.rs "already known"; Erigon txpoolcfg.go plus the
+# prefix from rpc/jsonrpc/send_transaction.go; Besu RpcErrorType.java.
+_ALREADY_KNOWN_ANSWERS = [
+    "already known",
+    "ALREADY_EXISTS: already known",
+    "Known transaction",
+]
+
+_POSTS_ONCE = _RETRY_POLICY
+_REPEATS_POST = ExceptionRetryConfiguration(errors=(RequestsConnectionError,))
+
+
 _NEVER_LEFT = [ConnectTimeout, _refused, _dns_failure]
 
 _MAYBE_SENT = [
@@ -548,9 +587,7 @@ class TestSendTransport:
 
     def test_a_provider_that_repeats_the_post_proves_nothing(self, sleep):
         ctx = _sending_ctx()
-        ctx.web3.provider.exception_retry_configuration = ExceptionRetryConfiguration(
-            errors=(RequestsConnectionError,)
-        )
+        ctx.web3.provider.exception_retry_configuration = _REPEATS_POST
         post = ctx.web3.eth.send_raw_transaction
         post.side_effect = _refused()
         with pytest.raises(TransactionOutcomeUnknown):
@@ -558,13 +595,23 @@ class TestSendTransport:
         assert post.call_count == 1
         sleep.assert_not_called()
 
-    def test_a_provider_that_repeats_the_post_cannot_prove_a_rejection(self, sleep):
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            lambda: _node_error("nonce too low"),
+            lambda: MethodUnavailable("method not found"),
+            lambda: RequestTimedOut("request timed out"),
+            lambda: TransactionNotFound("transaction not found"),
+        ],
+        ids=["plain", "method-unavailable", "timed-out", "not-found"],
+    )
+    def test_a_provider_that_repeats_the_post_cannot_prove_a_rejection(
+        self, sleep, answer
+    ):
         ctx = _sending_ctx()
-        ctx.web3.provider.exception_retry_configuration = ExceptionRetryConfiguration(
-            errors=(RequestsConnectionError,)
-        )
+        ctx.web3.provider.exception_retry_configuration = _REPEATS_POST
         post = ctx.web3.eth.send_raw_transaction
-        error = Web3RPCError("already known")
+        error = answer()
         post.side_effect = error
         with pytest.raises(TransactionOutcomeUnknown) as exc_info:
             ctx.send(TO_ADDR, b"\x01", nonce=41)
@@ -583,15 +630,15 @@ class TestSendTransport:
         assert post.call_count == 2
         assert [c.args[0] for c in sleep.call_args_list] == [0.25]
 
-    def test_a_rejection_after_a_repeated_post_propagates_unchanged(self, sleep):
+    def test_a_rejection_after_a_refused_connection_carries_hash_and_nonce(self, sleep):
         ctx = _sending_ctx()
-        ctx.web3.provider.exception_retry_configuration = _RETRY_POLICY
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
         post = ctx.web3.eth.send_raw_transaction
-        error = Web3RPCError("nonce too low")
+        error = _node_error("nonce too low")
         post.side_effect = [_refused(), error]
-        with pytest.raises(Web3RPCError) as exc_info:
-            ctx.send(TO_ADDR, b"\x01")
-        assert exc_info.value is error
+        with pytest.raises(TransactionRejected) as exc_info:
+            ctx.send(TO_ADDR, b"\x01", nonce=41)
+        _assert_rejected(exc_info.value, error, nonce=41)
         assert post.call_count == 2
         assert [c.args[0] for c in sleep.call_args_list] == [0.25]
 
@@ -617,16 +664,51 @@ class TestSendTransport:
         assert exc_info.value.nonce == 41
         ctx.web3.eth.get_transaction_count.assert_not_called()
 
-    def test_a_rejected_post_propagates_unchanged(self, _sleep):
+    def test_a_rejected_post_carries_hash_and_nonce(self, _sleep):
         ctx = _sending_ctx()
-        ctx.web3.provider.exception_retry_configuration = _RETRY_POLICY
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
         post = ctx.web3.eth.send_raw_transaction
-        error = Web3RPCError("nonce too low")
+        error = _node_error("nonce too low")
+        post.side_effect = error
+        with pytest.raises(TransactionRejected) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        _assert_rejected(exc_info.value, error, nonce=0)
+        assert post.call_count == 1
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
+
+    # web3 picks these classes by the error answer's text.
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            lambda: RequestTimedOut("request timed out"),
+            lambda: TransactionNotFound("transaction not found"),
+        ],
+        ids=["timed-out", "not-found"],
+    )
+    def test_an_answer_web3_classifies_propagates_unchanged(self, _sleep, answer):
+        # As in 4.4: a handler for these classes around send keeps working.
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        post = ctx.web3.eth.send_raw_transaction
+        error = answer()
         post.side_effect = error
         with pytest.raises(Web3RPCError) as exc_info:
+            ctx.send(TO_ADDR, b"\x01", nonce=41)
+        assert exc_info.value is error
+        assert post.call_count == 1
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
+
+    def test_method_unavailable_propagates_unchanged(self, _sleep):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        post = ctx.web3.eth.send_raw_transaction
+        error = MethodUnavailable("the method eth_sendRawTransaction does not exist")
+        post.side_effect = error
+        with pytest.raises(MethodUnavailable) as exc_info:
             ctx.send(TO_ADDR, b"\x01")
         assert exc_info.value is error
         assert post.call_count == 1
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
 
     def test_a_receipt_wait_timeout_is_a_transaction_timeout(self, _sleep):
         ctx = _sending_ctx()
@@ -661,6 +743,132 @@ class TestSendTransport:
         ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(
             Web3.keccak(raw).to_0x_hex()
         )
+
+    @pytest.mark.parametrize(
+        "retry_config",
+        [_POSTS_ONCE, _REPEATS_POST],
+        ids=["posts-once", "repeats-post"],
+    )
+    @pytest.mark.parametrize("answer", _ALREADY_KNOWN_ANSWERS)
+    def test_an_already_known_post_waits_for_the_receipt(
+        self, sleep, answer, retry_config
+    ):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = retry_config
+        post = ctx.web3.eth.send_raw_transaction
+        post.side_effect = _node_error(answer)
+        assert ctx.send(TO_ADDR, b"\x01") == {"status": 1}
+        ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(
+            SIGNED_HASH.to_0x_hex()
+        )
+        assert post.call_count == 1
+        sleep.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            lambda: _node_error("unknown transaction"),
+            # The phrase outside the JSON-RPC error's message counts for nothing.
+            lambda: Web3RPCError("already known"),
+        ],
+        ids=["unknown-transaction", "no-error-message"],
+    )
+    def test_other_answers_are_not_already_known(self, _sleep, answer):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        error = answer()
+        ctx.web3.eth.send_raw_transaction.side_effect = error
+        with pytest.raises(TransactionRejected) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        _assert_rejected(exc_info.value, error, nonce=0)
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            lambda: _node_error(
+                "replacement transaction underpriced: fee too low to replace a "
+                "known transaction"
+            ),
+            lambda: _node_error(
+                "request timed out checking whether transaction is already known"
+            ),
+            lambda: _node_error("already known transaction pool is full"),
+        ],
+        ids=["replacement-underpriced", "embedded-phrase", "prefix-phrase"],
+    )
+    def test_a_phrase_inside_another_error_is_not_already_known(self, _sleep, answer):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        error = answer()
+        ctx.web3.eth.send_raw_transaction.side_effect = error
+        with pytest.raises(TransactionRejected) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        _assert_rejected(exc_info.value, error, nonce=0)
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda m: MethodUnavailable(
+                m, rpc_response={"error": {"code": -32601, "message": m}}
+            ),
+            lambda m: RequestTimedOut(
+                m, rpc_response={"error": {"code": -32000, "message": m}}
+            ),
+        ],
+        ids=["method-unavailable", "timed-out"],
+    )
+    @pytest.mark.parametrize(
+        "message",
+        ["method not found: check for already known transactions", "already known"],
+    )
+    def test_a_class_web3_picked_is_never_already_known(self, _sleep, make, message):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        error = make(message)
+        ctx.web3.eth.send_raw_transaction.side_effect = error
+        with pytest.raises(Web3RPCError) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        assert exc_info.value is error
+        ctx.web3.eth.wait_for_transaction_receipt.assert_not_called()
+
+    def test_a_rejection_keeps_the_answers_user_message(self, _sleep):
+        ctx = _sending_ctx()
+        ctx.web3.provider.exception_retry_configuration = _POSTS_ONCE
+        error = _node_error("insufficient funds")
+        error.user_message = "the node said: top up the signer"
+        ctx.web3.eth.send_raw_transaction.side_effect = error
+        with pytest.raises(TransactionRejected) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        assert exc_info.value.user_message == "the node said: top up the signer"
+
+    def test_a_receipt_wait_timeout_after_already_known_is_a_timeout(self, _sleep):
+        ctx = _sending_ctx()
+        ctx.web3.eth.send_raw_transaction.side_effect = _node_error("already known")
+        ctx.web3.eth.wait_for_transaction_receipt.side_effect = TimeExhausted("120 s")
+        with pytest.raises(TransactionTimeout) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        assert exc_info.value.tx_hash == SIGNED_HASH.to_0x_hex()
+
+    def test_a_resend_after_a_lost_response_returns_the_receipt(self, _sleep):
+        signer = Account.from_key(PRIVATE_KEY)
+        ctx = _sending_ctx(signer=signer.address)
+        # Real signing: the mocked signer would post the same fixed bytes twice.
+        ctx.web3.eth.account = Account
+        post = ctx.web3.eth.send_raw_transaction
+        post.side_effect = [ReadTimeout(), _node_error("already known")]
+        with pytest.raises(TransactionOutcomeUnknown) as exc_info:
+            ctx.send(TO_ADDR, b"\x01")
+        lost = exc_info.value
+
+        # The mocked fees do not move, so the resend signs the same bytes. After
+        # a fee move it would not, and a node still holding the first would
+        # answer "replacement transaction underpriced".
+        assert ctx.send(TO_ADDR, b"\x01", nonce=lost.nonce) == {"status": 1}
+        first, resent = (c.args[0] for c in post.call_args_list)
+        assert resent == first
+        ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(lost.tx_hash)
 
 
 @pytest.mark.parametrize(
@@ -775,6 +983,55 @@ class TestRefusedPostThroughHttpProvider:
         # web3's default retries the builtin ConnectionError, which requests'
         # is not, so the refusal itself is posted once; the SDK adds no repeat.
         assert posts.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [
+        ({"code": -32000, "message": "nonce too low"}, TransactionRejected),
+        ({"code": -32601, "message": "method not found"}, MethodUnavailable),
+        ({"code": -32000, "message": "request timed out"}, RequestTimedOut),
+        ({"code": -32000, "message": "transaction not found"}, TransactionNotFound),
+        (
+            {
+                "code": -32000,
+                "message": "replacement transaction underpriced: fee too low to "
+                "replace a known transaction",
+            },
+            TransactionRejected,
+        ),
+        (
+            {
+                "code": -32601,
+                "message": "method not found: check for already known transactions",
+            },
+            MethodUnavailable,
+        ),
+    ],
+    ids=[
+        "refusal",
+        "method-unavailable",
+        "timed-out",
+        "not-found",
+        "replacement-underpriced",
+        "method-unavailable-phrase",
+    ],
+)
+def test_a_post_error_answer_through_web3(error, raised):
+    """Pins the classes web3 gives error answers, which the post branches on:
+    a class web3 picked propagates as in 4.4, a plain error answer is a
+    `TransactionRejected`."""
+
+    def make_request(_provider, method, _params):
+        if method == "eth_chainId":
+            return {"jsonrpc": "2.0", "id": 1, "result": "0x1"}
+        return {"jsonrpc": "2.0", "id": 1, "error": error}
+
+    with patch.object(HTTPProvider, "make_request", make_request):
+        ctx = Web3Context.from_url("http://localhost:8545")
+        with pytest.raises(raised) as exc_info:
+            ctx._post_raw_transaction(b"\xf8", parse_tx_hash(SIGNED_HASH), Nonce(0))
+    assert type(exc_info.value) is raised
 
 
 class TestGetStorageAt:
