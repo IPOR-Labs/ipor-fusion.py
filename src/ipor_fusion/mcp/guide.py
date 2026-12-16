@@ -16,7 +16,7 @@ from typing import Annotated
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
-from ipor_fusion.about import package_version
+from ipor_fusion.about import PREVIEW_FEATURES, PREVIEW_STATEMENT, package_version
 from ipor_fusion.guide import RESOURCES, GuideResource
 
 _SDK_URL = "https://github.com/IPOR-Labs/ipor-fusion.py"
@@ -39,6 +39,8 @@ def examples_url(version: str) -> str:
 
 
 EXAMPLES_URL = examples_url(package_version())
+# Every preview feature, so the quickstart cannot fall behind `PREVIEW_FEATURES`.
+_PREVIEW_SCOPES = "; ".join(feature.scope for feature in PREVIEW_FEATURES)
 
 ChainIdArg = Annotated[str, Field(description="Chain id, e.g. 8453 for Base")]
 VaultArg = Annotated[str, Field(description="Plasma Vault address (0x...)")]
@@ -54,12 +56,9 @@ Vault, a fuse, a balance fuse, a market and a substrate are.
 2. Read `fusion://invariants` before you write or review any code that deploys, \
 configures or operates a vault. Each rule there names the revert you get when \
 you break it.
-3. Know what is preview: crosschain (market 54) and HyperCore (market 55) — \
-`server_info`, where this server has it, lists them as `preview_features`. \
-Their contracts are under active \
-development, the SDK follows only their official deployment, and their \
-interfaces may change or be removed between minor versions, with no backward \
-compatibility; route no production capital through them.
+3. Know what is preview: {_PREVIEW_SCOPES}. `server_info`, where this \
+server has it, lists them as `preview_features`. {PREVIEW_STATEMENT} Route no \
+production capital through them.
 
 What this server does: read-only inspection. Start by listing vaults \
 (`vault_list` or `vaults_list`, whichever this server has), then \
