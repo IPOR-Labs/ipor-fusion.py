@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import string
 
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 from web3.exceptions import MethodUnavailable, RequestTimedOut, Web3RPCError
 
@@ -40,7 +40,15 @@ def test_the_exact_answer_is_already_known(form, before, after):
 @given(st.sampled_from(_FORMS), _EXTRA, st.booleans())
 def test_the_phrase_inside_other_text_is_not(form, extra, extra_first):
     message = f"{extra} {form}" if extra_first else f"{form} {extra}"
+    # The extra text can complete another accepted form ("ALREADY_EXISTS:"
+    # before "already known"), which is that client's whole answer.
+    assume(message.strip() not in _FORMS)
     assert not _is_already_known(_answer(message))
+
+
+def test_a_prefix_that_completes_the_erigon_form_is_that_form():
+    # found by the property above before it excluded whole accepted answers
+    assert _is_already_known(_answer("ALREADY_EXISTS: already known"))
 
 
 @given(st.sampled_from(_FORMS), st.sampled_from([MethodUnavailable, RequestTimedOut]))

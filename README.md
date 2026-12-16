@@ -155,15 +155,16 @@ if result.all_success:
     print(after.value - before.value)
 ```
 
-A `.send(ctx)` whose post or receipt wait fails after the transaction may have
-reached a node raises `TransactionOutcomeUnknown` (`TransactionTimeout` when the
-wait timed out), never a `requests` exception. Its `tx_hash` is the transaction
+A `.send(ctx)` whose connection fails after the transaction may have reached a
+node, or whose receipt wait fails, raises `TransactionOutcomeUnknown`
+(`TransactionTimeout` when the wait timed out), never a `requests` exception; a
+node's error answer to the post is covered below. Its `tx_hash` is the transaction
 to look up before sending again, and its `nonce` the one to resend with;
 `TransactionError` means it landed and reverted. On a provider that posts once,
 as a `Web3Context.from_url` context's does, a node's error answer to the post
 that web3 raises as a plain `Web3RPCError` raises `TransactionRejected` with the
 same two fields; it is also a `Web3RPCError`, so an existing handler still
-catches it. The answer is usually a refusal but does not prove one, so look up
+catches it, unless a handler for `IporFusionError` (its other base) comes first. The answer is usually a refusal but does not prove one, so look up
 its `tx_hash` before sending again too. An answer web3 raises as a subclass
 (`MethodUnavailable`, `RequestTimedOut`, `TransactionNotFound`, ...) propagates
 unchanged, as before; a `RequestTimedOut` or `TransactionNotFound` may follow a
