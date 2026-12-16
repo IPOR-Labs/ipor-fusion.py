@@ -161,10 +161,16 @@ wait timed out), never a `requests` exception. Its `tx_hash` is the transaction
 to look up before sending again, and its `nonce` the one to resend with;
 `TransactionError` means it landed and reverted. On a provider that posts once,
 as a `Web3Context.from_url` context's does, a node's error answer to the post
-raises `TransactionRejected` with the same two fields; it is also web3's
-`Web3RPCError`. The answer is usually a refusal but does not prove one, so
-look up its `tx_hash` before sending again too. web3's `MethodUnavailable`
-(the endpoint does not serve the post) propagates unchanged.
+that web3 raises as a plain `Web3RPCError` raises `TransactionRejected` with the
+same two fields; it is also a `Web3RPCError`, so an existing handler still
+catches it. The answer is usually a refusal but does not prove one, so look up
+its `tx_hash` before sending again too. An answer web3 raises as a subclass
+(`MethodUnavailable`, `RequestTimedOut`, `TransactionNotFound`, ...) propagates
+unchanged, as before; a `RequestTimedOut` or `TransactionNotFound` may follow a
+post the node took, so look the transaction up (the signer's nonce) before
+sending again. An "already known" answer (the whole message, as Geth, Erigon,
+Nethermind, Reth or Besu word it) means the node holds this very transaction:
+`.send(ctx)` waits for its receipt as after an accepted post.
 
 Read a batch back from calldata, e.g. to review a multisig transaction:
 
@@ -330,7 +336,7 @@ Reverts on the deploy-and-configure path, keyed by selector so a failed transact
 | `0x068ca9d8` | `AccessManagedUnauthorized(address)` | The caller lacks the role the function requires: `FUSE_MANAGER` for `add_fuses`, `grant_market_substrates`, `add_balance_fuse`, `update_callback_handler`; `ALPHA` for `execute`; `WHITELIST` for `deposit` and `mint` on a private vault | Check first with `AccessManager.can_call(caller, target, selector).call(ctx)` (a closed target or a missing role answers `immediate=False, delay=0`; a role with an execution delay answers its `delay`). `AccessManager.grant_role(role, account, Period(0))` from the role's admin (`OWNER` grants `ATOMIST`, `ATOMIST` grants the rest); for a reverting `deposit`, whitelist the depositor or convert the vault to public |
 | `ValueError: Private key required for sending transactions` | SDK, before any transaction | `.send(ctx)` on a `Web3Context` without a key | `Web3Context.from_url(url, private_key=...)` or `Web3Context(w3, chain_id, signer=..., private_key=...)` |
 | `TransactionOutcomeUnknown`, `TransactionTimeout` | SDK, after the transaction was posted | The post or the receipt wait failed; the transaction may still land. On a provider that repeats the post, a node's rejection arrives as `TransactionOutcomeUnknown`, with the rejection as `exc.__cause__` | Look up `exc.tx_hash` with `ctx.web3.eth.get_transaction_receipt` (or compare the signer's nonce) before sending again; a resend with `nonce=exc.nonce` lets at most one of them land, and while the first is pending a node typically accepts it only at higher fees |
-| `TransactionRejected` | SDK, the node's answer to the post | On a provider that posts once, the node answered the post with an error, usually a refusal ("nonce too low", "insufficient funds"); also a `Web3RPCError`, with the answer in `exc.rpc_response` | Look up `exc.tx_hash` first: a gateway may answer with an error after forwarding the post, or "nonce too low" after its repeat landed. If it did not land, fix the cause and send again |
+| `TransactionRejected` | SDK, the node's answer to the post | On a provider that posts once, the node answered the post with an error that web3 raises as a plain `Web3RPCError`, usually a refusal ("nonce too low", "insufficient funds"); also a `Web3RPCError`, with the answer in `exc.rpc_response`. A class web3 picks for the answer (`MethodUnavailable`, `RequestTimedOut`, `TransactionNotFound`) propagates unchanged; an "already known" answer is no error, `send` waits for the receipt | Look up `exc.tx_hash` first: a gateway may answer with an error after forwarding the post, or "nonce too low" after its repeat landed. If it did not land, fix the cause and send again |
 
 `clone()` grants the owner only `Roles.OWNER_ROLE` (1). OWNER grants `Roles.ATOMIST_ROLE` (100), which administers `Roles.FUSE_MANAGER_ROLE` (300, configuration), `Roles.ALPHA_ROLE` (200, `execute`) and `Roles.WHITELIST_ROLE` (800, `deposit` on a private vault).
 
