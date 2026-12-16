@@ -4,7 +4,8 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
-from _multicall import multicall_aware, sequenced
+import requests
+from _multicall import decode_aggregate3, is_aggregate3, multicall_aware, sequenced
 from _validation import validate
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector
@@ -25,6 +26,7 @@ from ipor_fusion.readers.lending_health import (
     MORPHO_MARKET_IDS,
     ORACLE_PRICE_SCALE,
     LendingMarketHealth,
+    UnaccountedPoolDebt,
     UnreadableLendingMarket,
     VaultLendingHealth,
     _compute_aave_market_health,
@@ -41,7 +43,13 @@ from ipor_fusion.readers.morpho import (
     to_assets_down,
     to_assets_up,
 )
-from ipor_fusion.types import ZERO_ADDRESS, ChainId, MarketId, MorphoBlueMarketId
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Amount,
+    ChainId,
+    MarketId,
+    MorphoBlueMarketId,
+)
 
 VAULT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
 ORACLE_ADDR = Web3.to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
@@ -1277,6 +1285,31 @@ EULER_POOL_ENTRY = (
 _SELECTOR_STATIC_PARAMS = function_signature_to_4byte_selector("getStaticParams()")
 
 
+def _pool_static_params(
+    borrow_vaults: tuple[str, str] | None, error: Exception | None, empty: bool
+) -> bytes:
+    """``EULER_POOL``'s ``getStaticParams()``: raises ``error``, answers no data
+    when ``empty``, reverts without ``borrow_vaults``."""
+    if error is not None:
+        raise error
+    if empty:
+        return b""
+    if borrow_vaults is None:
+        raise ContractLogicError("execution reverted")
+    return encode(
+        ["(address,address,address,address,address,address)"],
+        [
+            (
+                EULER_COLLATERAL,
+                EULER_COLLATERAL,
+                *borrow_vaults,
+                EULER_SUB_ACCOUNT,
+                ZERO_ADDRESS,
+            )
+        ],
+    )
+
+
 def _euler_ctx(
     *,
     debt: int = EULER_DEBT,
@@ -1286,6 +1319,9 @@ def _euler_ctx(
     liability: int = EULER_LIABILITY,
     pool_borrow_vaults: tuple[str, str] | None = None,
     pool_code: bytes = b"\x60\x80",
+    pool_error: Exception | None = None,
+    pool_empty: bool = False,
+    code_error: Exception | None = None,
 ) -> MagicMock:
     """Answer the TESS sub-account's reads; only the borrow vault is its
     controller. ``EULER_POOL`` answers ``getStaticParams()`` with
@@ -1295,20 +1331,7 @@ def _euler_ctx(
         selector = data[:4]
         if to == EULER_POOL:
             assert selector == _SELECTOR_STATIC_PARAMS
-            if pool_borrow_vaults is None:
-                raise ContractLogicError("execution reverted")
-            return encode(
-                ["(address,address,address,address,address,address)"],
-                [
-                    (
-                        EULER_COLLATERAL,
-                        EULER_COLLATERAL,
-                        *pool_borrow_vaults,
-                        EULER_SUB_ACCOUNT,
-                        ZERO_ADDRESS,
-                    )
-                ],
-            )
+            return _pool_static_params(pool_borrow_vaults, pool_error, pool_empty)
         assert to == EULER_BORROW
         if selector == _SELECTOR_DEBT_OF:
             (account,) = decode(["address"], data[4:])
@@ -1335,6 +1358,7 @@ def _euler_ctx(
     ctx.debt_reads = []
     ctx.call.side_effect = multicall_aware(recording)
     ctx.web3.eth.get_code.return_value = pool_code
+    ctx.web3.eth.get_code.side_effect = code_error
     return ctx
 
 
@@ -1447,7 +1471,54 @@ class TestEulerV2Health:
         assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
         assert result.is_complete
         assert ctx.debt_reads == [EULER_BORROW]
+        assert result.unaccounted_debts == []
         ctx.web3.eth.get_code.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "rows",
+        [[], [EULER_SUBSTRATES[0]]],
+        ids=["pool-only", "collateral-and-pool"],
+    )
+    def test_pool_debt_on_an_unnamed_vault_is_unaccounted(self, rows):
+        """EulerV2BalanceFuse reads the debt of the vaults the market names on
+        a sub-account; the pool's borrow vault without a row is left out."""
+        result = self._pool_health(
+            _euler_ctx(pool_borrow_vaults=(EULER_BORROW, ZERO_ADDRESS)),
+            [*rows, EULER_POOL_ENTRY],
+        )
+
+        [debt] = result.unaccounted_debts
+        assert (debt.pool, debt.borrow_vault, debt.debt) == (
+            EULER_POOL,
+            EULER_BORROW,
+            EULER_DEBT,
+        )
+        assert result.has_lending_positions
+
+    def test_unreadable_unaccounted_pool_debt_is_unreadable(self):
+        """The unaccounted-debt read runs first; when it fails the debt is
+        named unreadable, never dropped."""
+        ctx = _euler_ctx(pool_borrow_vaults=(EULER_BORROW, ZERO_ADDRESS))
+        reads = ctx.call.side_effect
+        debt_batches = []
+
+        def failing_first_debt_batch(to, data, block=None):
+            if is_aggregate3(to, data) and all(
+                call[:4] == _SELECTOR_DEBT_OF for _, call in decode_aggregate3(data)
+            ):
+                debt_batches.append(data)
+                if len(debt_batches) == 1:
+                    raise Web3RPCError("debt read failed")
+            return reads(to, data, block)
+
+        ctx.call.side_effect = failing_first_debt_batch
+        result = self._pool_health(ctx, [EULER_POOL_ENTRY])
+
+        assert result.unaccounted_debts == []
+        assert any(
+            f"debt of EulerSwap pool {EULER_POOL}" in u.reason
+            for u in result.unreadable
+        )
 
     @pytest.mark.parametrize(
         "pool_borrow_vaults",
@@ -1464,7 +1535,18 @@ class TestEulerV2Health:
 
         assert [m.substrate_id for m in result.markets] == [EULER_SUB_ACCOUNT]
         assert result.is_complete
-        assert ctx.debt_reads == [EULER_BORROW]
+        # once for the health, once for the debt the balance fuse leaves out
+        assert ctx.debt_reads == [EULER_BORROW, EULER_BORROW]
+        assert result.unaccounted_debts == [
+            UnaccountedPoolDebt(
+                market_id=IporFusionMarkets.EULER_V2,
+                market_name="EULER_V2",
+                sub_account=EULER_SUB_ACCOUNT,
+                pool=EULER_POOL,
+                borrow_vault=EULER_BORROW,
+                debt=Amount(EULER_DEBT),
+            )
+        ]
 
     def test_swap_pool_whose_params_fail_is_unreadable(self):
         result = self._pool_health(
@@ -1476,11 +1558,29 @@ class TestEulerV2Health:
         assert EULER_POOL in unreadable.reason
         assert not result.is_complete
 
-    def test_unreadable_swap_pool_keeps_the_granted_debt_critical(self):
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            {},
+            {"pool_empty": True},
+            {"code_error": Web3RPCError("getCode failed")},
+            {"pool_error": Web3RPCError("batch failed")},
+            {"pool_error": requests.ReadTimeout("batch timed out")},
+        ],
+        ids=[
+            "getStaticParams-reverts",
+            "getStaticParams-empty-with-code",
+            "getCode-raises",
+            "batch-raises-rpc-error",
+            "batch-times-out",
+        ],
+    )
+    def test_unreadable_swap_pool_keeps_the_granted_debt_critical(self, failure):
         """The pool's own vaults cannot be read, but the granted borrow vault
-        can: its health factor of 1.0 stays reported, beside the gap."""
+        can: its health factor of 1.0 stays reported, beside the gap, and
+        nothing escapes."""
         result = self._pool_health(
-            _euler_ctx(adjusted=EULER_LIABILITY),
+            _euler_ctx(adjusted=EULER_LIABILITY, **failure),
             [*EULER_SUBSTRATES, EULER_POOL_ENTRY],
         )
 
@@ -1490,6 +1590,38 @@ class TestEulerV2Health:
         [unreadable] = result.unreadable
         assert EULER_POOL in unreadable.reason
         assert not result.is_complete
+
+    def test_granted_borrow_vaults_are_read_once(self):
+        """Two rows of one vault that differ only in flags read its debt once."""
+        many = [Web3.to_checksum_address(f"0x{i:040x}") for i in range(0x1000, 0x1064)]
+        rows = [
+            euler_substrate(
+                euler_vault=v, is_collateral=False, can_borrow=True, sub_account=1
+            )
+            for v in many
+        ] + [
+            euler_substrate(
+                euler_vault=many[0], is_collateral=True, can_borrow=True, sub_account=1
+            )
+        ]
+        ctx = MagicMock()
+        sizes: list[int] = []
+
+        def handler(to: str, data: bytes) -> bytes:
+            return encode(["uint256"], [0])
+
+        inner = multicall_aware(handler)
+
+        def call(to, data, block=None):
+            if is_aggregate3(to, data):
+                sizes.append(len(decode_aggregate3(data)))
+            return inner(to, data, block)
+
+        ctx.call.side_effect = call
+        result = self._pool_health(ctx, rows)
+
+        assert sizes == [100]
+        assert result.markets == []
 
     def test_supply_only_or_undeployed_swap_pool_has_no_position(self):
         supply_only = self._pool_health(

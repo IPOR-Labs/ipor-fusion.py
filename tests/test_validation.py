@@ -29,6 +29,7 @@ from ipor_fusion import (
     Erc20Holdings,
     Finding,
     LendingMarketHealth,
+    UnaccountedPoolDebt,
     UnpriceableCheck,
     UnreadableLendingMarket,
     VaultLendingHealth,
@@ -40,7 +41,7 @@ from ipor_fusion import (
 from ipor_fusion.cache import NullCache
 from ipor_fusion.core.oracle import price_oracle_middleware
 from ipor_fusion.market_ids import IporFusionMarkets
-from ipor_fusion.types import ChainId, MarketId
+from ipor_fusion.types import Amount, ChainId, MarketId
 from ipor_fusion.validation import GET_MARKET_SUBSTRATES, Reconciliation
 from ipor_fusion.vault_data import VaultData, _MarketReads, _VaultReads
 from ipor_fusion.vault_erc20 import (
@@ -506,6 +507,33 @@ class TestIncompleteReads:
         (finding,) = [f for f in validation.findings if f.check == "lending_health"]
         assert finding.severity == "warning"
         assert "health unknown, oracle price read failed" in finding.message
+        assert validation.verdict == "warning"
+
+
+class TestEulerPoolDebt:
+    def test_pool_debt_the_balance_fuse_leaves_out_is_a_warning(self):
+        pool = "0x" + "15" * 20
+        vault = "0x" + "dc" * 20
+        sub_account = "0x" + "3e" * 20
+        health = _lending(1.1703)
+        health.unaccounted_debts = [
+            UnaccountedPoolDebt(
+                market_id=MarketId(11),
+                market_name="EULER_V2",
+                sub_account=sub_account,
+                pool=pool,
+                borrow_vault=vault,
+                debt=Amount(5),
+            )
+        ]
+        validation = validate(State(total_assets=0, lending_health=health))
+
+        (finding,) = [
+            f for f in validation.findings if f.check == "euler_pool_debt_not_accounted"
+        ]
+        assert finding.severity == "warning"
+        for name in (pool, vault, sub_account, "may be overstated"):
+            assert name in finding.message
         assert validation.verdict == "warning"
 
 

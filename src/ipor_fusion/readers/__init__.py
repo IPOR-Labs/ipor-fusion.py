@@ -32,6 +32,7 @@ from ipor_fusion.readers.hypercore import (
 )
 from ipor_fusion.readers.lending_health import (
     LendingMarketHealth,
+    UnaccountedPoolDebt,
     UnreadableLendingMarket,
     VaultLendingHealth,
     fetch_vault_lending_health,
@@ -108,6 +109,7 @@ __all__ = [
     "LendingMarketHealth",
     "VaultLendingHealth",
     "UnreadableLendingMarket",
+    "UnaccountedPoolDebt",
     "fetch_vault_lending_health",
     "OracleAsset",
     "OracleMapping",

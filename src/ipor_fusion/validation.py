@@ -376,6 +376,7 @@ def validate_vault_state(
         *_hyperlend_malformed_substrate_findings(state),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
+        *_euler_pool_debt_findings(state),
         *_failed_read_findings(state),
         *_reconciliation_findings(state, reconciliation),
         *_erc20_findings(state, state.erc20),
@@ -846,6 +847,26 @@ def _failed_read_findings(state: VaultState) -> list[Finding]:
             )
         )
     return findings
+
+
+def _euler_pool_debt_findings(state: VaultState) -> list[Finding]:
+    """EulerV2BalanceFuse counts the debt of the eVaults the market names as
+    rows on a sub-account only: a pool borrowing on a vault without that row
+    leaves its debt out of the market balance."""
+    health = state.lending_health
+    return [
+        Finding(
+            "euler_pool_debt_not_accounted",
+            "warning",
+            f"WARNING — {d.market_name}: EulerSwap pool {d.pool} owes {d.debt} "
+            f"(raw) on Euler vault {d.borrow_vault} for sub-account "
+            f"{d.sub_account}, which no eVault substrate of the market names; "
+            "the balance fuse does not count this debt, so the market balance "
+            "and NAV may be overstated — fix: grant the vault as an eVault "
+            "substrate on that sub-account, together with the pool entry",
+        )
+        for d in (health.unaccounted_debts if health else [])
+    ]
 
 
 def _lending_health_findings(state: VaultState) -> list[Finding]:
