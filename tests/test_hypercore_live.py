@@ -45,8 +45,10 @@ from ipor_fusion.hypercore import (
     HyperCoreDepositFuse,
     HyperCoreOrderFuse,
     HyperCorePendingReader,
+    HyperCorePendingState,
     HyperCoreReader,
     HyperCoreSendFuse,
+    HyperCoreVaultState,
     TimeInForce,
     perp_px_decimals,
     read_hypercore_evm_exit_ceiling,
@@ -117,20 +119,34 @@ def test_the_vault_runs_the_official_fuses(ctx: Web3Context, vault: PlasmaVault)
     assert balance_fuses[LIVE_MARKET] == CONTRACTS["HyperCoreBalanceFuse"]
 
 
-def test_nav_identity_matches_the_balance_fuse(ctx: Web3Context, vault: PlasmaVault):
+def _balance_fuse_expectation(nav_wad: int, state: HyperCorePendingState) -> int:
+    """What ``HyperCoreBalanceFuse.balanceOf()`` returns: the value cached at
+    enqueue while an action is pending, the live NAV otherwise."""
+    return state.cached_value_wad if state.pending else nav_wad
+
+
+def test_nav_identity_matches_the_balance_fuse(
+    ctx: Web3Context, vault: PlasmaVault, pending: HyperCorePendingReader
+):
     balance_fuse_value = vault.balance_fuse_value(CONTRACTS["HyperCoreBalanceFuse"])
-    nav, on_chain = _read_until(
+    nav, on_chain, state = _read_until(
         lambda: (
             read_hypercore_nav(ctx, VAULT, LIVE_MARKET),
             balance_fuse_value.call(ctx),
+            pending.pending_state().call(ctx),
         ),
-        lambda read: read[0].value_wad == read[1],
+        lambda read: _balance_fuse_expectation(read[0].value_wad, read[2]) == read[1],
     )
-    assert nav.value_wad == on_chain
+    assert _balance_fuse_expectation(nav.value_wad, state) == on_chain
     assert 0 in [leg.token_index for leg in nav.spot]
 
 
 def test_vault_state_reads_everything_at_one_block(ctx: Web3Context):
+    def matches(state: HyperCoreVaultState) -> bool:
+        return state.pending is not None and state.balance_fuse_value_wad == (
+            _balance_fuse_expectation(state.nav.value_wad, state.pending)
+        )
+
     state = _read_until(
         lambda: read_hypercore_vault_state(
             ctx,
@@ -139,9 +155,9 @@ def test_vault_state_reads_everything_at_one_block(ctx: Web3Context):
             LIVE_MARKET,
             pending_reader=HYPERCORE_PENDING_READERS[999],
         ),
-        lambda state: state.nav_matches_balance_fuse is True,
+        matches,
     )
-    assert state.nav_matches_balance_fuse is True
+    assert matches(state)
     assert state.pending is not None and state.pending.l1_block_available
     (hype,) = [market for market in state.perp_markets if market.asset == HYPE]
     assert (hype.dex, hype.read_index, hype.coin) == (NATIVE_PERP_DEX, HYPE, "HYPE")
