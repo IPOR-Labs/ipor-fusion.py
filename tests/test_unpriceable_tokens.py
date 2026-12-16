@@ -139,6 +139,48 @@ class TestFetch:
         assert flagged.price_source == BROKEN_FEED
         assert not flagged.zero_balance_reverts
 
+    def test_hyperlend_assets_flagged_without_position_read(self, chain):
+        chain.answers.update(
+            _oracle_answers({PRICED: ZERO, UNPRICED: ZERO}, priced={PRICED})
+        )
+        max_ltv = (1 << 248) | 8 * 10**17
+        flagged = _fetch(
+            chain,
+            {
+                IporFusionMarkets.HYPERLEND: [
+                    _plain(PRICED),
+                    _plain(UNPRICED),
+                    max_ltv.to_bytes(32, "big"),
+                    bytes(32),
+                ]
+            },
+        )
+        assert flagged == [
+            MiddlewarePricedToken(
+                IporFusionMarkets.HYPERLEND,
+                UNPRICED,
+                "granted Hyperlend asset substrate",
+                zero_balance_reverts=False,
+                position_open=None,
+            )
+        ]
+
+    def test_hyperlend_max_ltv_and_malformed_words_name_no_token(self, chain):
+        dirty_max_ltv = (1 << 248) | (1 << 100) | 1
+        dirty_asset = 1 << 200
+        flagged = _fetch(
+            chain,
+            {
+                IporFusionMarkets.HYPERLEND: [
+                    ((1 << 248) | 5).to_bytes(32, "big"),
+                    dirty_max_ltv.to_bytes(32, "big"),
+                    dirty_asset.to_bytes(32, "big"),
+                    bytes(32),
+                ]
+            },
+        )
+        assert flagged == []
+
     def test_unreadable_source_reads_as_none(self, chain):
         (flagged,) = _fetch(chain, {IporFusionMarkets.DOLOMITE: [_high(UNPRICED)]})
         assert flagged.price_source is None
@@ -346,6 +388,21 @@ class TestFindings:
         assert criticals == []
         assert line.startswith("WARNING — market DOLOMITE")
         assert f"its price source {BROKEN_FEED} reverts" in line
+        assert "position not read, so current impact is unknown" in line
+        assert line.endswith("fix: add a price source")
+
+    def test_hyperlend_unpriced_asset_is_a_warning_not_critical(self):
+        criticals, (line,) = _findings(
+            _token(
+                market_id=IporFusionMarkets.HYPERLEND,
+                via="granted Hyperlend asset substrate",
+                zero_balance_reverts=False,
+                position_open=None,
+                morpho_collateral=False,
+            )
+        )
+        assert criticals == []
+        assert line.startswith("WARNING — market HYPERLEND (63)")
         assert "position not read, so current impact is unknown" in line
         assert line.endswith("fix: add a price source")
 
