@@ -198,5 +198,12 @@ def test_a_rejection_survives_pickling(make):
     assert str(restored) == str(error)
 
 
+def test_a_rejection_keeps_its_user_message_through_pickling():
+    error = _rejected()
+    assert error.user_message == "node said no"
+    restored = pickle.loads(pickle.dumps(error))  # noqa: S301 -- our own bytes
+    assert restored.user_message == "node said no"
+
+
 def test_empty_call_result_is_no_longer_an_abi_decoding_error():
     assert not issubclass(EmptyCallResultError, DecodingError)
