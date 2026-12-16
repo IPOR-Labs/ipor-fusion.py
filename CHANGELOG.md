@@ -2,6 +2,216 @@
 
 <!-- version list -->
 
+## v4.5.0 (2026-12-16)
+
+### Bug Fixes
+
+- **mcp**: Name every preview feature in the quickstart
+  ([`89ff991`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/89ff9919e1eb23840b5a217dd168e7720b9c3b12))
+
+- **sdk**: Accept an already known raw transaction
+  ([`62a3965`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/62a396545446529383c78209c9435156af5ca688))
+
+- **sdk**: Bound only the HyperCore valuation, not its display legs
+  ([`bd3cd1f`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bd3cd1fa96baf1948260d3f859b0a189a2f9119d))
+
+- **sdk**: Check the assets of every granted EulerSwap pool for a price
+  ([`421870a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/421870ac247d70aea74e3b98de5a391c3393b888))
+
+- **sdk**: Decode custom errors with tuple parameters
+  ([`c924204`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c924204c7a4f2e703a8203bcd78b74e6be138071))
+
+- **sdk**: Decode the errors of the 2026-11-19 contracts
+  ([`a0408a1`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a0408a134b4a3a4a1956740d44e2e3e92b7cfd14))
+
+- **sdk**: Format HyperCore amounts without floats
+  ([`6dc7e56`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6dc7e56acbae179aa200e5e6e8fe51f5a770c12e))
+
+- **sdk**: Judge an execute-free simulation by all its calls
+  ([`05734b3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/05734b3427903571d64d83d2f2ee26d7cf86642d))
+
+- **sdk**: Keep the earlier HyperCore vault info shapes type-checking
+  ([`de1eede`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/de1eede56c114ce8afa6821b518e459ce62862a3))
+
+- **sdk**: Keep the granted Euler debt readable beside an unreadable pool
+  ([`a3fcd32`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a3fcd329899d47bf6781877dac0bcb2e2a3dd21d))
+
+- **sdk**: Keep web3's post errors and match only an exact already known
+  ([`218d40a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/218d40a110712cf6b9f51cc90dbfbac01ef575c6))
+
+- **sdk**: Mirror the HyperCore NAV read order and grant checks
+  ([`4167b12`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4167b12b08ef056634713ad290defa68a819dac7))
+
+- **sdk**: Name the market 7 balance fuse in the Hyperlend fix hint
+  ([`a45741a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a45741a93eb8ea5dccbd0c02b479d0c5cf87904b))
+
+- **sdk**: Price HyperCore perp equity through the USDC oracle
+  ([`3384d54`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3384d540820cda04f5ba5afc3bfa4c4558effe3c))
+
+- **sdk**: Raise on HyperCore NAV values that leave int256
+  ([`6b550db`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6b550db7412e7105ef86717e8e92f569d97e656e))
+
+- **sdk**: Read EulerSwap pool assets before asking for their code
+  ([`87e6993`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/87e6993b237047e50ca28153807749669509c1eb))
+
+- **sdk**: Read the borrow vaults of a granted EulerSwap pool for its health
+  ([`e63b84e`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/e63b84eb048f48b0113b5022313d9be5fc3e64e1))
+
+- **sdk**: Read the v11 HyperCore pending state
+  ([`877c184`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/877c184328e1e0e72e3e2a3941a076a149f4cf6d))
+
+- **sdk**: Reject a malformed vault address in the Euler sub-account
+  ([`3de9575`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3de95753eec9a07c01cc159f4d2368cfd7cb5849))
+
+- **sdk**: Reject function-typed custom error parameters
+  ([`cf9d1af`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/cf9d1afd74eeacfa7e4aa8d68e04c5d49389e530))
+
+- **sdk**: Tell EulerSwap pool entries from Euler vaults
+  ([`c3b8f90`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c3b8f90ffdf9db6297a152d12a281399548be81c))
+
+### Build System
+
+- Canonicalize struct error parameters
+  ([`96b82fe`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/96b82feff20e700f902da26ce75c7c36b4fed71b))
+
+- Keep the cutoff fixture's wheel bytes stable
+  ([`80a5af5`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/80a5af508a6c642fd1a916dde561b4d4be4f9eec))
+
+- Refuse dependencies uploaded less than 14 days ago
+  ([`6bae738`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6bae7381f1df7d4a6b9cca34f5168308723b5c80))
+
+- Refuse unencodable signatures in the previous output
+  ([`32fbd8a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/32fbd8a024b41275ac0b314d0865145af118ff96))
+
+- Stop on import aliases in error parameters
+  ([`a11ff62`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a11ff62399e9057bed9977287a068cf4baff7ad3))
+
+- Stop on spaced array suffixes in error parameters
+  ([`67f065a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/67f065aa5e6cb8f94033431e007e935aecf9f07f))
+
+### Documentation
+
+- Correct the redemption lock history and document Euler substrate decoding
+  ([`388d488`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/388d488216b0a58581da8d499718afce08fb2188))
+
+- List every hosted MCP tool and link ipor.io/docs
+  ([`7d08453`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7d0845317d5dc51a3d87f5f6547ff363fee9835c))
+
+- Require a release commit for the error registry
+  ([`8403812`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/84038124f472fb56576d49f65d4ccbf8b924804c))
+
+- **sdk**: Describe relayed HyperCore deposits as the vault authorizes them
+  ([`1e8b0bb`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/1e8b0bba7e32b87b131025413537e30417203c68))
+
+- **sdk**: Describe the HyperCore NAV-jump checks
+  ([`cbd9818`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/cbd9818dbd27b54d724b0335b32ba00f4cbabb96))
+
+- **sdk**: Describe the v11 HyperCore checks as the contracts make them
+  ([`4199c19`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4199c19a00347a4f9173a5721c4e77582e168983))
+
+- **sdk**: Describe the v11 HyperCore deployment
+  ([`2cfae1d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2cfae1dbfca193f7ef04a923b8c0ad3f330ff0bb))
+
+- **sdk**: Describe which post errors send raises
+  ([`3d93828`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3d93828a8ebd727692a34319a557ab9718840932))
+
+- **sdk**: Require a pool grant before an EulerSwap deploy
+  ([`d40ed96`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/d40ed9609e9976367a5868a077ebac1af8e92e56))
+
+- **sdk**: Say whose redemption lock a deposit starts
+  ([`66e6112`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/66e6112d07b70a0541e0ca7746010cba0d1a57b9))
+
+### Features
+
+- **hyperlend**: Add the Hyperlend preview package for market 63
+  ([`24d52f5`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/24d52f5514d0b87ef51237990fdad80cca62d1a7))
+
+- **mcp**: Point clients at the SDK examples index
+  ([`2102cd8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2102cd853a42d28d1098153c85fe3d92108cbf85))
+
+- **sdk**: Add EulerV2Substrate.to_bytes
+  ([`bb8cf19`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bb8cf1925b965c94339be88963f76fb811bab09e))
+
+- **sdk**: Bind clone component events to their factories
+  ([`45fdf14`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/45fdf14a90a5f36d35748ac29adbdb8c9b8eaab0))
+
+- **sdk**: Decode EulerSwap pool entries of market 11
+  ([`4952fcf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4952fcf63f7d19de9254806f536c31db7d9424fa))
+
+- **sdk**: Encode and decode HyperCore config key 12
+  ([`70046cf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/70046cf9c375caa56ba501b6050bd11666f484c9))
+
+- **sdk**: Encode EulerSwap pool entries for market 11
+  ([`ea180b9`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ea180b997878e8603e901ab0c6d8b8864358c54d))
+
+- **sdk**: Label EulerSwap pool entries in decoded substrates
+  ([`274a875`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/274a8755c3a232ec66d308503ff6ec806daac0bb))
+
+- **sdk**: Read FusionFactory's component factory addresses
+  ([`3d93bd8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3d93bd87e5ada1dfc68ed4423235262031b12056))
+
+- **sdk**: Report a dependency on a market without a balance fuse
+  ([`d297ffe`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/d297ffe79eb6a2b79ca05af6990df387404712b6))
+
+- **sdk**: Report an undefined reconciliation percent as None
+  ([`13073e8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/13073e87b78f3feaf724ceda6a445e0eece85f16))
+
+- **sdk**: Show the HyperCore perp price in vault info
+  ([`8ad2ba6`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/8ad2ba6f03bdc1e14a0494c6bd78edc0273a1247))
+
+- **sdk**: Show the HyperCore rewards binding in vault info
+  ([`b30ba45`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/b30ba450c2bdf09a3724ba87a75baebbad20b0a5))
+
+- **sdk**: Tag a rejected raw transaction with its hash and nonce
+  ([`64b8dcd`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/64b8dcdd3a78d4e2f7197d999ffa07c13df28929))
+
+- **sdk**: Warn about a Hyperlend asset the ERC20 market does not track
+  ([`6556653`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6556653dce5e90dcdb08fb39bd680e8cdf66fe3e))
+
+- **sdk**: Warn about EulerSwap pool debt the balance fuse leaves out
+  ([`f523c56`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f523c566ed5226665ef1336614073de4bb5927d0))
+
+- **sdk**: Warn when HyperCore perp equity is uncounted
+  ([`70a13d9`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/70a13d9729bfe232d85629ff00874e41e4614be8))
+
+### Refactoring
+
+- **sdk**: Keep retired Fusion errors decodable
+  ([`3db2c90`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3db2c90b42402244ecc49e72ee3f4e2ed71b1244))
+
+- **sdk**: Move the ABI parameter splitter below errors
+  ([`404fe68`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/404fe6865f192928ff5e7deb2c475fdf393a25e9))
+
+### Testing
+
+- **sdk**: Decode the v11 pending state from hand-built words
+  ([`2dccd60`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2dccd60583db156b848db8bf7ee904391ac1b89e))
+
+- **sdk**: Expect the cached HyperCore value while an action is pending
+  ([`d3458ec`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/d3458ec301d5058775bfd86bff99e31340ff96c1))
+
+- **sdk**: Keep whole accepted answers out of the already known negative property
+  ([`dfa0f75`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/dfa0f75f5a8ada4a704a5739f56ef9f99e4d44be))
+
+- **sdk**: Move the EulerV2Substrate tests beside the encoder tests
+  ([`fa9c73e`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fa9c73ed15d5a01b77be18c227cd8878e52c1616))
+
+- **sdk**: Pin the local clock in the fixture wheel stability check
+  ([`a1abbf9`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a1abbf96e7cc422f71eda5e39e8b1241b8fa669f))
+
+- **sdk**: Pin the user message a rejection carries through pickling
+  ([`3f23354`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3f23354067a12a7b75086cbfc8c59c513446be2b))
+
+- **sdk**: Pin the v11 HyperCore deployment
+  ([`0be0057`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/0be0057c32b5ca75887e6d29b541b989262e9dae))
+
+- **sdk**: Read the v11 HyperCore vault in the live tests
+  ([`4c7b9a3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4c7b9a3ddebaf398738835f81f20456eb1d8cdc0))
+
+- **sdk**: Run the EulerSwap simulation on the redeployed fuses
+  ([`6ec90bf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6ec90bf705228c2a44c0e9980861beac584b2cef))
+
+
 ## v4.4.0 (2026-12-01)
 
 ### Bug Fixes

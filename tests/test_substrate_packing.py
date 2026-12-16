@@ -48,14 +48,29 @@ def test_dolomite_fields_match_packed_word(
     )
 
 
-@example(address=0, collateral=0, borrow=0, account=0)
-@example(address=(1 << 160) - 1, collateral=255, borrow=255, account=255)
-@given(address=_uint(160), collateral=_uint(8), borrow=_uint(8), account=_uint(8))
+@example(address=0, collateral=0, borrow=0, account=0, low=0)
+@example(
+    address=(1 << 160) - 1,
+    collateral=255,
+    borrow=255,
+    account=255,
+    low=((1 << 72) - 1) & ~(1 << 64),
+)
+@given(
+    address=_uint(160),
+    collateral=_uint(8),
+    borrow=_uint(8),
+    account=_uint(8),
+    low=_uint(72).map(lambda v: v & ~(1 << 64)),
+)
 def test_euler_flags_match_solidity_masks(
-    address: int, collateral: int, borrow: int, account: int
+    address: int, collateral: int, borrow: int, account: int, low: int
 ) -> None:
     # EulerFuseLib.bytes32ToSubstrate: both boolean bytes are masked with 1.
-    raw = _raw((address << 96) | (collateral << 88) | (borrow << 80) | (account << 72))
+    # With bit 64 clear the word is an eVault entry, whatever bits 0-71 hold.
+    raw = _raw(
+        (address << 96) | (collateral << 88) | (borrow << 80) | (account << 72) | low
+    )
     assert decode_substrate(raw, MarketId(11)) == SubstrateInfo(
         address=_address(address),
         type_label="EULER_VAULT",
@@ -64,6 +79,28 @@ def test_euler_flags_match_solidity_masks(
             "can_borrow": str(borrow % 2 == 1),
             "sub_account": f"0x{account:02x}",
         },
+    )
+
+
+@example(pool=0, flags=0, account=0, kind=1, padding=0)
+@example(pool=(1 << 160) - 1, flags=(1 << 16) - 1, account=255, kind=255, padding=0)
+@given(
+    pool=_uint(160),
+    flags=_uint(16),
+    account=_uint(8),
+    kind=_uint(8).map(lambda k: k | 1),
+    padding=_uint(64),
+)
+def test_euler_swap_pool_reads_only_the_kind_bit(
+    pool: int, flags: int, account: int, kind: int, padding: int
+) -> None:
+    # EulerFuseLib.isSwapPoolSubstrate tests bit 64 alone; the flag bytes,
+    # the other kind bits and the padding are ignored.
+    raw = _raw((pool << 96) | (flags << 80) | (account << 72) | (kind << 64) | padding)
+    assert decode_substrate(raw, MarketId(11)) == SubstrateInfo(
+        address=_address(pool),
+        type_label="EULER_SWAP_POOL",
+        extra={"sub_account": f"0x{account:02x}"},
     )
 
 

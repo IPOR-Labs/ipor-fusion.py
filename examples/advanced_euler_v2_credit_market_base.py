@@ -77,10 +77,16 @@ from ipor_fusion.types import MAX_UINT256, Amount, ChainId, Period
 
 log = logging.getLogger("advanced_euler_v2_credit_market_base")
 
-# ── Live IPOR / Base / Euler infrastructure (do NOT change) ──────────────────
-# Every IPOR Fusion address below is a live, canonical deployment. Provenance:
-# https://github.com/IPOR-Labs/ipor-abi -> mainnet/mainnet-base-fusion/addresses.json
-# (the registry name is quoted next to each). The Euler eVaults are NOT IPOR
+# ── IPOR / Base / Euler infrastructure at PINNED_BLOCK (do NOT change) ───────
+# SIMULATION ONLY: every IPOR Fusion address below is the deployment that the
+# registry listed at PINNED_BLOCK, which this simulation runs against.
+# Provenance: https://github.com/IPOR-Labs/ipor-abi ->
+# mainnet/mainnet-base-fusion/addresses.json (the registry name is quoted next
+# to each). The Euler V2 fuses have been redeployed since: these read an
+# EulerSwap pool entry of market 11 as an Euler vault. In production, take the
+# current addresses of these registry names from ipor-abi (`fusion address
+# lookup`, or `fetch_address_registry`) and check them against the chain's Fuse
+# Whitelist (`fusion fuse whitelist`). The Euler eVaults are NOT IPOR
 # deployments -- see their note below.
 
 BASE_CHAIN_ID = ChainId(8453)

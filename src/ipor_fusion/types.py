@@ -103,6 +103,7 @@ Check: TypeAlias = Literal[
     "malformed_substrate",
     "unpriceable_token",
     "lending_health",
+    "euler_pool_debt_not_accounted",
     "incomplete_read",
     "total_assets_reconciliation",
     "pending_withdrawals",
@@ -112,6 +113,7 @@ Check: TypeAlias = Literal[
     "missing_price_feed",
     "fuse_whitelist",
     "hypercore_nav",
+    "hypercore_perp_uncounted",
 ]
 
 # Execute-preflight vocabulary of `ipor_fusion.preflight`, here so the MCP models

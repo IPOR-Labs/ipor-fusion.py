@@ -7,17 +7,23 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from _validation import validate
-from test_mcp_hypercore import FUSE, PENDING, _state
+from test_mcp_hypercore import BOUND, FUSE, PENDING, REWARDS_MANAGER, _state
 from test_validation import State
 from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
+    _perp_leg_line,
     _print_hypercore,
 )
 from ipor_fusion.core.plasma_vault import BalanceFuse
-from ipor_fusion.hypercore import HyperCoreActionClass, HyperCoreVaultState
-from ipor_fusion.types import MarketId
+from ipor_fusion.hypercore import (
+    HyperCoreActionClass,
+    HyperCoreNav,
+    HyperCorePerpLeg,
+    HyperCoreVaultState,
+)
+from ipor_fusion.types import Amount, Decimals, MarketId, Price
 from ipor_fusion.vault_data import _fetch_hypercore_state
 
 VAULT = Web3.to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
@@ -32,13 +38,24 @@ def test_text_block_lists_nav_legs_markets_and_pending(capsys):
     )
     assert "NAV: 0.008240 USD | balance fuse: 0.008240 USD (match)" in out
     assert "Spot token 0" in out and "824500 wei (8 dec)" in out
-    assert "HIP-3 dex 1: -0.000005 USD" in out
+    assert "HIP-3 dex 1: -0.000005 USDC @ 1.0000 USD = -0.000005 USD" in out
     assert (
         "Perp market xyz:NVDA (asset 110002, dex 1, read index 10002): cap 15.00 USD"
         in out
     )
     assert (
         "Pending action: none (last TRANSFER #32 settled); L1 block 1168823034" in out
+    )
+
+
+def test_a_perp_leg_line_shows_amount_price_and_value():
+    leg = HyperCorePerpLeg(1, 2_500_000, 2_499_500_000_000_000_000)
+    price = Price(FUSE, Amount(99_980_000), Decimals(8))
+    assert _perp_leg_line("HIP-3 dex 1", leg, price) == (
+        "  HIP-3 dex 1: 2.500000 USDC @ 0.9998 USD = 2.499500 USD"
+    )
+    assert _perp_leg_line("HIP-3 dex 1", leg, None) == (
+        "  HIP-3 dex 1: 2.500000 USDC @ unpriced"
     )
 
 
@@ -66,6 +83,20 @@ def test_text_block_names_an_unknown_action_class(capsys, pending, line):
     )
     _print_hypercore(MagicMock(hypercore=_state(pending=state)))
     assert line in capsys.readouterr().out
+
+
+def test_text_block_shows_a_rewards_binding_only_while_pending(capsys):
+    _print_hypercore(MagicMock(hypercore=_state(pending=BOUND)))
+    assert (
+        f"    Rewards binding: manager {REWARDS_MANAGER}, expected raw sum 2000000,"
+        " vested sum 1900000"
+    ) in capsys.readouterr().out
+    # Settled but not yet cleared by a pre-hook: the record keeps its binding.
+    settled = replace(BOUND, pending=False, settled=True)
+    unbound = replace(PENDING, pending=True, settled=False)
+    for state in (settled, PENDING, unbound):
+        _print_hypercore(MagicMock(hypercore=_state(pending=state)))
+        assert "Rewards binding" not in capsys.readouterr().out
 
 
 def _markets(*fuses: BalanceFuse) -> MagicMock:
@@ -232,5 +263,94 @@ def test_a_snapshot_without_hypercore_gets_no_check():
     assert not [
         f
         for f in validate(State(), 100 * 10**18).findings
-        if f.check == "hypercore_nav"
+        if f.check in ("hypercore_nav", "hypercore_perp_uncounted")
+    ]
+
+
+GRANTED_NAV = _state(pending=None).nav
+UNCOUNTED = (
+    "WARNING — HyperCore perp equity {} USDC is left out of the HyperCore NAV "
+    "and totalAssets: the vault has no SpotToken(0) grant to price it"
+)
+
+
+def _perp(native: int, *hip3: int) -> dict[str, object]:
+    return {
+        "native_perp": HyperCorePerpLeg(0, native, 0),
+        "hip3": tuple(HyperCorePerpLeg(i + 1, v, 0) for i, v in enumerate(hip3)),
+    }
+
+
+def _hypercore_checks(
+    nav: HyperCoreNav, fuse_value: int | None, pending: object
+) -> list[tuple[str, str, str]]:
+    hypercore = replace(
+        _state(pending=pending), nav=nav, balance_fuse_value_wad=fuse_value
+    )
+    snapshot = HyperCoreSnapshot(hypercore=hypercore)
+    return [
+        (f.check, f.severity, f.message)
+        for f in validate(snapshot, 100 * 10**18).findings
+        if f.check in ("hypercore_nav", "hypercore_perp_uncounted")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("nav", "amount"),
+    [
+        (replace(GRANTED_NAV, spot=(), **_perp(7_000_000, -5)), "6.999995"),
+        (replace(GRANTED_NAV, spot=(), **_perp(0, -5)), "-0.000005"),
+        (
+            replace(
+                GRANTED_NAV,
+                spot=(replace(GRANTED_NAV.spot[0], total=0, value_wad=0),),
+                **_perp(7_000_000),
+            ),
+            None,
+        ),
+        (
+            replace(
+                GRANTED_NAV,
+                spot=(replace(GRANTED_NAV.spot[0], token_index=1),),
+                **_perp(7_000_000),
+            ),
+            "7.000000",
+        ),
+        (replace(GRANTED_NAV, spot=(), **_perp(5, -5)), None),
+        (
+            replace(
+                GRANTED_NAV,
+                core_user_exists=False,
+                spot=(),
+                native_perp=None,
+                hip3=(),
+                perp_price=None,
+                value_wad=0,
+            ),
+            None,
+        ),
+    ],
+    ids=[
+        "no-grant-gain",
+        "no-grant-loss",
+        "grant-at-zero",
+        "other-token-only",
+        "cancelling",
+        "no-core",
+    ],
+)
+def test_perp_equity_without_a_spot_token_0_grant_is_flagged(nav, amount):
+    found = [
+        (severity, message)
+        for check, severity, message in _hypercore_checks(nav, nav.value_wad, PENDING)
+        if check == "hypercore_perp_uncounted"
+    ]
+    expected = [] if amount is None else [("warning", UNCOUNTED.format(amount))]
+    assert found == expected
+
+
+def test_uncounted_perp_equity_is_flagged_without_the_nav_comparison():
+    nav = replace(GRANTED_NAV, spot=(), **_perp(7_000_000))
+    assert _hypercore_checks(nav, None, None) == [
+        ("hypercore_perp_uncounted", "warning", UNCOUNTED.format("7.000000"))
     ]

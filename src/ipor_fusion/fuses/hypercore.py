@@ -247,10 +247,13 @@ class HyperCoreDepositFuse(Fuse):
 
     def enter(self, *, token_index: HyperCoreTokenIndex, amount: Amount) -> FuseAction:
         """Deposit up to ``amount`` (ERC-20 units) of Core token
-        ``token_index``; the fuse caps it at the vault's balance. A fresh Core
-        account pays an activation fee from its first deposit, so the Core
-        credit may be smaller. Check ``HyperCoreReader.core_user_exists``
-        before depositing and read the Core balance after pending settles."""
+        ``token_index``; the fuse caps it at the vault's balance. Only a USDC
+        deposit activates a missing Core account: any other token reverts
+        ``HyperCoreDepositFuseCoreAccountNotActivated`` until the account
+        exists. A fresh Core account pays an activation fee from its first
+        deposit, so the Core credit may be smaller. Check
+        ``HyperCoreReader.core_user_exists`` before depositing and read the
+        Core balance after pending settles."""
         _validate_uint(token_index, 64, "token_index")
         self._validate_amount(amount, "amount")
         return self._action_raw("enter((uint64,uint256))", [[token_index, amount]])
@@ -269,7 +272,14 @@ class HyperCoreMarginFuse(Fuse):
 
 
 class HyperCoreSendFuse(Fuse):
-    """``spotSend`` (action 6) and ``sendAsset`` (action 13)."""
+    """``spotSend`` (action 6) and ``sendAsset`` (action 13).
+
+    A send to any destination but the vault itself needs a token whose granted
+    EVM asset is the contract HyperCore links to that token. USDC also passes
+    when its granted asset is the ``token()`` of its CoreDepositWallet.
+    A token HyperCore links to no EVM contract, native HYPE included, reverts
+    ``HyperCoreSendFuseUnsupportedToken`` first; any other granted asset
+    reverts ``HyperCoreSendFuseBridgeTokenMismatch``."""
 
     SIGNATURES = (
         "enterSendAsset((address,uint32,uint32,uint64,uint64))",

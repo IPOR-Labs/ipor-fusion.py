@@ -5,6 +5,11 @@ Mirrors the Solidity `EulerV2SupplyFuse` and `EulerV2SwapDeployFuse`
 pool deployment: the caller must pass a `predicted_pool` equal to
 `factory.computePoolAddress(static_params, salt)` whose low 14 address bits
 satisfy the Uniswap-v4 hook-flag constraint (salt mined off-chain).
+
+The module also holds the market-11 substrate codec: `EulerV2Substrate` with
+its encoder `euler_substrate`, `EulerV2SwapPoolSubstrate` with its encoder
+`euler_swap_pool_substrate`, and `decode_euler_v2_substrate`, which decodes a
+word of either kind.
 """
 
 from __future__ import annotations
@@ -12,9 +17,161 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
+from web3 import Web3
 
-from ipor_fusion.fuses.base import Fuse, FuseAction
-from ipor_fusion.types import Amount
+from ipor_fusion.fuses.base import Fuse, FuseAction, _validate_not_zero_address
+from ipor_fusion.types import Amount, EulerSubAccountId, parse_checksum_address
+
+
+def _substrate_word(substrate: bytes) -> int:
+    if len(substrate) != 32:
+        raise ValueError(f"an Euler V2 substrate is 32 bytes, got {len(substrate)}")
+    return int.from_bytes(substrate, "big")
+
+
+def _is_swap_pool_word(word: int) -> bool:
+    # EulerFuseLib.isSwapPoolSubstrate: bit 64 alone decides; the contracts
+    # ignore the flag bytes, the other kind bits and the padding.
+    return word >> 64 & 0x01 == 1
+
+
+def _sub_account_address(
+    plasma_vault: ChecksumAddress, sub_account_id: EulerSubAccountId
+) -> ChecksumAddress:
+    vault = int(parse_checksum_address(plasma_vault), 16)
+    return Web3.to_checksum_address(f"0x{vault ^ sub_account_id:040x}")
+
+
+@dataclass(frozen=True, slots=True)
+class EulerV2Substrate:
+    """A decoded Euler V2 market substrate (`EulerFuseLib.EulerSubstrate`).
+
+    Its bytes32 form is `EulerFuseLib.substrateToBytes32`:
+    `eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72`,
+    with bits 0-71 zero. A word with bit 64 set is a pool entry
+    (`EulerV2SwapPoolSubstrate`).
+
+    Raises ``ValueError`` unless ``euler_vault`` is an address
+    `parse_checksum_address` accepts and ``sub_account_id`` fits in a byte.
+    """
+
+    euler_vault: ChecksumAddress
+    is_collateral: bool
+    can_borrow: bool
+    sub_account_id: EulerSubAccountId
+
+    def __post_init__(self) -> None:
+        _validate_sub_account(self.sub_account_id, "sub_account_id")
+        # Checksummed once here, so equal addresses give equal instances.
+        object.__setattr__(
+            self, "euler_vault", parse_checksum_address(self.euler_vault)
+        )
+
+    @classmethod
+    def from_bytes(cls, substrate: bytes) -> EulerV2Substrate:
+        """Inverse of `EulerFuseLib.substrateToBytes32` (layout in the class
+        docstring).
+
+        Raises ``ValueError`` unless ``substrate`` is 32 bytes with bit 64
+        clear."""
+        word = _substrate_word(substrate)
+        if _is_swap_pool_word(word):
+            raise ValueError(
+                "an EulerSwap pool entry, not an Euler vault entry; decode "
+                "either kind with decode_euler_v2_substrate"
+            )
+        return cls(
+            euler_vault=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            is_collateral=bool(word >> 88 & 0x01),
+            can_borrow=bool(word >> 80 & 0x01),
+            sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
+        )
+
+    def to_bytes(self) -> bytes:
+        """`EulerFuseLib.substrateToBytes32`: the canonical 32-byte word (layout
+        in the class docstring)."""
+        word = (
+            (int(self.euler_vault, 16) << 96)
+            | ((1 if self.is_collateral else 0) << 88)
+            | ((1 if self.can_borrow else 0) << 80)
+            | (self.sub_account_id << 72)
+        )
+        return word.to_bytes(32, "big")
+
+    def sub_account(self, plasma_vault: ChecksumAddress) -> ChecksumAddress:
+        """`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id.
+
+        Raises ``ValueError`` unless `parse_checksum_address` accepts
+        ``plasma_vault``."""
+        return _sub_account_address(plasma_vault, self.sub_account_id)
+
+
+@dataclass(frozen=True, slots=True)
+class EulerV2SwapPoolSubstrate:
+    """A decoded EulerSwap pool entry of the Euler V2 market.
+
+    Its bytes32 form is `EulerFuseLib.swapPoolSubstrateToBytes32`:
+    `pool<<96 | subAccount<<72 | 1<<64`. Decoding reads only bit 64, as
+    `EulerFuseLib.isSwapPoolSubstrate` does, and ignores the flag bytes and
+    the padding. A pool entry grants nothing but the pool's valuation: the
+    market's balance fuse values the pool through its `getAssets()`.
+
+    Raises ``ValueError`` unless ``pool`` is an address
+    `parse_checksum_address` accepts and ``sub_account_id`` fits in a byte.
+    """
+
+    pool: ChecksumAddress
+    sub_account_id: EulerSubAccountId
+
+    def __post_init__(self) -> None:
+        _validate_sub_account(self.sub_account_id, "sub_account_id")
+        # Checksummed once here, so equal addresses give equal instances.
+        object.__setattr__(self, "pool", parse_checksum_address(self.pool))
+
+    @classmethod
+    def from_bytes(cls, substrate: bytes) -> EulerV2SwapPoolSubstrate:
+        """Inverse of `EulerFuseLib.swapPoolSubstrateToBytes32` (layout in the
+        class docstring).
+
+        Raises ``ValueError`` unless ``substrate`` is 32 bytes with bit 64 set."""
+        word = _substrate_word(substrate)
+        if not _is_swap_pool_word(word):
+            raise ValueError(
+                "an Euler vault entry, not a pool entry; decode either kind "
+                "with decode_euler_v2_substrate"
+            )
+        return cls(
+            pool=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
+        )
+
+    def to_bytes(self) -> bytes:
+        """`EulerFuseLib.swapPoolSubstrateToBytes32`: the canonical 32-byte word
+        (layout in the class docstring)."""
+        word = (int(self.pool, 16) << 96) | (self.sub_account_id << 72) | (1 << 64)
+        return word.to_bytes(32, "big")
+
+    def sub_account(self, plasma_vault: ChecksumAddress) -> ChecksumAddress:
+        """The EVC account that owns the pool
+        (`EulerFuseLib.generateSubAccountAddress`: the vault address XOR the id).
+
+        Raises ``ValueError`` unless `parse_checksum_address` accepts
+        ``plasma_vault``."""
+        return _sub_account_address(plasma_vault, self.sub_account_id)
+
+
+def decode_euler_v2_substrate(
+    substrate: bytes,
+) -> EulerV2Substrate | EulerV2SwapPoolSubstrate:
+    """Decode a market-11 substrate of either kind, by its bit 64.
+
+    The union may grow if the contracts add a kind: match each type
+    explicitly and treat anything else as unknown. Raises ``ValueError``
+    unless ``substrate`` is 32 bytes.
+    """
+    if _is_swap_pool_word(_substrate_word(substrate)):
+        return EulerV2SwapPoolSubstrate.from_bytes(substrate)
+    return EulerV2Substrate.from_bytes(substrate)
 
 
 def euler_substrate(
@@ -26,24 +183,40 @@ def euler_substrate(
 ) -> bytes:
     """Pack an Euler `EulerSubstrate` into its bytes32 market-substrate form.
 
-    Layout matches `EulerFuseLib.substrateToBytes32`:
-    `eulerVault<<96 | isCollateral<<88 | canBorrow<<80 | subAccounts<<72`.
+    The layout is `EulerFuseLib.substrateToBytes32`, as `EulerV2Substrate`
+    describes it. Raises ``ValueError`` on an ``euler_vault`` that
+    `parse_checksum_address` refuses or a ``sub_account`` outside 0-255.
     """
+    # Checked here too, so the error names this function's argument.
     _validate_sub_account(sub_account)
-    value = (
-        (int(euler_vault, 16) << 96)
-        | ((1 if is_collateral else 0) << 88)
-        | ((1 if can_borrow else 0) << 80)
-        | (sub_account << 72)
-    )
-    return value.to_bytes(32, "big")
+    return EulerV2Substrate(
+        euler_vault=euler_vault,
+        is_collateral=is_collateral,
+        can_borrow=can_borrow,
+        sub_account_id=EulerSubAccountId(sub_account),
+    ).to_bytes()
 
 
-def _validate_sub_account(sub_account: int) -> None:
+def euler_swap_pool_substrate(*, pool: ChecksumAddress, sub_account: int) -> bytes:
+    """Pack an EulerSwap pool entry into its bytes32 market-substrate form.
+
+    The layout is `EulerFuseLib.swapPoolSubstrateToBytes32`, as
+    `EulerV2SwapPoolSubstrate` describes it. `EulerV2SwapDeployFuse.enter`
+    reverts unless market 11 grants this entry for the predicted pool and its
+    sub-account. Raises ``ValueError`` on a zero ``pool``, one that
+    `parse_checksum_address` refuses, or a ``sub_account`` outside 0-255.
+    """
+    # Checked here too, so the error names this function's argument.
+    _validate_sub_account(sub_account)
+    _validate_not_zero_address(pool, "pool")
+    return EulerV2SwapPoolSubstrate(
+        pool=pool, sub_account_id=EulerSubAccountId(sub_account)
+    ).to_bytes()
+
+
+def _validate_sub_account(sub_account: int, name: str = "sub_account") -> None:
     if not 0 <= sub_account <= 0xFF:
-        raise ValueError(
-            f"sub_account must be a single byte (0-255), got {sub_account}"
-        )
+        raise ValueError(f"{name} must be a single byte (0-255), got {sub_account}")
 
 
 def _sub_account_byte(sub_account: int) -> bytes:
@@ -265,6 +438,25 @@ class EulerV2SwapDeployFuse(Fuse):
 
     `deploy` installs the (CREATE2-predicted) pool as the EVC account operator
     and deploys it via the factory; `decommission` removes that authorization.
+
+    Before `deploy`, a vault needs:
+
+    - The pool entry granted on market 11 for the deploy's pool and
+      sub-account. `euler_swap_pool_substrate` builds it. Without it, `enter`
+      reverts with `EulerV2SwapDeployFusePoolNotGranted`. Every later grant of
+      the market must keep the entry and the pool's supply, collateral and
+      borrow eVault entries, since a grant replaces the whole list: the
+      balance fuse values a pool only on a sub-account that keeps an eVault
+      entry, while the pool keeps borrowing whatever the grant says. The SDK
+      reads the assets and borrow vaults of every granted pool from the pool
+      itself.
+    - On sub-account 0, no supply vault whose address is the Plasma Vault's
+      `asset()`. Otherwise `enter` reverts with
+      `EulerV2SwapDeployFuseSubAccountZeroUsesVaultAsset`. A supply vault whose
+      asset is the same token is fine.
+    - The market-11 balance fuse and every Euler action fuse built from the
+      contracts of 2026-11-19 or later. Fuses built from earlier contracts read
+      a pool entry as an Euler vault.
     """
 
     SIGNATURES = (

@@ -46,6 +46,7 @@ from pydantic import (
 
 from ipor_fusion.field_docs import DOCS
 from ipor_fusion.types import (
+    ZERO_ADDRESS,
     AssetSource,
     ChainId,
     Check,
@@ -969,9 +970,13 @@ class HyperCorePerpLegEntry(_Base):
 
     dex: int
     account_value_usd6: int = Field(
-        description="Signed accountMarginSummary.accountValue, USD with 6 decimals."
+        description="Signed accountMarginSummary.accountValue, USDC units with 6 "
+        "decimals."
     )
-    value_usd: float
+    value_usd: float = Field(
+        description="account_value_usd6 at perp_price_usd; 0 when that is null. "
+        "For display: nav_wad prices the sum of the dexes once."
+    )
 
 
 class HyperCorePerpMarketEntry(_Base):
@@ -989,8 +994,9 @@ class HyperCorePerpMarketEntry(_Base):
 
 class HyperCorePendingEntry(_Base):
     """HyperCorePendingReader.pendingState(): `pending` and `settled` are the
-    authoritative predicates; the raw fields stay after a settlement until the
-    next enqueue."""
+    authoritative predicates; the raw fields stay after a settlement until a
+    pre-hook's settleIfReady() clears every field of the record except
+    `action_nonce` and `last_order_l1_block`."""
 
     pending: bool
     settled: bool
@@ -1020,6 +1026,42 @@ class HyperCorePendingEntry(_Base):
     )
     last_order_l1_block: int = Field(
         description="Core L1 block of the last order; another waits for the next."
+    )
+    effect_rewards_manager: str = Field(
+        default=ZERO_ADDRESS,
+        description=(
+            "Rewards manager bound to a Core -> EVM bridge of the underlying; "
+            "the zero address when none is bound. The other effect_rewards_* "
+            "and expected_rewards_* fields are 0 then."
+        ),
+    )
+    effect_rewards_update_balance_timestamp: int = Field(
+        default=0,
+        description="The manager's getVestingData().updateBalanceTimestamp at send.",
+    )
+    expected_rewards_raw_sum: int = Field(
+        default=0,
+        description=(
+            "Settlement threshold: the vault's underlying balance plus the "
+            "manager's own underlying token balance must reach it (one of the "
+            "bound transfer's settlement conditions)."
+        ),
+    )
+    expected_rewards_vested_sum: int = Field(
+        default=0,
+        description=(
+            "Settlement threshold: the vault's underlying balance plus the "
+            "manager's balanceOf() (vested rewards) must reach it (one of the "
+            "bound transfer's settlement conditions)."
+        ),
+    )
+    effect_rewards_transferred_tokens: int = Field(
+        default=0,
+        description="The manager's getVestingData().transferredTokens at send.",
+    )
+    effect_rewards_last_update_balance: int = Field(
+        default=0,
+        description="The manager's getVestingData().lastUpdateBalance at send.",
     )
 
 
@@ -1054,6 +1096,10 @@ class HyperCoreSection(_Base):
     native_perp_note: str
     hip3: list[HyperCorePerpLegEntry] = Field(description=_HYPERCORE_DOCS["hip3"])
     hip3_note: str
+    perp_price_usd: float | None = Field(
+        default=None, description=_HYPERCORE_DOCS["perp_price_usd"]
+    )
+    perp_price_usd_note: str = _HYPERCORE_DOCS["perp_price_usd"]
     perp_markets: list[HyperCorePerpMarketEntry] = Field(
         description=_HYPERCORE_DOCS["perp_markets"]
     )

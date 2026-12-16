@@ -10,13 +10,13 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > **Preview, not production:** the crosschain market (54: Stargate and CCIP executors,
 > dispatchers, lanes, fuses), the HyperCore market (55: fuses, readers, events) and the
 > Hyperlend market (63: fuses and substrates) are under active development. For the
-> crosschain and HyperCore markets the SDK follows their official deployment (the
-> 2026-10-21 contracts release, listed in ipor-abi) and nothing earlier. The Hyperlend
-> market follows the public contracts only and is not deployed yet. Their interfaces
-> may change or be removed between minor versions, with no backward compatibility.
-> Route no production capital through them. Everything else in the package is
-> production. `server_info` and `fusion changelog` list the same
-> status (`PREVIEW_FEATURES`).
+> crosschain and HyperCore markets the SDK follows their official deployment listed in
+> ipor-abi (the 2026-10-21 contracts release for crosschain, the 2026-11-19 one for
+> HyperCore) and nothing earlier. The Hyperlend market follows the public contracts only
+> and is not deployed yet. Their interfaces may change or be removed between minor
+> versions, with no backward compatibility. Route no production capital through them.
+> Everything else in the package is production. `server_info` and `fusion changelog`
+> list the same status (`PREVIEW_FEATURES`).
 
 [Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
 
@@ -512,6 +512,8 @@ Fuse.method()  -->  FuseAction  -->  PlasmaVault.execute([actions])  -->  Call  
 | Universal | `UniversalTokenSwapperFuse` |
 | Off-vault capital | `AsyncActionFuse` (market 40), `ExternalStateOperationFuse` (market 50) |
 
+Euler V2 (market 11) substrates come in two kinds: an eVault entry (`euler_substrate`, `EulerV2Substrate`) and an EulerSwap pool entry (`euler_swap_pool_substrate`, `EulerV2SwapPoolSubstrate`, bit 64 set). Decode a granted word of either kind with `decode_euler_v2_substrate`. A pool's supply and borrow eVaults must stay granted as eVault entries on its sub-account while the pool is live: EulerV2BalanceFuse counts the debt of named vaults only, so `fusion vault validate` warns (`euler_pool_debt_not_accounted`) about pool debt on a vault the market does not name. `EulerV2Substrate.from_bytes` raises `ValueError` on a pool entry, where earlier releases returned an eVault entry with the pool's address. `euler_substrate`, `EulerV2Substrate` and `sub_account` raise `ValueError` on a vault address that is not `0x` and 40 hex digits, has surrounding whitespace, or has mixed case with a wrong EIP-55 checksum; pass a checksummed address.
+
 `UniversalTokenSwapperFuse(address, abi=...)` must name the ABI revision that the deployed fuse at `address` accepts. A wrong revision encodes a selector the contract lacks, and the swap reverts. Each revision matches these deployed fuses:
 
 | `UniversalTokenSwapperAbi` | Deployed fuses (markets 12 and 1202) |
@@ -550,6 +552,22 @@ take the market ID explicitly (54, or a keccak-derived one from
 `crosschain_market_id(name)` for a vault built with its own): `discover_deployment`
 reads the market's executor grants; `open_lane` takes an executor address and uses the
 market ID to find the vault's matching fuses unless they are passed.
+
+The HyperCore API supports only the contracts of the 2026-11-19 release. The SDK
+reads a market-55 vault of an earlier build by the rules of that release, so two of
+its answers can be wrong for such a vault:
+
+- The pending state comes from the release's `HyperCorePendingReader`, whose
+  pending and settled rules can differ from the vault's own pre-hooks.
+- Perp equity is priced through the vault's USDC oracle. An earlier balance fuse
+  counts it 1:1, so `nav_matches_balance_fuse` can be false and validation warns.
+
+At a block before the release's `HyperCorePendingReader` was deployed, the reader
+has no code. The pending state is then missing, and validation reports an
+`incomplete_read` warning.
+
+Such a vault moves to the supported release by replacing its market-55 fuses,
+balance fuse and pre-hooks with the ones ipor-abi lists.
 
 #### HyperCore with `hyperliquid-python-sdk`
 

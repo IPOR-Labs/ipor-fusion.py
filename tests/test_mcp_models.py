@@ -414,6 +414,7 @@ def _full_vault_info_dict() -> VaultInfoJson:
             ],
             "native_perp": {"dex": 0, "account_value_usd6": 0, "value_usd": 0.0},
             "hip3": [{"dex": 1, "account_value_usd6": 0, "value_usd": 0.0}],
+            "perp_price_usd": 1.0,
             "perp_markets": [
                 {
                     "asset": HyperCoreAsset(110_002),
@@ -441,6 +442,12 @@ def _full_vault_info_dict() -> VaultInfoJson:
                 "expected_balance": 0,
                 "timeout_at": Timestamp(0),
                 "last_order_l1_block": 0,
+                "effect_rewards_manager": Web3.to_checksum_address("0x" + "00" * 20),
+                "effect_rewards_update_balance_timestamp": Timestamp(0),
+                "expected_rewards_raw_sum": 0,
+                "expected_rewards_vested_sum": 0,
+                "effect_rewards_transferred_tokens": 0,
+                "effect_rewards_last_update_balance": 0,
                 "current_l1_block": 1_168_823_034,
                 "current_timestamp": Timestamp(1_790_931_001),
                 "l1_block_available": True,
@@ -453,6 +460,7 @@ def _full_vault_info_dict() -> VaultInfoJson:
             "spot_note": _HC_NOTES["spot"],
             "native_perp_note": _HC_NOTES["native_perp"],
             "hip3_note": _HC_NOTES["hip3"],
+            "perp_price_usd_note": _HC_NOTES["perp_price_usd"],
             "perp_markets_note": _HC_NOTES["perp_markets"],
             "pending_note": _HC_NOTES["pending"],
         },
