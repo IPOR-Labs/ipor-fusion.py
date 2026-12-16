@@ -28,7 +28,7 @@ from ipor_fusion.fuses.euler_v2 import (
     decode_euler_v2_substrate,
 )
 from ipor_fusion.market_ids import IporFusionMarkets
-from ipor_fusion.readers.lending_health import AAVE_V3_MARKET_IDS
+from ipor_fusion.readers.lending_health import AAVE_V3_MARKET_IDS, undeployed
 from ipor_fusion.readers.morpho import MorphoPositionBreakdown
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import MarketId
@@ -131,34 +131,36 @@ def _swap_pool_tokens(
 ) -> list[MiddlewarePricedToken]:
     """Both ``getAssets()`` of every granted EulerSwap pool with code.
 
-    EulerV2BalanceFuse prices them through the middleware while the pool is
-    live, whatever eVault entries the market grants then, so a later grant
-    that drops the pool's supply rows would leave them unchecked. A pool with
-    no code is valued at 0 and priced never; a pool whose ``getAssets()``
-    fails is named in ``unread``.
+    EulerV2BalanceFuse prices them through the middleware only for a pool on a
+    sub-account that keeps an eVault entry, whose ``eulerAccount`` is that
+    sub-account, whose operator the EVC authorizes and which has not expired.
+    All of that can change after this block, so every deployed pool is
+    checked. A pool with no code is valued at 0 and never priced; one whose
+    ``getAssets()`` fails though it has code is named in ``unread``.
     """
-    pools = [
-        substrate.pool
-        for substrate in map(
-            decode_euler_v2_substrate,
-            market_substrates.get(IporFusionMarkets.EULER_V2, []),
+    pools = list(
+        dict.fromkeys(
+            substrate.pool
+            for substrate in map(
+                decode_euler_v2_substrate,
+                market_substrates.get(IporFusionMarkets.EULER_V2, []),
+            )
+            if isinstance(substrate, EulerV2SwapPoolSubstrate)
+            and substrate.pool != _ZERO
         )
-        if isinstance(substrate, EulerV2SwapPoolSubstrate) and substrate.pool != _ZERO
-    ]
-    deployed = [
-        pool
-        for pool in dict.fromkeys(pools)
-        if ctx.web3.eth.get_code(pool, block_identifier=ctx.default_block)
-    ]
-    if not deployed:
+    )
+    if not pools:
         return []
     pairs = Multicall3(ctx).try_aggregate(
-        [_pair_call(pool, _GET_ASSETS_SELECTOR) for pool in deployed]
+        [_pair_call(pool, _GET_ASSETS_SELECTOR) for pool in pools]
+    )
+    no_code = undeployed(
+        ctx, [pool for pool, assets in zip(pools, pairs, strict=True) if assets is None]
     )
     unread += [
         f"getAssets() of granted EulerSwap pool {pool}"
-        for pool, assets in zip(deployed, pairs, strict=True)
-        if assets is None
+        for pool, assets in zip(pools, pairs, strict=True)
+        if assets is None and pool not in no_code
     ]
     return [
         MiddlewarePricedToken(
@@ -167,7 +169,7 @@ def _swap_pool_tokens(
             f"getAssets() of granted EulerSwap pool {pool}",
             zero_balance_reverts=False,
         )
-        for pool, assets in zip(deployed, pairs, strict=True)
+        for pool, assets in zip(pools, pairs, strict=True)
         for asset in assets or ()
         if asset != _ZERO
     ]

@@ -231,15 +231,23 @@ class TestFetch:
             f"asset() of granted Euler vault {VAULT}"
         ]
         assert check.unread == []
+        # a pool that answers needs no code check
+        chain.ctx.web3.eth.get_code.assert_not_called()
 
-    def test_euler_swap_pool_without_its_vault_rows_is_still_checked(self, chain):
-        # a later grant dropped the pool's eVault rows; the balance fuse still
+    def test_euler_swap_pool_whose_supply_rows_were_dropped_is_still_checked(
+        self, chain
+    ):
+        # a later grant dropped the pool's supply rows but kept an eVault row
+        # on its sub-account (VAULT, sub-account 0), so the balance fuse still
         # prices both pool assets while the pool is live
+        chain.answers[(VAULT, _sel("asset()"))] = PRICED
         chain.answers[(POOL, _sel("getAssets()"))] = [PRICED, UNPRICED]
         chain.answers.update(
             _oracle_answers({UNPRICED: FEED, PRICED: ZERO}, priced={PRICED})
         )
-        (flagged,) = _fetch(chain, {IporFusionMarkets.EULER_V2: [_POOL_ENTRY]})
+        (flagged,) = _fetch(
+            chain, {IporFusionMarkets.EULER_V2: [_high(VAULT), _POOL_ENTRY]}
+        )
         assert flagged.token == UNPRICED
         assert flagged.via == f"getAssets() of granted EulerSwap pool {POOL}"
         assert not flagged.zero_balance_reverts
