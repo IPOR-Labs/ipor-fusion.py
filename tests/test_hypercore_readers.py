@@ -24,12 +24,14 @@ from ipor_fusion import (
 from ipor_fusion.hypercore import (
     HyperCoreActionClass,
     HyperCoreBbo,
+    HyperCoreConfigKey,
     HyperCoreEffectKind,
     HyperCoreNav,
     HyperCorePendingReader,
     HyperCorePendingState,
     HyperCoreReader,
     HyperCoreSpotBalance,
+    HyperCoreSubstrates,
     HyperCoreTokenInfo,
     convert_to_wad_int,
     perp_px_decimals,
@@ -39,15 +41,23 @@ from ipor_fusion.readers.hypercore import (
     ACCOUNT_MARGIN_SUMMARY_PRECOMPILE,
     CORE_USER_EXISTS_PRECOMPILE,
     L1_BLOCK_NUMBER_PRECOMPILE,
+    NATIVE_PERP_DEX,
     PENDING_STATE_TYPE,
     PERP_ASSET_INFO_PRECOMPILE,
     POSITION2_PRECOMPILE,
     SPOT_BALANCE_PRECOMPILE,
     TOKEN_INFO_PRECOMPILE,
     HyperCoreVaultState,
+    format_fixed,
     read_hypercore_vault_state,
 )
-from ipor_fusion.types import MarketId
+from ipor_fusion.types import (
+    Amount,
+    Decimals,
+    HyperCoreTokenIndex,
+    MarketId,
+    Price,
+)
 
 ZERO = Web3.to_checksum_address("0x" + "00" * 20)
 VAULT = Web3.to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
@@ -185,11 +195,13 @@ class TestPrecompileCalls:
 
 
 USDC = Web3.to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
+REWARDS_MANAGER = Web3.to_checksum_address("0x" + "5e" * 20)
 
 
 def _pending_action(**over) -> tuple:
     """``HyperCorePendingLib.PendingAction`` of the released build, a Core ->
-    EVM transfer waiting for its EVM balance unless overridden."""
+    EVM transfer of the underlying waiting for its EVM balance, bound to the
+    rewards manager, unless overridden."""
     fields = {
         "pending_until": 1_790_609_642,
         "enqueued_l1_block": 1_164_341_828,
@@ -207,6 +219,12 @@ def _pending_action(**over) -> tuple:
         "timeout_at": 1_790_610_242,
         "expected_balance": 15_000_000,
         "last_order_l1_block": 1_164_000_000,
+        "effect_rewards_manager": REWARDS_MANAGER,
+        "effect_rewards_update_balance_timestamp": 1_790_600_000,
+        "expected_rewards_raw_sum": 15_400_000,
+        "expected_rewards_vested_sum": 15_300_000,
+        "effect_rewards_transferred_tokens": 7,
+        "effect_rewards_last_update_balance": 900_000,
     }
     fields.update(over)
     return (
@@ -226,6 +244,12 @@ def _pending_action(**over) -> tuple:
         fields["timeout_at"],
         fields["expected_balance"],
         fields["last_order_l1_block"],
+        fields["effect_rewards_manager"],
+        fields["effect_rewards_update_balance_timestamp"],
+        fields["expected_rewards_raw_sum"],
+        fields["expected_rewards_vested_sum"],
+        fields["effect_rewards_transferred_tokens"],
+        fields["effect_rewards_last_update_balance"],
     )
 
 
@@ -246,8 +270,10 @@ def _pending_state_raw(*, pending: bool, settled: bool, **over) -> bytes:
     return encode(["(bytes)"], [(inner,)])
 
 
-# The pilot reader's answer: 18 words where the released reader returns 23.
+# The pilot reader's answer: 18 words.
 PILOT_PENDING_STATE_RAW = encode(["(bytes)"], [(b"\x00" * 18 * 32,)])
+# The 2026-10-21 release's reader answers 23 words.
+EARLIER_PENDING_STATE_RAW = encode(["(bytes)"], [(b"\x00" * 23 * 32,)])
 
 
 class TestUniversalRead:
@@ -282,20 +308,39 @@ class TestUniversalRead:
             True,
         )
         assert state.payload_hash == b"\x30" * 32
+        assert state.effect_rewards_manager == REWARDS_MANAGER
+        assert state.effect_rewards_update_balance_timestamp == 1_790_600_000
+        assert (state.expected_rewards_raw_sum, state.expected_rewards_vested_sum) == (
+            15_400_000,
+            15_300_000,
+        )
+        assert (
+            state.effect_rewards_transferred_tokens,
+            state.effect_rewards_last_update_balance,
+        ) == (7, 900_000)
 
-    def test_the_released_payload_is_twenty_three_words(self):
-        """The pilot reader returned 18 words; decoding the released 23 with
-        the pilot layout passed silently and read the L1 block as 0."""
+    def test_the_released_payload_is_twenty_nine_words(self):
+        """Decoding a longer payload with a shorter layout passes silently
+        and misreads the trailing fields, so the length is pinned."""
         inner = encode(
             [PENDING_STATE_TYPE],
             [(_pending_action(), True, False, 1, 2, True)],
         )
-        assert len(inner) == 23 * 32
+        assert len(inner) == 29 * 32
 
-    def test_the_earlier_eighteen_word_payload_is_refused_by_name(self):
+    @pytest.mark.parametrize(
+        ("raw", "size"),
+        [(PILOT_PENDING_STATE_RAW, 576), (EARLIER_PENDING_STATE_RAW, 736)],
+        ids=["pilot", "earlier"],
+    )
+    def test_an_earlier_payload_is_refused_by_name(self, raw, size):
         ctx = _ctx()
-        ctx.call.return_value = PILOT_PENDING_STATE_RAW
-        with pytest.raises(UnsupportedContractVersionError, match="576 bytes"):
+        ctx.call.return_value = raw
+        with pytest.raises(
+            UnsupportedContractVersionError,
+            match=f"{size} bytes, not the 928 of the released reader "
+            r"\(0x43bfe673E7305CDF6cfF85f38117563A41683305\)",
+        ):
             HyperCorePendingReader(VAULT, READER).pending_state().call(ctx)
 
     @pytest.mark.parametrize(
@@ -383,6 +428,50 @@ def test_convert_to_wad_int_rounds_like_ipor_math(value, decimals, expected):
     assert convert_to_wad_int(value, decimals) == expected
 
 
+_INT256_MAX = (1 << 255) - 1
+
+
+@pytest.mark.parametrize(
+    ("value", "decimals"),
+    [
+        (_INT256_MAX // 10**4 + 1, 14),
+        (-(_INT256_MAX // 10**4 + 1), 14),
+        (-(1 << 255), 6),
+    ],
+)
+def test_convert_to_wad_int_overflow_raises_like_ipor_math(value, decimals):
+    with pytest.raises(HyperCoreValuationError, match="overflow"):
+        convert_to_wad_int(value, decimals)
+
+
+@pytest.mark.parametrize("decimals", [19, 36])
+def test_convert_to_wad_int_refuses_int256_min_scaled_down(decimals):
+    # IporMath.divisionInt reverts MathOverflow on type(int256).min.
+    with pytest.raises(HyperCoreValuationError, match="overflow"):
+        convert_to_wad_int(-(1 << 255), decimals)
+
+
+def test_convert_to_wad_int_scales_down_by_the_largest_int256_power_of_ten():
+    # 10**76 is the largest power of ten int256 holds: 94 decimals.
+    assert convert_to_wad_int(10**76, 94) == 1
+    assert convert_to_wad_int(-(10**76), 94) == -1
+    assert convert_to_wad_int(5 * 10**75, 94) == 1
+
+
+@pytest.mark.parametrize("decimals", [95, 96, 200])
+def test_convert_to_wad_int_refuses_a_divisor_past_int256(decimals):
+    # At 95 the contract's int256(10**77) wraps negative; from 96 on 10**(d-18)
+    # overflows uint256 and reverts. Neither is a value the SDK can report.
+    with pytest.raises(HyperCoreValuationError, match="overflow"):
+        convert_to_wad_int(1, decimals)
+
+
+def test_convert_to_wad_int_accepts_the_largest_scalable_value():
+    value = _INT256_MAX // 10**4
+    assert convert_to_wad_int(value, 14) == value * 10**4
+    assert convert_to_wad_int(-value, 14) == -value * 10**4
+
+
 @pytest.mark.parametrize(("sz_decimals", "expected"), [(0, 6), (5, 1), (6, 0)])
 def test_perp_px_decimals(sz_decimals, expected):
     assert perp_px_decimals(sz_decimals) == expected
@@ -392,6 +481,32 @@ def test_perp_px_decimals(sz_decimals, expected):
 def test_perp_px_decimals_rejects_out_of_range(sz_decimals):
     with pytest.raises(ValueError, match="sz_decimals"):
         perp_px_decimals(sz_decimals)
+
+
+@pytest.mark.parametrize(
+    ("value", "decimals", "places", "expected"),
+    [
+        (1_234_567, 6, 6, "1.234567"),
+        (5, 7, 6, "0.000001"),  # a tie rounds away from zero
+        (-5, 7, 6, "-0.000001"),
+        (25, 7, 6, "0.000003"),  # half to even would give 0.000002
+        (4, 7, 6, "0.000000"),
+        (-4, 7, 6, "0.000000"),  # rounds to zero: no sign
+        (-1_500_000, 6, 6, "-1.500000"),
+        (12, 2, 6, "0.120000"),  # places above decimals
+        (1_235, 3, 2, "1.24"),  # places below decimals
+        (2**60 + 1, 0, 6, "1152921504606846977.000000"),  # past 2**53
+        (7, 1, 0, "1"),
+    ],
+)
+def test_format_fixed(value, decimals, places, expected):
+    assert format_fixed(value, decimals, places) == expected
+
+
+def test_format_fixed_keeps_digits_a_float_loses():
+    value = 2**60 + 1
+    assert format_fixed(value, 6) == "1152921504606.846977"
+    assert f"{value / 10**6:.6f}" != "1152921504606.846977"
 
 
 def _universal_read(
@@ -413,11 +528,15 @@ def _vault_state_handler(
     exists: bool = True,
     substrates: list[bytes] | None = None,
     xyz_value: int = XYZ_ACCOUNT_VALUE,
+    native_value: int = 0,
+    spot_total: int = SPOT_TOTAL,
     price: tuple[int, int] | BaseException = USDC_PRICE,
+    asset_prices: dict[str, tuple[int, int]] | None = None,
     pending_action: dict[str, object] | None = None,
     pending_payload: bytes | None = None,
 ):
     """eth_call double for the vault, the oracle and the precompiles;
+    ``asset_prices`` overrides ``price`` per EVM asset,
     ``pending_action`` overrides fields of the reader's pending action, and
     ``pending_payload`` replaces the reader's whole answer."""
     words = SUBSTRATES if substrates is None else substrates
@@ -434,11 +553,17 @@ def _vault_state_handler(
     }
 
     def margin(data: bytes) -> bytes:
-        value = {0: 0, 1: xyz_value}[int.from_bytes(data[:32], "big")]
+        value = {0: native_value, 1: xyz_value}[int.from_bytes(data[:32], "big")]
         return encode(["int64", "uint64", "uint64", "int64"], [value, 0, 0, value])
 
     def asset_price(data: bytes) -> bytes:
         assert data[:4] == _selector("getAssetPrice(address)")
+        (asset,) = decode(["address"], data[4:])
+        if asset_prices and Web3.to_checksum_address(asset) in asset_prices:
+            return encode(
+                ["uint256", "uint256"],
+                list(asset_prices[Web3.to_checksum_address(asset)]),
+            )
         if isinstance(price, BaseException):
             raise price
         return encode(["uint256", "uint256"], list(price))
@@ -453,7 +578,7 @@ def _vault_state_handler(
         VAULT: lambda data: vault_views[data[:4]](data),
         CORE_USER_EXISTS_PRECOMPILE: lambda _d: encode(["bool"], [exists]),
         ACCOUNT_MARGIN_SUMMARY_PRECOMPILE: margin,
-        SPOT_BALANCE_PRECOMPILE: lambda _d: encode(["uint64"] * 3, [SPOT_TOTAL, 0, 0]),
+        SPOT_BALANCE_PRECOMPILE: lambda _d: encode(["uint64"] * 3, [spot_total, 0, 0]),
         TOKEN_INFO_PRECOMPILE: lambda _d: encode(
             ["(string,uint64[],uint64,address,address,uint8,uint8,int8)"], [TOKEN_INFO]
         ),
@@ -467,6 +592,21 @@ def _vault_state_handler(
         return responders[to](bytes(data))
 
     return handler
+
+
+# The SpotToken grant of SUBSTRATES with a reserved bit (data bit 224) set.
+_INVALID_SPOT_TOKEN = (int.from_bytes(SUBSTRATES[0], "big") | 1 << 224).to_bytes(
+    32, "big"
+)
+# Config key 13, one past NavZeroBaselineCapUsd6.
+_UNKNOWN_CONFIG_KEY = bytes.fromhex(
+    "050d000000000000000000000000000000000000000000000000000000000001"
+)
+# A second PerpDexIds grant beside the one in SUBSTRATES.
+_DUPLICATE_PERP_DEX_IDS = HyperCoreSubstrates.config(HyperCoreConfigKey.PERP_DEX_IDS, 2)
+# A second spot token, at another index and with its own oracle key.
+OTHER_ASSET = Web3.to_checksum_address("0x" + "0a" * 20)
+_OTHER_SPOT_TOKEN = HyperCoreSubstrates.spot_token(HyperCoreTokenIndex(7), OTHER_ASSET)
 
 
 class TestNavIdentity:
@@ -486,12 +626,205 @@ class TestNavIdentity:
         assert nav.native_perp is not None and nav.native_perp.value_wad == 0
         (xyz,) = nav.hip3
         assert (xyz.dex, xyz.account_value) == (1, XYZ_ACCOUNT_VALUE)
+        # USDC at exactly 1.0: the perp equity's wad value is its USDC amount.
+        assert nav.perp_price == Price(USDC, Amount(10**8), Decimals(8))
+        assert xyz.value_wad == XYZ_ACCOUNT_VALUE * 10**12
         assert nav.value_wad == 8_245_000_000_000_000 + XYZ_ACCOUNT_VALUE * 10**12
         assert nav.balance_wad == nav.value_wad
 
-    def test_a_vault_without_a_core_account_values_at_zero(self):
+    def test_perp_equity_is_priced_through_the_usdc_oracle(self):
         ctx = _ctx()
-        ctx.call.side_effect = multicall_aware(_vault_state_handler(exists=False))
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(price=(99_980_000, 8))
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        (usdc,) = nav.spot
+        (xyz,) = nav.hip3
+        # Spot: 8 wei + 8 price decimals -> wad; perp: 6 + 8 -> wad.
+        spot_wad = SPOT_TOTAL * 99_980_000 * 10**2
+        xyz_wad = XYZ_ACCOUNT_VALUE * 99_980_000 * 10**4
+        assert usdc.value_wad == spot_wad
+        assert xyz.value_wad == xyz_wad
+        assert nav.value_wad == spot_wad + xyz_wad
+
+    def test_offsetting_perp_legs_count_as_zero_without_a_usdc_price(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=XYZ_ACCOUNT_VALUE,
+                xyz_value=-XYZ_ACCOUNT_VALUE,
+                spot_total=0,
+                price=ContractLogicError("no source"),
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.value_wad == 0
+        assert nav.perp_price is None
+        assert nav.native_perp is not None and nav.native_perp.value_wad == 0
+
+    def test_cancelling_perp_legs_value_at_zero_whatever_their_display_size(self):
+        # The library prices only the summed equity, which is 0 here: it
+        # returns before the price. Each leg alone would overflow at wad.
+        price = _INT256_MAX // 10**4 + 1
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=1, xyz_value=-1, spot_total=0, price=(price, 8)
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.value_wad == 0
+        assert nav.native_perp is not None
+        assert nav.native_perp.value_wad == price * 10**4
+        (xyz,) = nav.hip3
+        assert xyz.value_wad == -price * 10**4
+
+    def test_partly_cancelling_perp_legs_value_only_their_sum(self):
+        # 2 - 1 = 1 USD6 of equity fits int256 at wad; the 2 USD6 leg does not.
+        price = _INT256_MAX // (2 * 10**4) + 1
+        assert price * 10**4 <= _INT256_MAX < 2 * price * 10**4
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=2, xyz_value=-1, spot_total=0, price=(price, 8)
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.value_wad == price * 10**4
+        assert nav.native_perp is not None
+        assert nav.native_perp.value_wad == 2 * price * 10**4
+
+    def test_offsetting_perp_legs_show_their_priced_values(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=XYZ_ACCOUNT_VALUE,
+                xyz_value=-XYZ_ACCOUNT_VALUE,
+                spot_total=0,
+                price=(99_980_000, 8),
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.value_wad == 0
+        assert nav.native_perp is not None
+        xyz_wad = XYZ_ACCOUNT_VALUE * 99_980_000 * 10**4
+        assert nav.native_perp.value_wad == xyz_wad
+        assert [leg.value_wad for leg in nav.hip3] == [-xyz_wad]
+
+    def test_perp_equity_is_priced_once_on_the_sum(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=1, xyz_value=1, spot_total=0, price=(500_000, 18)
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        # 6 + 18 decimals -> wad divides by 10**6: each leg's 0.5 rounds up
+        # to 1, while the sum, 1.0, stays 1.
+        assert nav.native_perp is not None
+        legs = [nav.native_perp, *nav.hip3]
+        assert [leg.value_wad for leg in legs] == [1, 1]
+        assert nav.value_wad == 1
+
+    def test_perp_equity_without_a_usdc_grant_counts_as_zero(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(substrates=SUBSTRATES[1:])
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert (nav.spot, nav.perp_price, nav.value_wad) == ((), None, 0)
+        (xyz,) = nav.hip3
+        assert (xyz.account_value, xyz.value_wad) == (XYZ_ACCOUNT_VALUE, 0)
+
+    def test_perp_equity_is_priced_at_token_0_whatever_the_grant_order(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                substrates=[_OTHER_SPOT_TOKEN, *SUBSTRATES],
+                spot_total=0,
+                asset_prices={OTHER_ASSET: (3 * 10**8, 8)},
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.perp_price == Price(USDC, Amount(10**8), Decimals(8))
+        assert nav.value_wad == XYZ_ACCOUNT_VALUE * 10**12
+
+    def test_perp_equity_beside_only_another_spot_token_counts_as_zero(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                substrates=[_OTHER_SPOT_TOKEN, *SUBSTRATES[1:]],
+                spot_total=0,
+                asset_prices={OTHER_ASSET: (3 * 10**8, 8)},
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert (nav.perp_price, nav.value_wad) == (None, 0)
+        assert [leg.token_index for leg in nav.spot] == [7]
+
+    @pytest.mark.parametrize(
+        ("price", "match"),
+        [
+            (ContractLogicError("no source"), f"prices no {USDC} \\(token 0\\) for"),
+            ((0, 8), f"prices no {USDC} \\(token 0\\) for"),
+            (
+                (((1 << 255) - 1) // XYZ_ACCOUNT_VALUE + 1, 8),
+                "price overflow for token 0",
+            ),
+        ],
+    )
+    def test_unpriceable_perp_equity_raises_like_the_library(self, price, match):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(spot_total=0, price=price)
+        )
+        with pytest.raises(HyperCoreValuationError, match=match):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_a_price_just_below_the_overflow_bound_is_accepted(self):
+        bound = ((1 << 255) - 1) // XYZ_ACCOUNT_VALUE
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(spot_total=0, price=(bound, 18))
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        # 6 + 18 decimals down to wad, rounding half up as IporMath does.
+        quotient, remainder = divmod(XYZ_ACCOUNT_VALUE * bound, 10**6)
+        assert nav.value_wad == quotient + (2 * remainder >= 10**6)
+
+    def test_perp_equity_that_overflows_on_the_wad_scaling_raises(self):
+        # 6 + 8 decimals scale up by 1e4 to wad: the product fits int256, its
+        # wad value does not, where IporMath.convertToWadInt reverts MathOverflow.
+        price = ((1 << 255) - 1) // (XYZ_ACCOUNT_VALUE * 10**4) + 1
+        assert price * XYZ_ACCOUNT_VALUE <= (1 << 255) - 1
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(spot_total=0, price=(price, 8))
+        )
+        with pytest.raises(HyperCoreValuationError, match="overflow"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_a_nav_sum_that_leaves_int256_raises(self):
+        # Each leg fits int256, their sum does not: the library's checked
+        # `value +=` reverts there.
+        spot_scale, perp_scale = SPOT_TOTAL * 10**2, XYZ_ACCOUNT_VALUE * 10**4
+        price = _INT256_MAX // (spot_scale + perp_scale) + 1
+        assert max(spot_scale, perp_scale) * price <= _INT256_MAX
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(_vault_state_handler(price=(price, 8)))
+        with pytest.raises(HyperCoreValuationError, match="overflow"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_a_vault_without_a_core_account_values_at_zero(self):
+        handler = _vault_state_handler(exists=False)
+        targets: list[str] = []
+
+        def recording(to: str, data: bytes) -> bytes:
+            targets.append(to)
+            return handler(to, data)
+
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(recording)
         nav = read_hypercore_nav(ctx, VAULT, MARKET)
         assert (nav.core_user_exists, nav.spot, nav.hip3, nav.value_wad) == (
             False,
@@ -499,7 +832,57 @@ class TestNavIdentity:
             (),
             0,
         )
-        assert nav.native_perp is None
+        assert nav.native_perp is None and nav.perp_price is None
+        assert ACCOUNT_MARGIN_SUMMARY_PRECOMPILE not in targets
+
+    def test_an_invalid_spot_token_grant_raises(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(substrates=[_INVALID_SPOT_TOKEN, *SUBSTRATES[1:]])
+        )
+        with pytest.raises(HyperCoreValuationError, match="invalid SpotToken"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_an_invalid_spot_token_grant_without_a_core_account_values_at_zero(self):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                exists=False, substrates=[_INVALID_SPOT_TOKEN, *SUBSTRATES[1:]]
+            )
+        )
+        assert read_hypercore_nav(ctx, VAULT, MARKET).value_wad == 0
+
+    @pytest.mark.parametrize("exists", [True, False])
+    @pytest.mark.parametrize(
+        ("word", "match"),
+        [
+            (_UNKNOWN_CONFIG_KEY, "invalid Config"),
+            (_DUPLICATE_PERP_DEX_IDS, "duplicate PerpDexIds"),
+        ],
+    )
+    def test_an_invalid_config_grant_raises_before_the_account_check(
+        self, exists, word, match
+    ):
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(exists=exists, substrates=[*SUBSTRATES, word])
+        )
+        with pytest.raises(HyperCoreValuationError, match=match):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_a_failed_native_perp_read_raises(self):
+        handler = _vault_state_handler()
+
+        def failing_native_margin(to: str, data: bytes) -> bytes:
+            dex = int.from_bytes(data[:32], "big")
+            if to == ACCOUNT_MARGIN_SUMMARY_PRECOMPILE and dex == NATIVE_PERP_DEX:
+                raise ContractLogicError("precompile failed")
+            return handler(to, data)
+
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(failing_native_margin)
+        with pytest.raises(HyperCoreValuationError, match="dex 0"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
 
     def test_negative_equity_is_the_contracts_revert(self):
         ctx = _ctx()

@@ -13,6 +13,7 @@ an output change is intended (see `tests/_golden.py`).
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -371,6 +372,7 @@ def _hypercore() -> HyperCoreVaultState:
         ),
         native_perp=HyperCorePerpLeg(0, 0, 0),
         hip3=(HyperCorePerpLeg(1, -5, -5 * 10**12),),
+        perp_price=Price(ASSET, Amount(10**8), Decimals(8)),
         value_wad=8_245_000_000_000_000 - 5 * 10**12,
     )
     return HyperCoreVaultState(
@@ -393,6 +395,12 @@ def _hypercore() -> HyperCoreVaultState:
             timeout_at=0,
             expected_balance=0,
             last_order_l1_block=0,
+            effect_rewards_manager=Web3.to_checksum_address("0x" + "00" * 20),
+            effect_rewards_update_balance_timestamp=0,
+            expected_rewards_raw_sum=0,
+            expected_rewards_vested_sum=0,
+            effect_rewards_transferred_tokens=0,
+            effect_rewards_last_update_balance=0,
             pending=False,
             settled=True,
             current_l1_block=1_168_823_034,
@@ -536,12 +544,30 @@ def _term_finance_vault() -> tuple[VaultData, _Chain]:
     return data, _Chain(market_balances={market: 0})
 
 
+def _hypercore_unpriced_vault() -> tuple[VaultData, _Chain]:
+    """The clean vault with perp equity on HyperCore and no SpotToken(0)
+    grant: the perp legs carry no price."""
+    data, chain = _clean_vault()
+    state = _hypercore()
+    nav = replace(
+        state.nav,
+        spot=(),
+        native_perp=HyperCorePerpLeg(0, 7_000_000, 0),
+        hip3=(HyperCorePerpLeg(1, -5, 0),),
+        perp_price=None,
+        value_wad=0,
+    )
+    data.hypercore = replace(state, nav=nav, balance_fuse_value_wad=0)
+    return data, chain
+
+
 SCENARIOS = {
     "rich": _rich_vault,
     "clean": _clean_vault,
     "full": _full_vault,
     "deployment_error": _deployment_error_vault,
     "term_finance": _term_finance_vault,
+    "hypercore_unpriced": _hypercore_unpriced_vault,
 }
 
 NAMES = {

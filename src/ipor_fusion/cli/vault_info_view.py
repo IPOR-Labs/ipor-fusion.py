@@ -27,11 +27,17 @@ from ipor_fusion.core.access import RoleAccountJson
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import RecipientFee
 from ipor_fusion.explorer import get_contract_name
-from ipor_fusion.readers.hypercore import HyperCorePendingState
+from ipor_fusion.readers.hypercore import (
+    USD6_DECIMALS,
+    WAD_DECIMALS,
+    HyperCorePendingState,
+    HyperCorePerpLeg,
+    format_fixed,
+)
 from ipor_fusion.substrates import (
     format_market_label,
 )
-from ipor_fusion.types import ZERO_ADDRESS, ChainId, PlasmaVaultAddress, Shares
+from ipor_fusion.types import ZERO_ADDRESS, ChainId, PlasmaVaultAddress, Price, Shares
 from ipor_fusion.validation import (
     validate_vault_state,
 )
@@ -44,7 +50,6 @@ from ipor_fusion.vault_info import (
     _role_accounts_json,
     _unix_to_iso,
     _wad_to_percent,
-    _wad_to_usd,
     build_vault_info_json,
 )
 
@@ -312,32 +317,43 @@ def _print_hypercore(data: VaultData) -> None:
         fuse_text = "unavailable"
     else:
         verdict = "match" if state.nav_matches_balance_fuse else "MISMATCH"
-        fuse_text = f"{_wad_to_usd(state.balance_fuse_value_wad):.6f} USD ({verdict})"
+        fuse_value = format_fixed(state.balance_fuse_value_wad, WAD_DECIMALS)
+        fuse_text = f"{fuse_value} USD ({verdict})"
     click.echo(
-        f"  NAV: {_wad_to_usd(nav.value_wad):.6f} USD | balance fuse: {fuse_text}"
+        f"  NAV: {format_fixed(nav.value_wad, WAD_DECIMALS)} USD"
+        f" | balance fuse: {fuse_text}"
     )
     for leg in nav.spot:
         price = f"{leg.price.readable():.4f} USD" if leg.price else "unpriced"
         click.echo(
             f"  Spot token {leg.token_index} ({leg.evm_asset}): {leg.total} wei"
             f" ({leg.wei_decimals} dec), hold {leg.hold}, @ {price}"
-            f" = {_wad_to_usd(leg.value_wad):.6f} USD"
+            f" = {format_fixed(leg.value_wad, WAD_DECIMALS)} USD"
         )
     if nav.native_perp is not None:
         click.echo(
-            f"  Native perp (dex 0): {_wad_to_usd(nav.native_perp.value_wad):.6f} USD"
+            _perp_leg_line("Native perp (dex 0)", nav.native_perp, nav.perp_price)
         )
     for leg in nav.hip3:
-        click.echo(f"  HIP-3 dex {leg.dex}: {_wad_to_usd(leg.value_wad):.6f} USD")
+        click.echo(_perp_leg_line(f"HIP-3 dex {leg.dex}", leg, nav.perp_price))
     for pm in state.perp_markets:
         reduce_only = "required" if pm.reduce_only_required else "optional"
+        cap = pm.max_notional_usd6 / 10**USD6_DECIMALS
         click.echo(
             f"  Perp market {pm.coin or '?'} (asset {pm.asset}, dex {pm.dex},"
-            f" read index {pm.read_index}): cap {pm.max_notional_usd6 / 10**6:,.2f} USD,"
+            f" read index {pm.read_index}): cap {cap:,.2f} USD,"
             f" reduce-only {reduce_only}"
         )
     _print_hypercore_pending(state.pending)
     click.echo()
+
+
+def _perp_leg_line(label: str, leg: HyperCorePerpLeg, price: Price | None) -> str:
+    amount = f"  {label}: {format_fixed(leg.account_value, USD6_DECIMALS)} USDC"
+    if price is None:
+        return f"{amount} @ unpriced"
+    value = format_fixed(leg.value_wad, WAD_DECIMALS)
+    return f"{amount} @ {price.readable():.4f} USD = {value} USD"
 
 
 def _print_hypercore_pending(pending: HyperCorePendingState | None) -> None:
@@ -354,6 +370,12 @@ def _print_hypercore_pending(pending: HyperCorePendingState | None) -> None:
             f"  Pending action: {last} (id {pending.action_id}) until"
             f" {_unix_to_iso(pending.pending_until)}; L1 block {pending.current_l1_block}"
         )
+        if pending.effect_rewards_manager != ZERO_ADDRESS:
+            click.echo(
+                f"    Rewards binding: manager {pending.effect_rewards_manager},"
+                f" expected raw sum {pending.expected_rewards_raw_sum},"
+                f" vested sum {pending.expected_rewards_vested_sum}"
+            )
     else:
         click.echo(
             f"  Pending action: none (last {last} settled); L1 block {pending.current_l1_block}"

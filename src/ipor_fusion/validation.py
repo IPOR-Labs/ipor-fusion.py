@@ -30,8 +30,15 @@ from ipor_fusion.fuse_whitelist import (
     fuse_whitelist_for_chain,
     fuse_whitelist_issues,
 )
+from ipor_fusion.fuses.hypercore import USDC_TOKEN_INDEX
 from ipor_fusion.market_ids import IporFusionMarkets
-from ipor_fusion.readers.hypercore import HyperCoreVaultState
+from ipor_fusion.readers.hypercore import (
+    USD6_DECIMALS,
+    WAD_DECIMALS,
+    HyperCoreNav,
+    HyperCoreVaultState,
+    format_fixed,
+)
 from ipor_fusion.readers.lending_health import VaultLendingHealth
 from ipor_fusion.substrates import decode_substrate, format_market_label
 from ipor_fusion.types import (
@@ -532,13 +539,19 @@ class _HyperCoreSnapshot(Protocol):
 
 
 def _hypercore_findings(state: VaultState) -> list[Finding]:
+    if not isinstance(state, _HyperCoreSnapshot) or state.hypercore is None:
+        return []
+    return [
+        *_hypercore_nav_findings(state.hypercore),
+        *_hypercore_perp_findings(state.hypercore.nav),
+    ]
+
+
+def _hypercore_nav_findings(hypercore: HyperCoreVaultState) -> list[Finding]:
     """The balance fuse against the SDK's valuation. ``balanceOf()`` returns
     the value cached at enqueue while an action is pending and the live NAV
     otherwise, so the expected figure depends on the pending state; with any
     of the three unread there is nothing to compare (an incomplete read)."""
-    if not isinstance(state, _HyperCoreSnapshot) or state.hypercore is None:
-        return []
-    hypercore = state.hypercore
     fuse_value, pending = hypercore.balance_fuse_value_wad, hypercore.pending
     if fuse_value is None or pending is None:
         return []
@@ -547,8 +560,8 @@ def _hypercore_findings(state: VaultState) -> list[Finding]:
     else:
         expected, source = hypercore.nav.value_wad, "the live NAV"
     line = (
-        f"HyperCore balance fuse {fuse_value / 10**18:.6f} USD vs {source} "
-        f"{expected / 10**18:.6f} USD"
+        f"HyperCore balance fuse {format_fixed(fuse_value, WAD_DECIMALS)} USD "
+        f"vs {source} {format_fixed(expected, WAD_DECIMALS)} USD"
     )
     if fuse_value == expected:
         return [Finding("hypercore_nav", "ok", line)]
@@ -559,6 +572,26 @@ def _hypercore_findings(state: VaultState) -> list[Finding]:
             f"WARNING — {line} (fuse - expected = {fuse_value - expected} wad): "
             "the SDK's valuation and the contract disagree; "
             "investigate before relying on totalAssets",
+        )
+    ]
+
+
+def _hypercore_perp_findings(nav: HyperCoreNav) -> list[Finding]:
+    """``HyperCoreValuationLib`` counts the summed perp equity as 0 without a
+    ``SpotToken(0)`` grant to price it. The NAV keeps a spot leg for every
+    grant, also at zero balance, so a missing leg is a missing grant."""
+    equity = sum(
+        leg.account_value for leg in (nav.native_perp, *nav.hip3) if leg is not None
+    )
+    if equity == 0 or any(leg.token_index == USDC_TOKEN_INDEX for leg in nav.spot):
+        return []
+    return [
+        Finding(
+            "hypercore_perp_uncounted",
+            "warning",
+            f"WARNING — HyperCore perp equity {format_fixed(equity, USD6_DECIMALS)} "
+            "USDC is left out of the HyperCore NAV and totalAssets: the vault "
+            "has no SpotToken(0) grant to price it",
         )
     ]
 

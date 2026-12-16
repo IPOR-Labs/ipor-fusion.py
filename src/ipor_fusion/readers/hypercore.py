@@ -13,7 +13,9 @@ exposes:
 - the NAV identity ``HyperCoreValuationLib.liveValueWad`` computes inside
   ``HyperCoreBalanceFuse.balanceOf``: the granted spot tokens at the oracle
   price plus the signed ``accountValue`` of the native perp dex and of every
-  HIP-3 dex the ``PerpDexIds`` config enables.
+  HIP-3 dex the ``PerpDexIds`` config enables, summed in USDC units and
+  priced through the oracle key of the ``SpotToken(0)`` grant (without that
+  grant, perp equity counts as 0).
 
 Every read runs at ``ctx.default_block``; pin it to compare
 :func:`read_hypercore_nav` with :meth:`PlasmaVault.balance_fuse_value` at one
@@ -50,6 +52,7 @@ from ipor_fusion.errors import (
 from ipor_fusion.fuses.hypercore import (
     NATIVE_PERP_DEX,
     SUPPORTED_HIP3_DEXES,
+    USDC_TOKEN_INDEX,
     perp_dex_of,
     precompile_index_of,
 )
@@ -85,17 +88,18 @@ HYPEREVM_CHAIN_ID = ChainId(999)
 #: serves every vault of the released contracts build.
 HYPERCORE_PENDING_READERS: dict[ChainId, ChecksumAddress] = {
     HYPEREVM_CHAIN_ID: Web3.to_checksum_address(
-        "0x1EFFb12434f5fb59a636C54D8CBaC93b13DF1A9E"
+        "0x43bfe673E7305CDF6cfF85f38117563A41683305"
     ),
 }
 WAD_DECIMALS = 18
-#: ``accountMarginSummary`` reports USD with 6 decimals.
+#: ``accountMarginSummary`` reports amounts in USDC units with 6 decimals.
 USD6_DECIMALS = 6
 #: The most decimals a perp price can carry: Hyperliquid's ``MAX_DECIMALS``,
 #: which is 6 for perps (8 for spot). A perp's price has
 #: ``PERP_MAX_DECIMALS - szDecimals`` decimals (:func:`perp_px_decimals`).
 PERP_MAX_DECIMALS = 6
 _INT256_MAX = (1 << 255) - 1
+_INT256_MIN = -(1 << 255)
 
 
 def _precompile(index: int) -> ChecksumAddress:
@@ -138,6 +142,22 @@ def perp_px_decimals(sz_decimals: Decimals) -> Decimals:
     return Decimals(PERP_MAX_DECIMALS - sz_decimals)
 
 
+def format_fixed(value: int, decimals: int, places: int = 6) -> str:
+    """``value / 10**decimals`` with exactly ``places`` digits after the point,
+    rounded half away from zero, in integer arithmetic (``:.6f`` goes through a
+    float and loses digits past 2**53). A result of zero carries no sign."""
+    if places >= decimals:
+        scaled = abs(value) * 10 ** (places - decimals)
+    else:
+        unit = 10 ** (decimals - places)
+        scaled, remainder = divmod(abs(value), unit)
+        if 2 * remainder >= unit:
+            scaled += 1
+    sign = "-" if value < 0 and scaled else ""
+    whole, fraction = divmod(scaled, 10**places)
+    return f"{sign}{whole}.{fraction:0{places}d}" if places else f"{sign}{whole}"
+
+
 @dataclass(frozen=True, slots=True)
 class HyperCoreSpotBalance:
     """``spotBalance`` precompile result, all in Core wei of the token."""
@@ -149,7 +169,7 @@ class HyperCoreSpotBalance:
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreAccountMarginSummary:
-    """``accountMarginSummary`` precompile result, USD with 6 decimals;
+    """``accountMarginSummary`` precompile result, USDC units with 6 decimals;
     ``account_value`` and ``raw_usd`` are signed."""
 
     account_value: int
@@ -418,11 +438,24 @@ class HyperCorePendingState:
     and the predicates the pre-hooks apply.
 
     Only ``pending`` and ``settled`` are authoritative: a settled action keeps
-    its fields until the next enqueue. A transfer with an effect settles once
-    the window has passed and the Core L1 block moved past the enqueue, and
-    then only when the expected balance is observed (``expected_balance`` of
-    ``effect_token_index`` on Core spot, or of ``effect_evm_asset`` on the
-    EVM) or ``timeout_at`` has passed.
+    its fields until a pre-hook's ``settleIfReady()`` clears every field of
+    the record except ``action_nonce`` and ``last_order_l1_block``. A
+    transfer with an effect settles once the window has passed and the Core
+    L1 block moved past the enqueue, and then only when the expected balance
+    is observed (``expected_balance`` of ``effect_token_index`` on Core spot,
+    or of ``effect_evm_asset`` on the EVM) or ``timeout_at`` has passed.
+
+    The ``effect_rewards_*`` and ``expected_rewards_*`` fields are non-zero
+    only for a Core -> EVM bridge of the vault's underlying sent while a
+    rewards manager is set. ``effect_rewards_manager`` is that manager;
+    ``expected_rewards_raw_sum`` and ``expected_rewards_vested_sum`` are
+    thresholds like ``expected_balance``; the other three
+    ``effect_rewards_*`` fields are the manager's ``getVestingData()`` at
+    send.
+
+    With ``l1_block_available`` false and a record present, the reader does
+    not evaluate the predicates and reports ``pending`` true and ``settled``
+    false, as the pre-hooks keep the vault blocked then.
     """
 
     pending_until: Timestamp
@@ -439,6 +472,12 @@ class HyperCorePendingState:
     timeout_at: Timestamp
     expected_balance: int
     last_order_l1_block: int
+    effect_rewards_manager: ChecksumAddress
+    effect_rewards_update_balance_timestamp: Timestamp
+    expected_rewards_raw_sum: int
+    expected_rewards_vested_sum: int
+    effect_rewards_transferred_tokens: int
+    effect_rewards_last_update_balance: int
     pending: bool
     settled: bool
     current_l1_block: int
@@ -450,7 +489,8 @@ class HyperCorePendingState:
 # block, refreshing) keep their slots and are never written.
 _PENDING_ACTION_TYPE = (
     "(uint64,uint64,uint64,uint8,uint8,uint8,uint64,uint24,bytes32,bool,uint256,"
-    "uint256,uint8,uint64,address,uint64,uint256,uint64)"
+    "uint256,uint8,uint64,address,uint64,uint256,uint64,"
+    "address,uint32,uint256,uint256,uint128,uint128)"
 )
 PENDING_STATE_TYPE = f"({_PENDING_ACTION_TYPE},bool,bool,uint64,uint64,bool)"
 _PENDING_STATE_SELECTOR = function_signature_to_4byte_selector("pendingState()")
@@ -459,7 +499,7 @@ _IS_ORDER_IN_FLIGHT_SELECTOR = function_signature_to_4byte_selector("isOrderInFl
 
 _PendingAction = tuple[
     int, int, int, int, int, int, int, int, bytes, bool, int, int,
-    int, int, str, int, int, int,
+    int, int, str, int, int, int, str, int, int, int, int, int,
 ]  # fmt: skip
 
 
@@ -486,6 +526,12 @@ def _decode_pending_state(
         timeout_at,
         expected_balance,
         last_order_l1_block,
+        effect_rewards_manager,
+        effect_rewards_update_balance_timestamp,
+        expected_rewards_raw_sum,
+        expected_rewards_vested_sum,
+        effect_rewards_transferred_tokens,
+        effect_rewards_last_update_balance,
     ) = state
     return HyperCorePendingState(
         pending_until=Timestamp(pending_until),
@@ -502,6 +548,14 @@ def _decode_pending_state(
         timeout_at=Timestamp(timeout_at),
         expected_balance=expected_balance,
         last_order_l1_block=last_order_l1_block,
+        effect_rewards_manager=Web3.to_checksum_address(effect_rewards_manager),
+        effect_rewards_update_balance_timestamp=Timestamp(
+            effect_rewards_update_balance_timestamp
+        ),
+        expected_rewards_raw_sum=expected_rewards_raw_sum,
+        expected_rewards_vested_sum=expected_rewards_vested_sum,
+        effect_rewards_transferred_tokens=effect_rewards_transferred_tokens,
+        effect_rewards_last_update_balance=effect_rewards_last_update_balance,
         pending=bool(pending),
         settled=bool(settled),
         current_l1_block=l1_block,
@@ -510,7 +564,7 @@ def _decode_pending_state(
     )
 
 
-_PENDING_STATE_SIZE = 23 * 32
+_PENDING_STATE_SIZE = 29 * 32
 
 
 def _decode_pending_payload(data: bytes) -> HyperCorePendingState:
@@ -549,7 +603,7 @@ class HyperCorePendingReader:
 
     def pending_state(self) -> Call[HyperCorePendingState]:
         """Raises ``UnsupportedContractVersionError`` unless the payload is the
-        released reader's 23 words. An action class or effect kind the SDK
+        released reader's 29 words. An action class or effect kind the SDK
         does not know decodes to an ``UNKNOWN_<n>`` pseudo-member."""
         return self._pending_state_payload().map(_decode_pending_payload)
 
@@ -576,10 +630,9 @@ class HyperCorePendingReader:
         )
 
 
-def convert_to_wad_int(value: int, decimals: int) -> int:
-    """``IporMath.convertToWadInt``: rescale a signed ``decimals``-decimal
-    integer to 18 decimals, rounding a division half up (ties toward
-    +infinity: 2.5 -> 3, -2.5 -> -2), as the contract does."""
+def _scale_to_wad(value: int, decimals: int) -> int:
+    """Rescale to 18 decimals with ``IporMath``'s rounding, unbounded: for the
+    display legs, which the library never computes."""
     if value == 0 or decimals == WAD_DECIMALS:
         return value
     if decimals < WAD_DECIMALS:
@@ -589,6 +642,35 @@ def convert_to_wad_int(value: int, decimals: int) -> int:
     if value < 0:
         return -(quotient + (2 * remainder > divisor))
     return quotient + (2 * remainder >= divisor)
+
+
+def convert_to_wad_int(value: int, decimals: int) -> int:
+    """``IporMath.convertToWadInt``: rescale a signed ``decimals``-decimal
+    integer to 18 decimals, rounding a division half up (ties toward
+    +infinity: 2.5 -> 3, -2.5 -> -2), as the contract does.
+
+    Raises :class:`~ipor_fusion.errors.HyperCoreValuationError` where the
+    contract reverts ``MathOverflow``: a scale-up whose result leaves
+    ``int256``, and ``type(int256).min`` rescaled either way. Also where
+    ``10 ** (decimals - 18)`` does not fit ``int256`` (95 decimals and up):
+    the contract's cast wraps it negative at 95 and its power overflows from
+    96, so it has no value the SDK could report."""
+    if value == 0 or decimals == WAD_DECIMALS:
+        return value
+    if value == _INT256_MIN:
+        raise HyperCoreValuationError(
+            f"wad conversion overflow: int256 min with {decimals} decimals"
+        )
+    if decimals < WAD_DECIMALS:
+        if abs(value) > _INT256_MAX // 10 ** (WAD_DECIMALS - decimals):
+            raise HyperCoreValuationError(
+                f"wad conversion overflow: {value} with {decimals} decimals"
+            )
+    elif 10 ** (decimals - WAD_DECIMALS) > _INT256_MAX:
+        raise HyperCoreValuationError(
+            f"wad conversion overflow: 10**{decimals - WAD_DECIMALS} divisor"
+        )
+    return _scale_to_wad(value, decimals)
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,8 +689,10 @@ class HyperCoreSpotLeg:
 
 @dataclass(frozen=True, slots=True)
 class HyperCorePerpLeg:
-    """One perp dex in the NAV: its signed ``accountValue`` (USD, 6 decimals)
-    rescaled to wad."""
+    """One perp dex in the NAV: its signed ``accountValue`` (USDC units,
+    6 decimals) and that amount priced at :attr:`HyperCoreNav.perp_price` in
+    USD wad, 0 when the price is unknown. The priced value is for display:
+    the NAV prices the summed equity of all dexes (:class:`HyperCoreNav`)."""
 
     dex: int
     account_value: int
@@ -621,7 +705,16 @@ class HyperCoreNav:
 
     ``value_wad`` is the signed sum the library computes; the balance fuse
     reverts (``HyperCoreNegativeBalance``) when it is negative, so
-    :attr:`balance_wad` raises in that case.
+    :attr:`balance_wad` raises in that case. The library prices the perp
+    equity once, on the sum of the dexes, and counts it as 0 when the sum
+    is 0, so the perp legs' ``value_wad`` need not add up to the perp part of
+    ``value_wad``: rounding can split them, and legs that cancel out each
+    show a value while the perp part is 0.
+
+    ``perp_price`` is the oracle price of the ``SpotToken(0)`` grant's EVM
+    asset: ``None`` without a Core account, without that grant, or when the
+    read failed. A failed read leaves a value only when the perp equity sums
+    to 0; otherwise :func:`read_hypercore_nav` raises.
     """
 
     core_user_exists: bool
@@ -629,6 +722,7 @@ class HyperCoreNav:
     spot: tuple[HyperCoreSpotLeg, ...]
     native_perp: HyperCorePerpLeg | None
     hip3: tuple[HyperCorePerpLeg, ...]
+    perp_price: Price | None
     value_wad: int
 
     @property
@@ -648,28 +742,56 @@ def _supported_hip3_mask() -> int:
     return mask
 
 
-def _market_layout(
-    substrates: Sequence[bytes],
-) -> tuple[list[tuple[HyperCoreTokenIndex, ChecksumAddress]], int]:
-    """The spot tokens (first grant per token index wins, as in
-    ``getSpotTokens``) and the validated ``PerpDexIds`` bitmap. Always the
-    HyperCore layout, whatever id the vault keys the market under."""
-    tokens: list[tuple[HyperCoreTokenIndex, ChecksumAddress]] = []
-    seen: set[int] = set()
-    bitmap = 0
+# HyperCoreSubstrateLib.SubstrateType.Config. Config words are selected by
+# this byte, as substrateType does: a word with an unknown key decodes under
+# a "CONFIG key=N" label, so matching the "CONFIG" label would skip it.
+_CONFIG_SUBSTRATE_TYPE = 5
+
+
+def _perp_dex_bitmap(substrates: Sequence[bytes]) -> int:
+    """The validated ``PerpDexIds`` bitmap, as ``getPerpDexBitmap``: a Config
+    word with an unknown key raises where ``decodeConfig`` reverts
+    ``HyperCoreInvalidConfigKey``, a second ``PerpDexIds`` grant where
+    ``getConfig`` reverts ``HyperCoreDuplicateConfig``. Always the HyperCore
+    layout, whatever id the vault keys the market under."""
+    bitmap: int | None = None
     for raw in substrates:
+        if raw[0] != _CONFIG_SUBSTRATE_TYPE:
+            continue
         info = decode_substrate(raw, HYPERCORE_MARKET)
-        if info.type_label == "SPOT_TOKEN" and not info.is_error and info.address:
-            index = HyperCoreTokenIndex(int(info.extra["token_index"]))
-            if index in seen:
-                continue
-            seen.add(index)
-            tokens.append((index, Web3.to_checksum_address(info.address)))
-        elif info.type_label == "CONFIG" and info.extra.get("key") == "PerpDexIds":
-            bitmap = int(info.extra["value"])
+        if info.is_error:
+            raise HyperCoreValuationError(f"invalid Config substrate 0x{raw.hex()}")
+        if info.extra["key"] != "PerpDexIds":
+            continue
+        if bitmap is not None:
+            raise HyperCoreValuationError("duplicate PerpDexIds config")
+        bitmap = int(info.extra["value"])
+    bitmap = bitmap or 0
     if bitmap & ~_supported_hip3_mask():
         raise HyperCoreValuationError(f"unsupported HIP-3 perp dex bitmap {bitmap:#x}")
-    return tokens, bitmap
+    return bitmap
+
+
+def _spot_tokens(
+    substrates: Sequence[bytes],
+) -> list[tuple[HyperCoreTokenIndex, ChecksumAddress]]:
+    """The spot tokens as ``getSpotTokens`` lists them: first grant per token
+    index wins, and a ``SpotToken`` word with reserved bits set raises where
+    ``decodeSpotToken`` reverts ``HyperCoreInvalidSubstrate``."""
+    tokens: list[tuple[HyperCoreTokenIndex, ChecksumAddress]] = []
+    seen: set[int] = set()
+    for raw in substrates:
+        info = decode_substrate(raw, HYPERCORE_MARKET)
+        if info.type_label != "SPOT_TOKEN":
+            continue
+        if info.is_error or info.address is None:
+            raise HyperCoreValuationError(f"invalid SpotToken substrate 0x{raw.hex()}")
+        index = HyperCoreTokenIndex(int(info.extra["token_index"]))
+        if index in seen:
+            continue
+        seen.add(index)
+        tokens.append((index, Web3.to_checksum_address(info.address)))
+    return tokens
 
 
 def _spot_leg(
@@ -717,18 +839,45 @@ def _spot_leg(
     )
 
 
-def _perp_leg(
-    dex: int, summary: HyperCoreAccountMarginSummary | None
-) -> HyperCorePerpLeg:
+def _account_value(dex: int, summary: HyperCoreAccountMarginSummary | None) -> int:
     if summary is None:
         raise HyperCoreValuationError(
             f"accountMarginSummary precompile failed for dex {dex}"
         )
+    return summary.account_value
+
+
+def _perp_leg(dex: int, account_value: int, price: Price | None) -> HyperCorePerpLeg:
+    if price is None:
+        return HyperCorePerpLeg(dex, account_value, 0)
     return HyperCorePerpLeg(
         dex,
-        summary.account_value,
-        convert_to_wad_int(summary.account_value, USD6_DECIMALS),
+        account_value,
+        _scale_to_wad(account_value * price.amount, USD6_DECIMALS + price.decimals),
     )
+
+
+def _perp_value_wad(equity: int, usdc_leg: HyperCoreSpotLeg | None) -> int:
+    """``HyperCoreValuationLib._perpValueWad``: the summed perp equity priced
+    once, after its two short-circuits (no equity, no ``SpotToken(0)``
+    grant)."""
+    if equity == 0 or usdc_leg is None:
+        return 0
+    price = usdc_leg.price
+    if price is None or price.amount == 0:
+        raise HyperCoreValuationError(
+            f"the oracle prices no {usdc_leg.evm_asset} (token "
+            f"{USDC_TOKEN_INDEX}) for the perp equity"
+        )
+    if price.amount > _INT256_MAX // abs(equity):
+        raise HyperCoreValuationError(f"price overflow for token {USDC_TOKEN_INDEX}")
+    return convert_to_wad_int(equity * price.amount, USD6_DECIMALS + price.decimals)
+
+
+def _checked_int256(value: int) -> int:
+    if not _INT256_MIN <= value <= _INT256_MAX:
+        raise HyperCoreValuationError(f"NAV overflow: {value} leaves int256")
+    return value
 
 
 def read_hypercore_nav(
@@ -741,10 +890,15 @@ def read_hypercore_nav(
     is the id the vault keys its HyperCore market under; the grants are
     decoded with the HyperCore layout either way.
 
-    Mirrors the library's order and short-circuits: the dex bitmap is
-    validated first, a vault without a Core account values at 0, a spot token
-    with no balance is neither priced nor looked up, and the conditions the
-    library reverts on (no price, overflow, a failed precompile) raise
+    Mirrors the library's order and short-circuits: the Config grants and the
+    dex bitmap are validated first, a vault without a Core account values at
+    0 before its spot grants are decoded or any perp equity is read, a spot
+    token with no balance values at 0 whatever its price (the SDK still reads
+    the price, for display, and a failed price read does not raise), perp
+    equity that
+    sums to 0 or comes without a ``SpotToken(0)`` grant counts as 0 whatever
+    the price, and the conditions the library reverts on (an invalid Config
+    or ``SpotToken`` grant, no price, overflow, a failed precompile) raise
     :class:`~ipor_fusion.errors.HyperCoreValuationError`.
 
     The library's NAV-jump check, which compares the live value with the one
@@ -762,11 +916,11 @@ def read_hypercore_nav(
     substrates = batch.add(pv.get_market_substrates(market_id))
     oracle_address = batch.add(pv.get_price_oracle_middleware_address())
     exists = batch.add(reader.core_user_exists(vault))
-    native = batch.add(reader.account_margin_summary(NATIVE_PERP_DEX, vault))
     batch.run()
-    tokens, bitmap = _market_layout(substrates.value)
+    bitmap = _perp_dex_bitmap(substrates.value)
     if not exists.value:
-        return HyperCoreNav(False, bitmap, (), None, (), 0)
+        return HyperCoreNav(False, bitmap, (), None, (), None, 0)
+    tokens = _spot_tokens(substrates.value)
     oracle = PriceOracleMiddleware(oracle_address.value)
     dexes = [dex for dex in HIP3_VALUATION_ORDER if bitmap & (1 << dex)]
     batch = multicall.batch()
@@ -780,6 +934,7 @@ def read_hypercore_nav(
         )
         for index, evm_asset in tokens
     ]
+    native = batch.try_add(reader.account_margin_summary(NATIVE_PERP_DEX, vault))
     summaries = [
         (dex, batch.try_add(reader.account_margin_summary(dex, vault))) for dex in dexes
     ]
@@ -788,11 +943,30 @@ def read_hypercore_nav(
         _spot_leg(index, evm_asset, balance.value, token.value, price.value)
         for index, evm_asset, balance, token, price in spot_reads
     )
-    native_leg = _perp_leg(NATIVE_PERP_DEX, native.value)
-    hip3 = tuple(_perp_leg(dex, summary.value) for dex, summary in summaries)
-    value = sum(leg.value_wad for leg in spot) + native_leg.value_wad
-    value += sum(leg.value_wad for leg in hip3)
-    return HyperCoreNav(True, bitmap, spot, native_leg, hip3, value)
+    native_value = _account_value(NATIVE_PERP_DEX, native.value)
+    hip3_values = [
+        (dex, _account_value(dex, summary.value)) for dex, summary in summaries
+    ]
+    usdc_leg = next((leg for leg in spot if leg.token_index == USDC_TOKEN_INDEX), None)
+    perp_price = usdc_leg.price if usdc_leg is not None else None
+    equity = native_value + sum(account_value for _, account_value in hip3_values)
+    # The library adds the spot legs, then the perp equity, in checked int256
+    # arithmetic: it reverts as soon as a running sum leaves the range (the
+    # spot legs are non-negative, so their sum is the largest spot partial).
+    value = _checked_int256(sum(leg.value_wad for leg in spot))
+    value = _checked_int256(value + _perp_value_wad(equity, usdc_leg))
+    return HyperCoreNav(
+        True,
+        bitmap,
+        spot,
+        _perp_leg(NATIVE_PERP_DEX, native_value, perp_price),
+        tuple(
+            _perp_leg(dex, account_value, perp_price)
+            for dex, account_value in hip3_values
+        ),
+        perp_price,
+        value,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -907,10 +1081,12 @@ def read_hypercore_pre_hook_check(
     hook answers the capital-flow marker, and its pending-action hook has code
     and does not answer the marker.
 
-    Run it before ``wiring.set_pre_hook_implementations``: a swapped pair or a
-    pending-action hook without code installs without error, then every
-    deposit, exit, ``execute`` and ``updateMarketsBalances`` reverts until the
-    hooks are re-wired. The check also catches a ``capital_flow_hook`` that is
+    Run it before ``wiring.set_pre_hook_implementations``. Governance refuses
+    capital-flow selectors not wired to a hook with the marker (so a swapped
+    pair) only once the market-55 balance fuse is registered; before that, and
+    for a pending-action hook without code at any time, the wiring installs
+    without error, then every deposit, exit, ``execute`` and
+    ``updateMarketsBalances`` reverts until the hooks are re-wired. The check also catches a ``capital_flow_hook`` that is
     not a capital-flow hook. It cannot prove ``pending_action_hook`` is a
     pending-action hook: any contract without the marker passes as one."""
     # Raw return data, compared whole: the action fuses accept exactly the
