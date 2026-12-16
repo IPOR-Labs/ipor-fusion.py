@@ -99,6 +99,7 @@ USD6_DECIMALS = 6
 #: ``PERP_MAX_DECIMALS - szDecimals`` decimals (:func:`perp_px_decimals`).
 PERP_MAX_DECIMALS = 6
 _INT256_MAX = (1 << 255) - 1
+_INT256_MIN = -(1 << 255)
 
 
 def _precompile(index: int) -> ChecksumAddress:
@@ -632,11 +633,20 @@ class HyperCorePendingReader:
 def convert_to_wad_int(value: int, decimals: int) -> int:
     """``IporMath.convertToWadInt``: rescale a signed ``decimals``-decimal
     integer to 18 decimals, rounding a division half up (ties toward
-    +infinity: 2.5 -> 3, -2.5 -> -2), as the contract does."""
+    +infinity: 2.5 -> 3, -2.5 -> -2), as the contract does.
+
+    Raises :class:`~ipor_fusion.errors.HyperCoreValuationError` where the
+    contract reverts ``MathOverflow``: a scale-up whose result leaves
+    ``int256``, or ``type(int256).min`` scaled up."""
     if value == 0 or decimals == WAD_DECIMALS:
         return value
     if decimals < WAD_DECIMALS:
-        return value * 10 ** (WAD_DECIMALS - decimals)
+        scale = 10 ** (WAD_DECIMALS - decimals)
+        if value == _INT256_MIN or abs(value) > _INT256_MAX // scale:
+            raise HyperCoreValuationError(
+                f"wad conversion overflow: {value} with {decimals} decimals"
+            )
+        return value * scale
     divisor = 10 ** (decimals - WAD_DECIMALS)
     quotient, remainder = divmod(abs(value), divisor)
     if value < 0:
@@ -847,6 +857,12 @@ def _perp_value_wad(equity: int, usdc_leg: HyperCoreSpotLeg | None) -> int:
     return convert_to_wad_int(equity * price.amount, USD6_DECIMALS + price.decimals)
 
 
+def _checked_int256(value: int) -> int:
+    if not _INT256_MIN <= value <= _INT256_MAX:
+        raise HyperCoreValuationError(f"NAV overflow: {value} leaves int256")
+    return value
+
+
 def read_hypercore_nav(
     ctx: Web3Context,
     vault: PlasmaVaultAddress,
@@ -915,8 +931,11 @@ def read_hypercore_nav(
     usdc_leg = next((leg for leg in spot if leg.token_index == USDC_TOKEN_INDEX), None)
     perp_price = usdc_leg.price if usdc_leg is not None else None
     equity = native_value + sum(account_value for _, account_value in hip3_values)
-    value = sum(leg.value_wad for leg in spot)
-    value += _perp_value_wad(equity, usdc_leg)
+    # The library adds the spot legs, then the perp equity, in checked int256
+    # arithmetic: it reverts as soon as a running sum leaves the range (the
+    # spot legs are non-negative, so their sum is the largest spot partial).
+    value = _checked_int256(sum(leg.value_wad for leg in spot))
+    value = _checked_int256(value + _perp_value_wad(equity, usdc_leg))
     return HyperCoreNav(
         True,
         bitmap,

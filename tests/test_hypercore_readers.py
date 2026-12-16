@@ -428,6 +428,28 @@ def test_convert_to_wad_int_rounds_like_ipor_math(value, decimals, expected):
     assert convert_to_wad_int(value, decimals) == expected
 
 
+_INT256_MAX = (1 << 255) - 1
+
+
+@pytest.mark.parametrize(
+    ("value", "decimals"),
+    [
+        (_INT256_MAX // 10**4 + 1, 14),
+        (-(_INT256_MAX // 10**4 + 1), 14),
+        (-(1 << 255), 6),
+    ],
+)
+def test_convert_to_wad_int_overflow_raises_like_ipor_math(value, decimals):
+    with pytest.raises(HyperCoreValuationError, match="overflow"):
+        convert_to_wad_int(value, decimals)
+
+
+def test_convert_to_wad_int_accepts_the_largest_scalable_value():
+    value = _INT256_MAX // 10**4
+    assert convert_to_wad_int(value, 14) == value * 10**4
+    assert convert_to_wad_int(-value, 14) == -value * 10**4
+
+
 @pytest.mark.parametrize(("sz_decimals", "expected"), [(0, 6), (5, 1), (6, 0)])
 def test_perp_px_decimals(sz_decimals, expected):
     assert perp_px_decimals(sz_decimals) == expected
@@ -715,6 +737,31 @@ class TestNavIdentity:
         # 6 + 18 decimals down to wad, rounding half up as IporMath does.
         quotient, remainder = divmod(XYZ_ACCOUNT_VALUE * bound, 10**6)
         assert nav.value_wad == quotient + (2 * remainder >= 10**6)
+
+    def test_perp_equity_that_overflows_on_the_wad_scaling_raises(self):
+        # 6 + 8 decimals scale up by 1e4 to wad: the product fits int256, its
+        # wad value does not, where IporMath.convertToWadInt reverts MathOverflow.
+        price = ((1 << 255) - 1) // (XYZ_ACCOUNT_VALUE * 10**4) + 1
+        assert price * XYZ_ACCOUNT_VALUE <= (1 << 255) - 1
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(spot_total=0, price=(price, 8))
+        )
+        with pytest.raises(HyperCoreValuationError, match="overflow"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
+
+    def test_a_nav_sum_that_leaves_int256_raises(self):
+        # Each leg fits int256, their sum does not: the library's checked
+        # `value +=` reverts there.
+        spot_scale, perp_scale = SPOT_TOTAL * 10**2, XYZ_ACCOUNT_VALUE * 10**4
+        price = _INT256_MAX // (spot_scale + perp_scale) + 1
+        assert max(spot_scale, perp_scale) * price <= _INT256_MAX
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(price=(price, 8))
+        )
+        with pytest.raises(HyperCoreValuationError, match="overflow"):
+            read_hypercore_nav(ctx, VAULT, MARKET)
 
     def test_a_vault_without_a_core_account_values_at_zero(self):
         handler = _vault_state_handler(exists=False)
