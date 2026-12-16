@@ -22,7 +22,11 @@ from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware, price_oracle_middleware
 from ipor_fusion.core.plasma_vault import BalanceFuse
-from ipor_fusion.fuses.euler_v2 import EulerV2Substrate, decode_euler_v2_substrate
+from ipor_fusion.fuses.euler_v2 import (
+    EulerV2Substrate,
+    EulerV2SwapPoolSubstrate,
+    decode_euler_v2_substrate,
+)
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.lending_health import AAVE_V3_MARKET_IDS
 from ipor_fusion.readers.morpho import MorphoPositionBreakdown
@@ -33,6 +37,7 @@ _ZERO = Web3.to_checksum_address("0x" + "00" * 20)
 
 _ASSET_SELECTOR = function_signature_to_4byte_selector("asset()")
 _GET_SILOS_SELECTOR = function_signature_to_4byte_selector("getSilos()")
+_GET_ASSETS_SELECTOR = function_signature_to_4byte_selector("getAssets()")
 # PUSH4 getPriceOracle(): AaveV3BalanceFuse resolves Aave's own oracle through
 # the PoolAddressesProvider; AaveV3WithPriceOracleMiddlewareBalanceFuse never
 # does. Both expose the same public getters, so bytecode is the only on-chain
@@ -86,12 +91,7 @@ def _silos(silos: tuple[str, str]) -> list[ChecksumAddress]:
 
 
 def _silos_call(config: ChecksumAddress) -> Call[list[ChecksumAddress]]:
-    return Call(
-        to=config,
-        data=_GET_SILOS_SELECTOR,
-        output_types=["address", "address"],
-        decoder=_silos,
-    )
+    return _pair_call(config, _GET_SILOS_SELECTOR)
 
 
 def _substrate_addresses(
@@ -105,15 +105,85 @@ def _substrate_addresses(
     return addresses
 
 
+def _pair_call(to: ChecksumAddress, selector: bytes) -> Call[list[ChecksumAddress]]:
+    return Call(
+        to=to,
+        data=selector,
+        output_types=["address", "address"],
+        decoder=_silos,
+    )
+
+
 def _euler_vaults(subs: list[bytes]) -> list[ChecksumAddress]:
-    """The vaults of the Euler vault entries. A pool entry is skipped: its
-    tokens are the assets of its supply vaults, which the deploy fuse requires
-    as vault entries."""
+    """The vaults of the Euler vault entries; pool entries are read by
+    `_swap_pool_tokens`."""
     return [
         substrate.euler_vault
         for substrate in map(decode_euler_v2_substrate, subs)
         if isinstance(substrate, EulerV2Substrate) and substrate.euler_vault != _ZERO
     ]
+
+
+def _swap_pool_tokens(
+    ctx: Web3Context,
+    market_substrates: dict[MarketId, list[bytes]],
+    unread: list[str],
+) -> list[MiddlewarePricedToken]:
+    """Both ``getAssets()`` of every granted EulerSwap pool with code.
+
+    EulerV2BalanceFuse prices them through the middleware while the pool is
+    live, whatever eVault entries the market grants then, so a later grant
+    that drops the pool's supply rows would leave them unchecked. A pool with
+    no code is valued at 0 and priced never; a pool whose ``getAssets()``
+    fails is named in ``unread``.
+    """
+    pools = [
+        substrate.pool
+        for substrate in map(
+            decode_euler_v2_substrate,
+            market_substrates.get(IporFusionMarkets.EULER_V2, []),
+        )
+        if isinstance(substrate, EulerV2SwapPoolSubstrate) and substrate.pool != _ZERO
+    ]
+    deployed = [
+        pool
+        for pool in dict.fromkeys(pools)
+        if ctx.web3.eth.get_code(pool, block_identifier=ctx.default_block)
+    ]
+    if not deployed:
+        return []
+    pairs = Multicall3(ctx).try_aggregate(
+        [_pair_call(pool, _GET_ASSETS_SELECTOR) for pool in deployed]
+    )
+    unread += [
+        f"getAssets() of granted EulerSwap pool {pool}"
+        for pool, assets in zip(deployed, pairs, strict=True)
+        if assets is None
+    ]
+    return [
+        MiddlewarePricedToken(
+            IporFusionMarkets.EULER_V2,
+            asset,
+            f"getAssets() of granted EulerSwap pool {pool}",
+            zero_balance_reverts=False,
+        )
+        for pool, assets in zip(deployed, pairs, strict=True)
+        for asset in assets or ()
+        if asset != _ZERO
+    ]
+
+
+def _without_repeats(
+    tokens: list[MiddlewarePricedToken], extra: list[MiddlewarePricedToken]
+) -> list[MiddlewarePricedToken]:
+    """``extra`` minus the tokens ``tokens`` already checks in the same market."""
+    seen = {(t.market_id, t.token) for t in tokens}
+    kept: list[MiddlewarePricedToken] = []
+    for token in extra:
+        if (token.market_id, token.token) not in seen:
+            seen.add((token.market_id, token.token))
+            kept.append(token)
+    return kept
 
 
 def _plain_tokens(
@@ -353,6 +423,9 @@ def fetch_unpriceable_priced_tokens(
         *_vault_asset_tokens(ctx, market_substrates, unread),
         *_aave_v3_middleware_tokens(ctx, balance_fuses, market_substrates),
     ]
+    priced += _without_repeats(
+        priced, _swap_pool_tokens(ctx, market_substrates, unread)
+    )
     if not priced:
         return UnpriceableCheck(tokens=[], unread=unread)
     oracle = price_oracle_middleware(ctx, Web3.to_checksum_address(price_oracle))

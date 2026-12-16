@@ -47,6 +47,11 @@ def _high(address: str, flags: bytes = b"\x01\x00") -> bytes:
     return bytes.fromhex(address[2:]) + flags + bytes(10)
 
 
+# EulerFuseLib.swapPoolSubstrateToBytes32 with flag bytes set (ignored): pool,
+# collateral and borrow bytes, sub-account, kind byte (bit 64).
+_POOL_ENTRY = bytes.fromhex(POOL[2:]) + b"\x01\x01\x00\x01" + bytes(8)
+
+
 class _FakeMulticall:
     """Answers each Call by (to, calldata); an unknown call reverts."""
 
@@ -211,19 +216,43 @@ class TestFetch:
             ),
         ]
 
-    def test_euler_swap_pool_entry_reads_no_asset(self, chain):
+    def test_euler_swap_pool_assets_are_checked_once(self, chain):
         chain.answers[(VAULT, _sel("asset()"))] = UNPRICED
-        chain.answers.update(_oracle_answers({UNPRICED: FEED}, priced=set()))
-        # EulerFuseLib.swapPoolSubstrateToBytes32 with flag bytes set (ignored):
-        # pool, collateral and borrow bytes, sub-account, kind byte (bit 64).
-        pool_entry = bytes.fromhex(POOL[2:]) + b"\x01\x01\x00\x01" + bytes(8)
-        check = _check(
-            chain, {IporFusionMarkets.EULER_V2: [_high(VAULT), pool_entry, bytes(32)]}
+        chain.answers[(POOL, _sel("getAssets()"))] = [UNPRICED, PRICED]
+        chain.answers.update(
+            _oracle_answers({UNPRICED: FEED, PRICED: ZERO}, priced={PRICED})
         )
+        check = _check(
+            chain,
+            {IporFusionMarkets.EULER_V2: [_high(VAULT), _POOL_ENTRY, bytes(32)]},
+        )
+        # the pool's UNPRICED is the vault's asset already: one finding
         assert [f.via for f in check.tokens] == [
             f"asset() of granted Euler vault {VAULT}"
         ]
         assert check.unread == []
+
+    def test_euler_swap_pool_without_its_vault_rows_is_still_checked(self, chain):
+        # a later grant dropped the pool's eVault rows; the balance fuse still
+        # prices both pool assets while the pool is live
+        chain.answers[(POOL, _sel("getAssets()"))] = [PRICED, UNPRICED]
+        chain.answers.update(
+            _oracle_answers({UNPRICED: FEED, PRICED: ZERO}, priced={PRICED})
+        )
+        (flagged,) = _fetch(chain, {IporFusionMarkets.EULER_V2: [_POOL_ENTRY]})
+        assert flagged.token == UNPRICED
+        assert flagged.via == f"getAssets() of granted EulerSwap pool {POOL}"
+        assert not flagged.zero_balance_reverts
+
+    def test_euler_swap_pool_whose_assets_fail_is_unread(self, chain):
+        check = _check(chain, {IporFusionMarkets.EULER_V2: [_POOL_ENTRY]})
+        assert check.tokens == []
+        assert check.unread == [f"getAssets() of granted EulerSwap pool {POOL}"]
+
+    def test_euler_swap_pool_without_code_is_not_priced(self, chain):
+        chain.ctx.web3.eth.get_code.return_value = b""
+        check = _check(chain, {IporFusionMarkets.EULER_V2: [_POOL_ENTRY]})
+        assert check == unpriceable.UnpriceableCheck(tokens=[], unread=[])
 
     def test_get_silos_decodes_both_silos(self, chain):
         call = unpriceable._silos_call(SILO_CONFIG)
