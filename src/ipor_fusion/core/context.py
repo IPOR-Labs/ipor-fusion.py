@@ -14,12 +14,7 @@ from requests import ConnectionError as RequestsConnectionError
 from requests import ConnectTimeout, HTTPError, Timeout
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 from web3 import Web3
-from web3.exceptions import (
-    ContractLogicError,
-    MethodUnavailable,
-    TimeExhausted,
-    Web3RPCError,
-)
+from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
 from web3.middleware import ExtraDataToPOAMiddleware, Web3Middleware
 from web3.providers.rpc.utils import (
     REQUEST_RETRY_ALLOWLIST,
@@ -76,11 +71,14 @@ _SEND_CONNECT_ATTEMPTS = 3
 _SEND_CONNECT_BACKOFF_S = 0.25
 _OUTCOME_UNKNOWN = "Transaction outcome unknown; look up tx_hash before sending again"
 
-# The node already holds a transaction of this hash. Geth, Erigon, Nethermind
-# and Reth answer "already known", Besu "Known transaction"; the word boundary
-# keeps "unknown transaction" out. Its usual source is a gateway that repeats
-# a post upstream.
-_ALREADY_KNOWN = re.compile(r"\b(?:already known|known transaction)\b", re.IGNORECASE)
+# The node already holds a transaction of this hash. Geth, Nethermind and Reth
+# answer "already known", Erigon prefixes it with "ALREADY_EXISTS: ", Besu
+# answers "Known transaction". Only the whole message counts: the phrase inside
+# another error ("fee too low to replace a known transaction") is not this
+# answer. Its usual source is a gateway that repeats a post upstream.
+_ALREADY_KNOWN = re.compile(
+    r"\s*(?:already known|ALREADY_EXISTS: already known|Known transaction)\s*"
+)
 
 
 def _rpc_error_message(exc: Web3RPCError) -> str | None:
@@ -91,8 +89,13 @@ def _rpc_error_message(exc: Web3RPCError) -> str | None:
 
 
 def _is_already_known(exc: Web3RPCError) -> bool:
+    """A plain ``Web3RPCError`` whose JSON-RPC message is a duplicate answer;
+    a class web3 picked for the answer (``MethodUnavailable``,
+    ``RequestTimedOut``, ...) is never one."""
+    if type(exc) is not Web3RPCError:
+        return False
     message = _rpc_error_message(exc)
-    return message is not None and _ALREADY_KNOWN.search(message) is not None
+    return message is not None and _ALREADY_KNOWN.fullmatch(message) is not None
 
 
 def _provider_retries_post(provider: object) -> bool:
@@ -385,15 +388,18 @@ class Web3Context:
         receipt; a reverted transaction raises `TransactionError`.
 
         On a provider that posts once (see the next paragraph), a node's error
-        answer to the post raises `TransactionRejected`, a ``Web3RPCError``
-        with the transaction's ``tx_hash`` and ``nonce``; the answer does not
-        prove a refusal, so look up ``tx_hash`` before sending again. There,
-        web3's ``MethodUnavailable`` (the endpoint does not serve the post)
-        propagates unchanged, and an answer web3 gives another
-        ``Web3RPCError`` subclass, such as ``RequestTimedOut``, is
-        `TransactionOutcomeUnknown`. An "already known" answer means the node
-        holds this very transaction, so ``send`` waits for its receipt as after
-        an accepted post. A receipt wait that times out raises
+        answer to the post that web3 raises as a plain ``Web3RPCError`` raises
+        `TransactionRejected`, a ``Web3RPCError`` with the transaction's
+        ``tx_hash`` and ``nonce``; the answer does not prove a refusal, so look
+        up ``tx_hash`` before sending again. An answer web3 raises as a
+        subclass (``MethodUnavailable``, ``RequestTimedOut``,
+        ``TransactionNotFound``, ...) propagates unchanged; a
+        ``RequestTimedOut`` or ``TransactionNotFound`` may follow a post the
+        node took, so look up the transaction's hash (``keccak`` of the signed
+        bytes, or the signer's nonce) before sending again. An "already known"
+        answer (the whole message, as Geth, Erigon, Nethermind, Reth or Besu
+        word it) means the node holds this very transaction, so ``send`` waits
+        for its receipt as after an accepted post. A receipt wait that times out raises
         `TransactionTimeout`, and any other failure of the post or the receipt
         wait `TransactionOutcomeUnknown`: the transaction may still land, so
         look up the exception's ``tx_hash`` or the signer's nonce before
@@ -439,21 +445,19 @@ class Web3Context:
                 if _is_already_known(exc):
                     return
                 if posts_once:
-                    if type(exc) is Web3RPCError:
-                        raise TransactionRejected(
-                            exc.message,
-                            tx_hash,
-                            nonce,
-                            exc.rpc_response,
-                            exc.user_message,
-                        ) from exc
-                    # The endpoint does not serve the post: nothing was sent.
-                    if isinstance(exc, MethodUnavailable):
+                    # A class web3 picked by the answer's text (MethodUnavailable,
+                    # RequestTimedOut, ...) propagates as it always has.
+                    if type(exc) is not Web3RPCError:
                         raise
-                # web3 picks its other classes by the answer's text
-                # (RequestTimedOut, TransactionNotFound), which may follow a
-                # post the node took; on a provider that repeats the post, the
-                # answer may be to a repeat, mined since: "nonce too low".
+                    raise TransactionRejected(
+                        exc.message,
+                        tx_hash,
+                        nonce,
+                        exc.rpc_response,
+                        exc.user_message,
+                    ) from exc
+                # On a provider that repeats the post, the answer may be to a
+                # repeat, mined since: "nonce too low".
                 raise TransactionOutcomeUnknown(
                     _OUTCOME_UNKNOWN, tx_hash, nonce
                 ) from exc
