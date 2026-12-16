@@ -630,6 +630,20 @@ class HyperCorePendingReader:
         )
 
 
+def _scale_to_wad(value: int, decimals: int) -> int:
+    """Rescale to 18 decimals with ``IporMath``'s rounding, unbounded: for the
+    display legs, which the library never computes."""
+    if value == 0 or decimals == WAD_DECIMALS:
+        return value
+    if decimals < WAD_DECIMALS:
+        return value * 10 ** (WAD_DECIMALS - decimals)
+    divisor = 10 ** (decimals - WAD_DECIMALS)
+    quotient, remainder = divmod(abs(value), divisor)
+    if value < 0:
+        return -(quotient + (2 * remainder > divisor))
+    return quotient + (2 * remainder >= divisor)
+
+
 def convert_to_wad_int(value: int, decimals: int) -> int:
     """``IporMath.convertToWadInt``: rescale a signed ``decimals``-decimal
     integer to 18 decimals, rounding a division half up (ties toward
@@ -637,21 +651,26 @@ def convert_to_wad_int(value: int, decimals: int) -> int:
 
     Raises :class:`~ipor_fusion.errors.HyperCoreValuationError` where the
     contract reverts ``MathOverflow``: a scale-up whose result leaves
-    ``int256``, or ``type(int256).min`` scaled up."""
+    ``int256``, and ``type(int256).min`` rescaled either way. Also where
+    ``10 ** (decimals - 18)`` does not fit ``int256`` (95 decimals and up):
+    the contract's cast wraps it negative at 95 and its power overflows from
+    96, so it has no value the SDK could report."""
     if value == 0 or decimals == WAD_DECIMALS:
         return value
+    if value == _INT256_MIN:
+        raise HyperCoreValuationError(
+            f"wad conversion overflow: int256 min with {decimals} decimals"
+        )
     if decimals < WAD_DECIMALS:
-        scale = 10 ** (WAD_DECIMALS - decimals)
-        if value == _INT256_MIN or abs(value) > _INT256_MAX // scale:
+        if abs(value) > _INT256_MAX // 10 ** (WAD_DECIMALS - decimals):
             raise HyperCoreValuationError(
                 f"wad conversion overflow: {value} with {decimals} decimals"
             )
-        return value * scale
-    divisor = 10 ** (decimals - WAD_DECIMALS)
-    quotient, remainder = divmod(abs(value), divisor)
-    if value < 0:
-        return -(quotient + (2 * remainder > divisor))
-    return quotient + (2 * remainder >= divisor)
+    elif 10 ** (decimals - WAD_DECIMALS) > _INT256_MAX:
+        raise HyperCoreValuationError(
+            f"wad conversion overflow: 10**{decimals - WAD_DECIMALS} divisor"
+        )
+    return _scale_to_wad(value, decimals)
 
 
 @dataclass(frozen=True, slots=True)
@@ -834,9 +853,7 @@ def _perp_leg(dex: int, account_value: int, price: Price | None) -> HyperCorePer
     return HyperCorePerpLeg(
         dex,
         account_value,
-        convert_to_wad_int(
-            account_value * price.amount, USD6_DECIMALS + price.decimals
-        ),
+        _scale_to_wad(account_value * price.amount, USD6_DECIMALS + price.decimals),
     )
 
 

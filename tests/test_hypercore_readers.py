@@ -444,6 +444,28 @@ def test_convert_to_wad_int_overflow_raises_like_ipor_math(value, decimals):
         convert_to_wad_int(value, decimals)
 
 
+@pytest.mark.parametrize("decimals", [19, 36])
+def test_convert_to_wad_int_refuses_int256_min_scaled_down(decimals):
+    # IporMath.divisionInt reverts MathOverflow on type(int256).min.
+    with pytest.raises(HyperCoreValuationError, match="overflow"):
+        convert_to_wad_int(-(1 << 255), decimals)
+
+
+def test_convert_to_wad_int_scales_down_by_the_largest_int256_power_of_ten():
+    # 10**76 is the largest power of ten int256 holds: 94 decimals.
+    assert convert_to_wad_int(10**76, 94) == 1
+    assert convert_to_wad_int(-(10**76), 94) == -1
+    assert convert_to_wad_int(5 * 10**75, 94) == 1
+
+
+@pytest.mark.parametrize("decimals", [95, 96, 200])
+def test_convert_to_wad_int_refuses_a_divisor_past_int256(decimals):
+    # At 95 the contract's int256(10**77) wraps negative; from 96 on 10**(d-18)
+    # overflows uint256 and reverts. Neither is a value the SDK can report.
+    with pytest.raises(HyperCoreValuationError, match="overflow"):
+        convert_to_wad_int(1, decimals)
+
+
 def test_convert_to_wad_int_accepts_the_largest_scalable_value():
     value = _INT256_MAX // 10**4
     assert convert_to_wad_int(value, 14) == value * 10**4
@@ -639,6 +661,38 @@ class TestNavIdentity:
         assert nav.value_wad == 0
         assert nav.perp_price is None
         assert nav.native_perp is not None and nav.native_perp.value_wad == 0
+
+    def test_cancelling_perp_legs_value_at_zero_whatever_their_display_size(self):
+        # The library prices only the summed equity, which is 0 here: it
+        # returns before the price. Each leg alone would overflow at wad.
+        price = _INT256_MAX // 10**4 + 1
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=1, xyz_value=-1, spot_total=0, price=(price, 8)
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.value_wad == 0
+        assert nav.native_perp is not None
+        assert nav.native_perp.value_wad == price * 10**4
+        (xyz,) = nav.hip3
+        assert xyz.value_wad == -price * 10**4
+
+    def test_partly_cancelling_perp_legs_value_only_their_sum(self):
+        # 2 - 1 = 1 USD6 of equity fits int256 at wad; the 2 USD6 leg does not.
+        price = _INT256_MAX // (2 * 10**4) + 1
+        assert price * 10**4 <= _INT256_MAX < 2 * price * 10**4
+        ctx = _ctx()
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(
+                native_value=2, xyz_value=-1, spot_total=0, price=(price, 8)
+            )
+        )
+        nav = read_hypercore_nav(ctx, VAULT, MARKET)
+        assert nav.value_wad == price * 10**4
+        assert nav.native_perp is not None
+        assert nav.native_perp.value_wad == 2 * price * 10**4
 
     def test_offsetting_perp_legs_show_their_priced_values(self):
         ctx = _ctx()
