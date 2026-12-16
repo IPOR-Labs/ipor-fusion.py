@@ -219,6 +219,21 @@ class TestFindMarketsMissingErc20Dependency:
         )
         assert result == [self.morpho_lim]
 
+    def test_transitive_dependency_counts(self):
+        """The vault expands the graph transitively on a refresh."""
+        result = find_markets_missing_erc20_dependency(
+            {self.morpho_lim, self.euler},
+            {self.morpho_lim: [self.euler], self.euler: [self.erc20]},
+        )
+        assert not result
+
+    def test_cycle_without_erc20_is_missing(self):
+        result = find_markets_missing_erc20_dependency(
+            {self.morpho_lim, self.euler},
+            {self.morpho_lim: [self.euler], self.euler: [self.morpho_lim]},
+        )
+        assert result == sorted([self.morpho_lim, self.euler])
+
     def test_erc20_market_itself_excluded(self):
         result = find_markets_missing_erc20_dependency({self.erc20}, {})
         assert not result

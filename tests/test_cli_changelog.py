@@ -39,6 +39,7 @@ class TestChangelog:
         assert result.exit_code == 0
         assert "Preview, not production" in result.output
         assert "crosschain" in result.output and "hypercore" in result.output
+        assert "hyperlend" in result.output
 
     @patch("ipor_fusion.cli.changelog_cmd.read_changelog")
     def test_since_is_passed_through(self, mock_read):

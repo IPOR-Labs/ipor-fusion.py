@@ -77,21 +77,22 @@ def find_markets_missing_erc20_dependency(
 
     Whenever a market's balance is realised by holding an underlying ERC20
     (lending pools, vault wrappers, Morpho liquidity, etc.), opening or
-    closing a position changes the vault's ERC20 balance. If that market
-    omits ``ERC20_VAULT_BALANCE`` from its dependency edges, then calling
+    closing a position changes the vault's ERC20 balance. If no dependency
+    path leads from that market to ``ERC20_VAULT_BALANCE``, then calling
     ``updateMarketsBalances(market_id)`` won't refresh the ERC20 cache —
-    ``totalAssets`` then drifts from on-chain reality.
+    ``totalAssets`` then drifts from on-chain reality. The vault expands the
+    graph transitively, so an edge through another market counts.
 
     Markets in ``_ERC20_DEP_NOT_REQUIRED`` (the ERC20 market itself, sentinel
     burn-fee market) are excluded.
     """
     erc20 = IporFusionMarkets.ERC20_VAULT_BALANCE
     missing: list[MarketId] = []
+    reach = compute_update_reach({m: list(d) for m, d in dependency_graph.items()})
     for market_id in sorted(balance_fuse_market_ids):
         if market_id in _ERC20_DEP_NOT_REQUIRED:
             continue
-        deps = dependency_graph.get(market_id, [])
-        if erc20 not in deps:
+        if erc20 not in reach.get(market_id, set()):
             missing.append(market_id)
     return missing
 

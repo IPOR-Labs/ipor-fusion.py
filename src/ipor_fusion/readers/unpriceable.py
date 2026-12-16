@@ -133,6 +133,21 @@ def _plain_tokens(
             market_substrates.get(IporFusionMarkets.DOLOMITE, []),
         )
     ]
+    # Hyperlend prices an asset only when the vault has a position in it, and
+    # a third party can open one (a transfer of an aToken, a supply on behalf).
+    # MaxLtv words carry no address and are skipped by the decoder.
+    tokens += [
+        MiddlewarePricedToken(
+            IporFusionMarkets.HYPERLEND,
+            token,
+            "granted Hyperlend asset substrate",
+            zero_balance_reverts=False,
+        )
+        for token in _substrate_addresses(
+            IporFusionMarkets.HYPERLEND,
+            market_substrates.get(IporFusionMarkets.HYPERLEND, []),
+        )
+    ]
     return tokens
 
 
