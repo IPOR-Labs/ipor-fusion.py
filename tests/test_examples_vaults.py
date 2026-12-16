@@ -96,7 +96,7 @@ class TestSimpleAaveV3SupplyBase(_ExampleOfflineChecks):
     module_filename = "simple_aave_v3_supply_base.py"
     underlying_attr = "BASE_USDC"
     canonical_addresses = {
-        "BASE_AAVE_V3_SUPPLY_FUSE": "0x26fD6EF391E98C78CfCA27e00c3d15be4D941625",
+        "BASE_AAVE_V3_SUPPLY_FUSE": "0x425683fA12d0B062A2b087a1625f7d1602b43804",
         "BASE_AAVE_V3_BALANCE_FUSE": "0x952573Ec1B6895a88a95CA523097083d4da4D8e5",
         "BASE_FUSION_FACTORY": "0x1455717668fA96534f675856347A973fA907e922",
         "BASE_USDC": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",

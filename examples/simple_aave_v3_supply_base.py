@@ -86,7 +86,7 @@ AAVE_MARKET = IporFusionMarkets.AAVE_V3
 # Aave V3 *supply* fuse (registry name SupplyFuseAaveV3) -- the functional fuse
 # that encodes supply/withdraw.
 BASE_AAVE_V3_SUPPLY_FUSE = parse_fuse_address(
-    "0x26fD6EF391E98C78CfCA27e00c3d15be4D941625"
+    "0x425683fA12d0B062A2b087a1625f7d1602b43804"
 )
 # Aave V3 *balance* fuse (registry name AaveV3WithPriceOracleMiddlewareBalanceFuse)
 # -- distinct from the supply fuse; this is what lets
@@ -136,7 +136,7 @@ BASE_USDC_WHALE = parse_checksum_address("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EE
 # mainnet state drift. It requires an archive node that can serve state at this
 # height -- if your provider cannot (an error mentioning missing trie/state, or
 # a pruned block), BUMP THIS to a recent Base block your node can reach.
-PINNED_BLOCK = 46538100  # Base, ~2026-05-27
+PINNED_BLOCK = 71135535  # Base, ~2026-12-16
 
 ONE_YEAR_SECONDS = 365 * 24 * 3600
 DEPOSIT_AMOUNT = Amount(1_000_000_000)  # 1,000 USDC (6 decimals)
