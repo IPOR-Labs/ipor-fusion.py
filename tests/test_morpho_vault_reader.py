@@ -33,7 +33,7 @@ from hexbytes import HexBytes
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from web3 import Web3
-from web3.exceptions import ContractLogicError
+from web3.exceptions import BlockNotFound, ContractLogicError
 from web3.types import BlockNumber, LogReceipt, Timestamp
 
 from ipor_fusion import MorphoVaultNotFoundError, read_morpho_vault
@@ -252,7 +252,7 @@ def test_an_address_that_is_no_morpho_vault_is_refused() -> None:
     def revert(to: str, data: bytes) -> bytes:
         raise ContractLogicError("execution reverted")
 
-    ctx = Web3Context(web3=MagicMock(), chain_id=ChainId(1), cache=NullCache())
+    ctx = _replayed("vault_v1")
     ctx.call = multicall_aware(revert)
 
     with pytest.raises(MorphoVaultNotFoundError, match="neither a MetaMorpho V1"):
@@ -704,3 +704,53 @@ def test_accrued_interest_keeps_liquidity_and_mints_the_fee_as_shares(
     assert fee_amount - worth <= one_share + 1
     if elapsed == 0:
         assert after == market
+
+
+def test_an_unprefixed_block_hash_is_called_with_its_0x() -> None:
+    """web3 sends a hash without 0x to eth_call as is; RPCs refuse it."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, blocks = _hash_pinned(replay, lambda _n: replay.hash)
+
+    read_morpho_vault(ctx.at_block(replay.hash.hex()), STEAK_USDC)
+
+    assert set(blocks) == {replay.hash.to_0x_hex()}
+
+
+def test_short_hash_bytes_are_refused_before_any_request() -> None:
+    """web3 would right-pad them and ask for another block's header."""
+    ctx = _replayed("vault_v1")
+    asked = MagicMock()
+    setattr(ctx.web3.eth, "get_block", asked)  # noqa: B010
+
+    with pytest.raises(ValueError, match="32 bytes, not 31"):
+        read_morpho_vault(ctx.at_block(b"\x01" * 31), STEAK_USDC)
+
+    asked.assert_not_called()
+
+
+def test_a_snapshot_at_a_number_reorged_out_raises() -> None:
+    """Read by number, a block that left the chain is still detected once
+    the read is done."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    headers = iter([replay.get_block(), {**replay.get_block(), "hash": b"\x01" * 32}])
+    ctx = _replayed("vault_v1")
+    setattr(ctx.web3.eth, "get_block", lambda *_: next(headers))  # noqa: B010
+
+    with pytest.raises(BlockNotCanonicalError, match="read again"):
+        read_morpho_vault(ctx.at_block(replay.block), STEAK_USDC)
+
+
+def test_a_chain_shortened_below_the_snapshot_is_a_reorg() -> None:
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, _ = _hash_pinned(replay, lambda _n: replay.hash)
+    header = replay.get_block()
+
+    def get_block(block: object) -> dict[str, object]:
+        if isinstance(block, int):
+            raise BlockNotFound(f"block {block} not found")
+        return header
+
+    setattr(ctx.web3.eth, "get_block", get_block)  # noqa: B010
+
+    with pytest.raises(BlockNotCanonicalError):
+        read_morpho_vault(ctx, STEAK_USDC)

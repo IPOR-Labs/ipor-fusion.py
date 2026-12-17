@@ -9,9 +9,10 @@ from typing import NewType, TypeVar
 
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
-from eth_typing import ChecksumAddress
+from eth_typing import ChecksumAddress, HexStr
 from hexbytes import HexBytes
 from web3 import Web3
+from web3.exceptions import BlockNotFound
 from web3.types import BlockIdentifier, LogReceipt, Timestamp
 
 from ipor_fusion.core.context import Web3Context
@@ -191,37 +192,46 @@ T = TypeVar("T")
 def snapshot(ctx: Web3Context, read: Callable[[Web3Context, Timestamp], T]) -> T:
     """``read`` on ``ctx`` pinned to one block, with that block's timestamp:
     every call and every event scan of one snapshot sees the same block, and
-    interest is accrued to its time. A tag is resolved to its number once.
+    interest is accrued to its time.
 
-    A context pinned to a block hash keeps it for every call, so no reorg
-    can mix two blocks in what the calls read. Event scans run by number up
-    to the hash's height and only find candidates the calls then confirm; the
-    hash is checked to still be canonical once the read is done, and a read
+    A tag is resolved to its number once and read by number, which every RPC
+    serves; a context pinned to a block hash calls that hash. Event scans run
+    by number and only find candidates the calls then confirm. Once the read
+    is done, the block is checked to still be canonical at its height: a read
     whose block left the chain (whatever it raised) raises
-    `BlockNotCanonicalError`. A pending block, which has no number yet, and
-    bytes that are not a 32-byte hash raise `ValueError`."""
+    `BlockNotCanonicalError`. A reorg that leaves and returns to the same
+    block while a number is read is not detected.
+
+    A pending block, which has no number yet, and bytes that are not a 32-byte
+    hash raise `ValueError`."""
+    by_hash = _is_hash(ctx.default_block)
     block = ctx.get_block()
     number = block.get("number")
     if number is None:
         raise ValueError("a pending block has no number to pin a snapshot to")
-    if not _is_hash(ctx.default_block):
-        return read(ctx.at_block(number), Timestamp(block["timestamp"]))
+    block_hash = HexBytes(block["hash"])
+    at: BlockIdentifier = HexStr(block_hash.to_0x_hex()) if by_hash else number
+    pinned = ctx.at_block(at)
     try:
-        result = read(ctx, Timestamp(block["timestamp"]))
+        result = read(pinned, Timestamp(block["timestamp"]))
     except Exception as exc:
-        _check_canonical(ctx, number, block["hash"], exc)
+        _check_canonical(ctx, number, block_hash, exc)
         raise
-    _check_canonical(ctx, number, block["hash"], None)
+    _check_canonical(ctx, number, block_hash, None)
     return result
 
 
 def _check_canonical(
-    ctx: Web3Context, number: int, block_hash: bytes, cause: Exception | None
+    ctx: Web3Context, number: int, block_hash: HexBytes, cause: Exception | None
 ) -> None:
-    if ctx.at_block(number).get_block()["hash"] != block_hash:
+    try:
+        canonical = HexBytes(ctx.at_block(number).get_block()["hash"])
+    except BlockNotFound:  # a reorg shortened the chain below it
+        canonical = None
+    if canonical != block_hash:
         raise BlockNotCanonicalError(
-            f"block {HexBytes(block_hash).to_0x_hex()} is no longer the "
-            f"canonical block {number}: read again"
+            f"block {block_hash.to_0x_hex()} is no longer the canonical block "
+            f"{number}: read again"
         ) from cause
 
 
