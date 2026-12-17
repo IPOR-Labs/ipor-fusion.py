@@ -3,12 +3,14 @@
 import pytest
 
 from ipor_fusion.chains import (
+    CHAIN_NAME_TO_ID,
     CHAIN_NAMES,
     GET_LOGS_RANGE_HINTS,
     SUPPORTED_CHAIN_IDS,
     ensure_supported_chain,
 )
 from ipor_fusion.errors import IporFusionError, UnsupportedChainError
+from ipor_fusion.registry import REGISTRY_CHAIN_IDS
 
 
 def test_supported_chains_pass():
@@ -17,8 +19,8 @@ def test_supported_chains_pass():
 
 
 def test_unsupported_known_chain_includes_name():
-    with pytest.raises(UnsupportedChainError, match=r"chain 3637 \(botanix\)"):
-        ensure_supported_chain(3637)
+    with pytest.raises(UnsupportedChainError, match=r"chain 14 \(flare\)"):
+        ensure_supported_chain(14)
 
 
 def test_unsupported_unknown_chain_plain_id():
@@ -30,11 +32,11 @@ def test_message_lists_supported_chains():
     with pytest.raises(
         UnsupportedChainError,
         match=r"ethereum \(1\), unichain \(130\), polygon \(137\), monad \(143\), "
-        r"tac \(239\), hyperevm \(999\), "
+        r"hyperevm \(999\), "
         r"robinhood \(4663\), base \(8453\), plasma \(9745\), arbitrum \(42161\), "
         r"avalanche \(43114\), ink \(57073\), katana \(747474\)$",
     ):
-        ensure_supported_chain(3637)
+        ensure_supported_chain(14)
 
 
 def test_error_hierarchy():
@@ -61,14 +63,16 @@ def test_supported_chains():
         "katana",
         "ink",
         "robinhood",
-        "tac",
         "polygon",
     }
 
 
-@pytest.mark.parametrize("chain_id", [3637, 14])
-def test_chains_without_validated_vaults_stay_gated(chain_id):
-    with pytest.raises(UnsupportedChainError):
+@pytest.mark.parametrize(("chain_id", "name"), [(239, "tac"), (3637, "botanix")])
+def test_dead_chains_are_unknown(chain_id, name):
+    assert chain_id not in CHAIN_NAMES
+    assert name not in CHAIN_NAME_TO_ID
+    assert chain_id not in REGISTRY_CHAIN_IDS
+    with pytest.raises(UnsupportedChainError, match=rf"chain {chain_id} is not"):
         ensure_supported_chain(chain_id)
 
 

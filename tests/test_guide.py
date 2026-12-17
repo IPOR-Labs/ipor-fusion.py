@@ -61,7 +61,7 @@ _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 _PY_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
 _FACTORY_ROW = re.compile(
     r"^\| (\w+) \| (\d+) \| `(0x[0-9a-fA-F]{40})` \| `(0x[0-9a-fA-F]{40})` \| "
-    r"(validated|factory only) \| (implementation slot|registry only) \|$",
+    r"(validated|factory only) \| (implementation slot) \|$",
     re.MULTILINE,
 )
 _README_ANCHOR = re.compile(
