@@ -189,32 +189,48 @@ T = TypeVar("T")
 
 
 def snapshot(ctx: Web3Context, read: Callable[[Web3Context, Timestamp], T]) -> T:
-    """``read`` on ``ctx`` pinned to the number of its block, with that
-    block's timestamp: every call and every event scan of one snapshot sees
-    the same block, and interest is accrued to its time.
+    """``read`` on ``ctx`` pinned to one block, with that block's timestamp:
+    every call and every event scan of one snapshot sees the same block, and
+    interest is accrued to its time. A tag is resolved to its number once.
 
-    Event scans run by number, so a context pinned to a block hash is read at
-    its height and the hash is checked to still be canonical there once the
-    read is done; after a reorg the read raises `BlockNotCanonicalError`
-    rather than mix two blocks. A pending block, which has no number yet,
-    raises `ValueError`."""
+    A context pinned to a block hash keeps it for every call, so no reorg
+    can mix two blocks in what the calls read. Event scans run by number up
+    to the hash's height and only find candidates the calls then confirm; the
+    hash is checked to still be canonical once the read is done, and a read
+    whose block left the chain (whatever it raised) raises
+    `BlockNotCanonicalError`. A pending block, which has no number yet, and
+    bytes that are not a 32-byte hash raise `ValueError`."""
     block = ctx.get_block()
     number = block.get("number")
     if number is None:
         raise ValueError("a pending block has no number to pin a snapshot to")
-    pinned = ctx.at_block(number)
-    result = read(pinned, Timestamp(block["timestamp"]))
-    if _is_hash(ctx.default_block) and pinned.get_block()["hash"] != block["hash"]:
-        raise BlockNotCanonicalError(
-            f"block {HexBytes(block['hash']).to_0x_hex()} is no longer the "
-            f"canonical block {number}: read again"
-        )
+    if not _is_hash(ctx.default_block):
+        return read(ctx.at_block(number), Timestamp(block["timestamp"]))
+    try:
+        result = read(ctx, Timestamp(block["timestamp"]))
+    except Exception as exc:
+        _check_canonical(ctx, number, block["hash"], exc)
+        raise
+    _check_canonical(ctx, number, block["hash"], None)
     return result
+
+
+def _check_canonical(
+    ctx: Web3Context, number: int, block_hash: bytes, cause: Exception | None
+) -> None:
+    if ctx.at_block(number).get_block()["hash"] != block_hash:
+        raise BlockNotCanonicalError(
+            f"block {HexBytes(block_hash).to_0x_hex()} is no longer the "
+            f"canonical block {number}: read again"
+        ) from cause
 
 
 def _is_hash(block: BlockIdentifier) -> bool:
     if isinstance(block, bytes):
-        return len(block) == 32
+        # web3 right-pads shorter bytes into a hash of another block.
+        if len(block) != 32:
+            raise ValueError(f"a block hash is 32 bytes, not {len(block)}")
+        return True
     if not isinstance(block, str):
         return False
     digits = block[2:] if block[:2].lower() == "0x" else block

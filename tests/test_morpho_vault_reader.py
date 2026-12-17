@@ -515,14 +515,36 @@ def _hash_pinned(
     return ctx.at_block(replay.hash.to_0x_hex()), blocks
 
 
-def test_a_snapshot_at_a_canonical_block_hash_reads_that_block() -> None:
-    """Calls and event scans read by the hash's number, one block."""
+def test_a_snapshot_at_a_block_hash_calls_that_hash() -> None:
+    """By hash, no reorg (not even A -> B -> A) can mix two blocks in what
+    the calls read."""
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx, blocks = _hash_pinned(replay, lambda _n: replay.hash)
 
     read_morpho_vault(ctx, STEAK_USDC)
 
-    assert set(blocks) == {replay.block}
+    assert set(blocks) == {replay.hash.to_0x_hex()}
+
+
+def test_a_read_that_fails_because_its_block_left_the_chain_says_so() -> None:
+    """The vault a reorg removed answers nothing: not a wrong address."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, _ = _hash_pinned(replay, lambda _n: HexBytes(b"\x01" * 32))
+    ctx.web3.eth.call = MagicMock(side_effect=ContractLogicError("reverted"))
+
+    with pytest.raises(BlockNotCanonicalError) as raised:
+        read_morpho_vault(ctx, STEAK_USDC)
+
+    assert isinstance(raised.value.__cause__, ContractLogicError)
+
+
+def test_bytes_shorter_than_a_block_hash_are_refused() -> None:
+    """web3 would right-pad them into the hash of some other block."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, _ = _hash_pinned(replay, lambda _n: replay.hash)
+
+    with pytest.raises(ValueError, match="32 bytes, not 31"):
+        read_morpho_vault(ctx.at_block(bytes(replay.hash)[:31]), STEAK_USDC)
 
 
 def test_a_snapshot_whose_block_hash_is_reorged_out_raises() -> None:
@@ -592,35 +614,55 @@ def test_an_adapter_whose_real_assets_revert_fails_the_read() -> None:
         read_morpho_vault(ctx, YEARN_OG_V2)
 
 
-@pytest.mark.parametrize("share_decimals", [0, 59, 60, 70, 77, 78, 255])
-def test_a_v2_with_huge_share_decimals_still_gets_a_price(share_decimals: int) -> None:
-    """10**(decimals + 18) shares would not fit in a uint256: at most 10**77
-    are asked for, and the price keeps its precision while a whole asset
-    unit (6 decimals here) is still worth at least 10**77 shares' units."""
+@pytest.mark.parametrize(
+    ("share_decimals", "asset_decimals", "price"),
+    [
+        (0, 6, 1.25),
+        (18, 6, 1.25),
+        (59, 6, 1.25),
+        (70, 6, 1.25),
+        (78, 6, 1.25),
+        (77, 0, 1.0),  # 10**76 shares would be 0.1 share: 0 assets
+        (60, 60, 1.25),  # 10**77 shares would be worth 1.25e77 > 2**256
+        (255, 6, 0.0),  # 10**77 units are no asset unit: nothing to keep
+        (0, 255, None),  # one share unit is worth more than a uint256 holds
+    ],
+)
+def test_a_v2_share_price_stays_within_uint256(
+    share_decimals: int, asset_decimals: int, price: float | None
+) -> None:
+    """10**(decimals + 18) shares, or the assets they are worth, would not
+    always fit in a uint256: convertToAssets reverts on either. Where not even
+    one share unit's worth fits, the vault cannot price a share either."""
     replay = Replay(RECORDINGS / "vault_v2.json")
+    usdc = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
     convert = _selector("convertToAssets(uint256)")
-    asked: list[int] = []
+    exact = Fraction(str(1.25 if price is None else price or 1.25))
 
     def answer(to: str, data: bytes) -> bytes:
-        if to == YEARN_OG_V2 and bytes(data[:4]) == _selector("decimals()"):
+        if bytes(data[:4]) == _selector("decimals()") and to == YEARN_OG_V2:
             return encode(["uint8"], [share_decimals])
+        if bytes(data[:4]) == _selector("decimals()") and to == usdc:
+            return encode(["uint8"], [asset_decimals])
         if to == YEARN_OG_V2 and bytes(data[:4]) == convert:
             (shares,) = decode(["uint256"], bytes(data[4:]))
-            asked.append(shares)
-            # 1.25 asset (6 decimals) per whole share, rounded down.
-            return encode(["uint256"], [shares * 125 * 10**4 // 10**share_decimals])
+            assets = int(shares * exact * 10**asset_decimals // 10**share_decimals)
+            if shares >= 2**256 or assets >= 2**256:
+                raise ContractLogicError("panic: arithmetic overflow")
+            return encode(["uint256"], [assets])
         return replay.call(to, data)
 
     ctx = _replayed("vault_v2")
     ctx.call = multicall_aware(answer)
 
+    if price is None:
+        with pytest.raises(ContractLogicError, match="overflow"):
+            read_morpho_vault(ctx, YEARN_OG_V2)
+        return
     info = read_morpho_vault(ctx, YEARN_OG_V2)
 
     assert isinstance(info, VaultV2Info)
-    assert asked
-    assert all(shares < 2**256 for shares in asked)
-    if share_decimals <= 77 + 6 - 2:
-        assert info.share_price == 1.25
+    assert info.share_price == price
 
 
 @PROPERTY

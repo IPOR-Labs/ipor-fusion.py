@@ -188,7 +188,19 @@ def _liquidity_market(data: bytes) -> MorphoMarketParams | None:
 # deposit into another Vault V2; past it, such an adapter counts as nothing.
 _MAX_NESTING = 3
 _PRICE_SCALE = 18
-_MAX_SHARES_EXPONENT = 77  # 10**77 < 2**256 < 10**78
+_MAX_UINT256_POWER = 77  # 10**77 < 2**256 < 10**78
+
+
+def _price_exponent(share_decimals: int, asset_decimals: int) -> int:
+    """How many share units (a power of ten) to price: 1e18 whole shares, so
+    that rounding to whole asset units costs no precision even for an asset
+    with few decimals, within a uint256 both for the shares asked and for the
+    assets answered at a share price below 10."""
+    return min(
+        share_decimals + _PRICE_SCALE,
+        _MAX_UINT256_POWER,
+        max(0, _MAX_UINT256_POWER - 1 + share_decimals - asset_decimals),
+    )
 
 
 def _withdrawable(
@@ -325,9 +337,7 @@ def read_pinned_vault_v2(
     token = read_tokens(ctx, [head.asset.value])[head.asset.value]
     idle = ERC20(head.asset.value).balance_of(contract.address).call(ctx)
     decimals = checked_decimals(contract.address, head.decimals.value)
-    # Up to 1e18 whole shares, so that rounding to whole asset units costs no
-    # precision even for an asset with few decimals, within uint256.
-    exponent = min(decimals + _PRICE_SCALE, _MAX_SHARES_EXPONENT)
+    exponent = _price_exponent(decimals, token.decimals)
     assets = contract.of_shares("convertToAssets", 10**exponent).call(ctx)
     return VaultV2Info(
         address=contract.address,
