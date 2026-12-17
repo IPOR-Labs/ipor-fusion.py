@@ -45,6 +45,8 @@ def test_a_deprecated_fuse_is_flagged_with_its_replacement(web3_base):
     assert (finding.check, finding.severity) == ("fuse_whitelist", "warning")
     assert skipped.check == "simulation_skipped"
     assert "is deprecated in the Fuse Whitelist (AaveV3SupplyFuse)" in finding.message
+    # Pinned history: the replacement the whitelist named at BLOCK. Deprecated
+    # since 2026-11-24, so never a fuse to use.
     assert "use 0x26fD6EF391E98C78CfCA27e00c3d15be4D941625" in finding.message
 
 

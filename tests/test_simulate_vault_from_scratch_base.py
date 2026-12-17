@@ -73,8 +73,9 @@ BASE_AAVE_V3_BALANCE_FUSE: str = "0x952573Ec1B6895a88a95CA523097083d4da4D8e5"
 # BalanceFuseAaveV3): a different Aave V3 deployment pair from the one above.
 # Both are live on Base; running both is what keeps the guide honest and
 # answers which pair a fresh clone accepts. The guide pair needs a later block
-# than the constants above, which predate its deployment.
-GUIDE_PINNED_BLOCK: int = 50988559
+# than the constants above, which predate its deployment. It is bumped on its
+# own: the example's `PINNED_BLOCK` pins a different walk.
+GUIDE_PINNED_BLOCK: int = 71135535
 
 # A BASE address holding ample USDC, used to fund the depositor via impersonated
 # transfer. Morpho Blue (~150M USDC) — deliberately a different protocol from
