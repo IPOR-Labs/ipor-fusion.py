@@ -1,0 +1,60 @@
+{
+  "version": "v2",
+  "chain_id": 1,
+  "address": "0x029ffaec0A46e72eB1d2b7Cb126505739f7Cf02e",
+  "name": "",
+  "symbol": "",
+  "asset": {
+    "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "symbol": "USDC",
+    "decimals": 6
+  },
+  "total_assets": "1031992",
+  "idle_assets": "0",
+  "liquidity": "1031992",
+  "share_price": 1.02879,
+  "max_apy": 6.389056098807342,
+  "performance_fee": 0.1,
+  "performance_fee_recipient": "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434",
+  "management_fee": 0.0,
+  "management_fee_recipient": null,
+  "owner": "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434",
+  "curator": "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434",
+  "allocators": [
+    "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434"
+  ],
+  "sentinels": [
+    "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434"
+  ],
+  "liquidity_adapter": {
+    "address": "0x98ca79db1d09201664b372152C669D87d9Aa5A06",
+    "type": "MorphoVaultV2",
+    "assets": "1031992",
+    "inner_vault": "0xbeeff2C5bF38f90e3482a8b19F12E5a6D2FCa757"
+  },
+  "adapters": [
+    {
+      "address": "0x98ca79db1d09201664b372152C669D87d9Aa5A06",
+      "type": "MorphoVaultV2",
+      "assets": "1031992",
+      "inner_vault": "0xbeeff2C5bF38f90e3482a8b19F12E5a6D2FCa757"
+    }
+  ],
+  "caps": [
+    {
+      "cap_id": "0xd761e5cac14f3aa6bd9e95480bf57618c07b990f3d176ae648c3d6c06bc1b27c",
+      "type": "Adapter",
+      "id_data": "0x000000000000000000000000000000000000000000000000000000000000004000000000000000000000000098ca79db1d09201664b372152c669d87d9aa5a0600000000000000000000000000000000000000000000000000000000000000047468697300000000000000000000000000000000000000000000000000000000",
+      "absolute_cap": "340282366920938463463374607431768211455",
+      "relative_cap_wad": "1000000000000000000",
+      "allocation": "1001228",
+      "room": "340282366920938463463374607431767210227",
+      "market_id": null,
+      "loan_token": null,
+      "collateral_token": null,
+      "oracle": null,
+      "irm": null,
+      "lltv": null
+    }
+  ]
+}

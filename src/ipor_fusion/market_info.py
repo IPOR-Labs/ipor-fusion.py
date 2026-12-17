@@ -12,6 +12,7 @@ from typing import Literal, NotRequired, TypedDict
 from eth_typing import ChecksumAddress
 from web3.types import Timestamp
 
+from ipor_fusion.core.context import Web3Context
 from ipor_fusion.morpho_api import (
     MorphoApiMarket,
     VaultAllocation,
@@ -25,6 +26,7 @@ from ipor_fusion.readers.morpho import (
     MorphoMarketParams,
     MorphoMarketRates,
 )
+from ipor_fusion.readers.morpho_vault_contracts import read_tokens
 from ipor_fusion.types import ChainId, Decimals, MorphoBlueMarketId
 
 
@@ -86,8 +88,9 @@ class MorphoSupplyingVaultJson(TypedDict):
 
 
 class MorphoBlueMarketJson(TypedDict):
-    """The ``fusion market morpho-blue --json`` document; the Morpho API keys
-    are present only when that lookup ran (``api_error`` when it failed)."""
+    """The ``fusion market morpho-blue --json`` document. ``loan_asset`` and
+    ``collateral_asset`` are present when their tokens were read; ``vaults``
+    and ``api_error`` only from the deprecated Morpho API lookup."""
 
     market_id: MorphoBlueMarketId
     chain_id: ChainId
@@ -198,6 +201,29 @@ class MetaMorphoV1Json(TypedDict):
     allocations: list[MetaMorphoAllocationJson]
 
 
+def morpho_market_assets(
+    ctx: Web3Context, params: MorphoMarketParams
+) -> tuple[MorphoAssetJson, MorphoAssetJson]:
+    """The loan and collateral tokens of a market as ``loan_asset`` /
+    ``collateral_asset``: symbol ``""`` and decimals 0 where the token does
+    not answer (an idle market's zero-address collateral)."""
+    tokens = read_tokens(ctx, [params.loan_token, params.collateral_token])
+    loan = tokens[params.loan_token]
+    collateral = tokens[params.collateral_token]
+    return (
+        {
+            "address": params.loan_token,
+            "symbol": loan.symbol,
+            "decimals": loan.decimals,
+        },
+        {
+            "address": params.collateral_token,
+            "symbol": collateral.symbol,
+            "decimals": collateral.decimals,
+        },
+    )
+
+
 def build_morpho_blue_market_json(
     *,
     market_id: MorphoBlueMarketId,
@@ -208,12 +234,16 @@ def build_morpho_blue_market_json(
     api_market: MorphoApiMarket | None = None,
     api_error: str | None = None,
     public_allocator: ChecksumAddress | None = None,
+    loan_asset: MorphoAssetJson | None = None,
+    collateral_asset: MorphoAssetJson | None = None,
 ) -> MorphoBlueMarketJson:
     """The ``fusion market morpho-blue --json`` document: a Morpho Blue
-    market's parameters, state and rates (from `MorphoReader`), plus the
-    MetaMorpho vaults supplying it when ``api_market`` (`fetch_market`) is
-    given, or ``api_error`` when that lookup failed. ``market_id`` is the
-    canonical id (`parse_morpho_market_id`) and is written as is."""
+    market's parameters, state and rates (from `MorphoReader`) and its
+    ``loan_asset`` / ``collateral_asset`` when given. ``api_market`` and
+    ``api_error`` belong to the deprecated `fetch_market`: the vaults
+    supplying the market come only from there, and its assets take the place
+    of ``loan_asset`` / ``collateral_asset``. ``market_id`` is the canonical
+    id (`parse_morpho_market_id`) and is written as is."""
     out: MorphoBlueMarketJson = {
         "market_id": market_id,
         "chain_id": chain_id,
@@ -245,6 +275,10 @@ def build_morpho_blue_market_json(
     }
     if api_error:
         out["api_error"] = api_error
+    if loan_asset is not None:
+        out["loan_asset"] = loan_asset
+    if collateral_asset is not None:
+        out["collateral_asset"] = collateral_asset
     if api_market is not None:
         out["loan_asset"] = {
             "address": api_market.loan_token,
@@ -286,7 +320,7 @@ def build_meta_morpho_json(
     info: VaultV1Info | VaultV2Info, chain_id: ChainId
 ) -> MetaMorphoV1Json | MetaMorphoV2Json:
     """The ``fusion market meta-morpho --json`` document for a MetaMorpho V1
-    or Morpho Vault V2 (`fetch_vault`), told apart by ``version``."""
+    or Morpho Vault V2 (`read_morpho_vault`), told apart by ``version``."""
     if isinstance(info, VaultV2Info):
         return _meta_morpho_v2_json(info, chain_id)
     return {

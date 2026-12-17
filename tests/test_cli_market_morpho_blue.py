@@ -1,5 +1,7 @@
 # pyright: reportAttributeAccessIssue=false
-"""Unit tests for `fusion market morpho-blue` and the Morpho API client."""
+"""Unit tests for `fusion market morpho-blue` / `meta-morpho` and the
+deprecated Morpho API client (whose `fetch_*` calls warn; the warning itself
+is pinned in `test_morpho_vault_reader.py`)."""
 
 import json
 from unittest.mock import MagicMock, patch
@@ -12,7 +14,11 @@ from web3 import Web3
 from ipor_fusion.cli import config_store
 from ipor_fusion.cli.config_store import FusionConfig, save_config
 from ipor_fusion.cli.main import cli
-from ipor_fusion.errors import IporFusionError, MorphoMarketNotFoundError
+from ipor_fusion.errors import (
+    IporFusionError,
+    MorphoMarketNotFoundError,
+    MorphoVaultNotFoundError,
+)
 from ipor_fusion.morpho_api import (
     MorphoApiError,
     MorphoApiMarket,
@@ -23,6 +29,10 @@ from ipor_fusion.morpho_api import (
     fetch_vault,
 )
 from ipor_fusion.types import ChainId, parse_morpho_market_id
+
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:fetch_(market|vault) reads the Morpho GraphQL API:FutureWarning"
+)
 
 MARKET_ID = "ad656d430bb3d8c1469bf45c8ad4ebae1b04be04757c69fa424eec78d7b3f4dc"
 LOAN_TOKEN = Web3.to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
@@ -121,55 +131,46 @@ def _setup_provider(tmp_path, monkeypatch):
     )
 
 
-@patch("ipor_fusion.cli.market_cmd.fetch_market")
+_ASSETS = (
+    {"address": LOAN_TOKEN, "symbol": "USDC", "decimals": 6},
+    {"address": COLLATERAL_TOKEN, "symbol": "WOUSD", "decimals": 18},
+)
+
+
+@patch("ipor_fusion.cli.market_cmd.morpho_market_assets", return_value=_ASSETS)
 @patch("ipor_fusion.cli.market_cmd.Web3Context")
 class TestMorphoBlueCommand:
-    def test_renders_market_state_and_vaults(
-        self, mock_ctx_cls, mock_fetch, tmp_path, monkeypatch
-    ):
-        _setup_provider(tmp_path, monkeypatch)
+    def _ctx(self, mock_ctx_cls):
         ctx = MagicMock()
-        # Command path: market_params() → market() → rates()
-        # rates() internally reads market() + market_params() + IRM
         # market_params() → market() → IRM borrowRateView()
-        ctx.call.side_effect = [
-            _params_raw(),
-            _market_raw(),
-            _rate_raw(),
-        ]
+        ctx.call.side_effect = [_params_raw(), _market_raw(), _rate_raw()]
         mock_ctx_cls.from_url.return_value = ctx
-        mock_fetch.return_value = _api_market()
+        return ctx
 
-        runner = CliRunner()
-        result = runner.invoke(
+    def test_renders_market_state(self, mock_ctx_cls, _assets, tmp_path, monkeypatch):
+        _setup_provider(tmp_path, monkeypatch)
+        self._ctx(mock_ctx_cls)
+
+        result = CliRunner().invoke(
             cli, ["market", "morpho-blue", MARKET_ID, "--chain", "ethereum"]
         )
 
         assert result.exit_code == 0, result.output
         assert "Morpho Blue market 0x" + MARKET_ID in result.output
         assert "ethereum (id 1)" in result.output
-        assert LOAN_TOKEN in result.output
-        assert COLLATERAL_TOKEN in result.output
+        assert f"{LOAN_TOKEN} USDC" in result.output
+        assert f"{COLLATERAL_TOKEN} WOUSD" in result.output
         assert ORACLE in result.output
         assert IRM in result.output
         assert "91.50%" in result.output  # LLTV
         assert "Borrow APY" in result.output
         assert "Supply APY" in result.output
-        # PublicAllocator singleton
         assert PUBLIC_ALLOCATOR_ETH in result.output
-        # Connected vaults section
-        assert "ymvOG-USDC" in result.output
-        assert VAULT_ADDR in result.output
-        assert "fee 0.000000 ETH" in result.output
-        # Per-vault allocators block + role flag
-        assert "Allocators for ymvOG-USDC" in result.output
-        assert "PublicAllocator — public reallocate enabled" in result.output
-        assert "PublicAllocator admin" in result.output
-        # Reallocate hint
         assert "Reallocate parameters" in result.output
+        assert "Connected" not in result.output
 
     def test_unknown_market_id_reports_not_found(
-        self, mock_ctx_cls, mock_fetch, tmp_path, monkeypatch
+        self, mock_ctx_cls, assets, tmp_path, monkeypatch
     ):
         _setup_provider(tmp_path, monkeypatch)
         ctx = MagicMock()
@@ -185,8 +186,7 @@ class TestMorphoBlueCommand:
         ctx.call.side_effect = [zero_params, zero_market]
         mock_ctx_cls.from_url.return_value = ctx
 
-        runner = CliRunner()
-        result = runner.invoke(
+        result = CliRunner().invoke(
             cli, ["market", "morpho-blue", MARKET_ID, "--chain", "ethereum"]
         )
 
@@ -195,73 +195,38 @@ class TestMorphoBlueCommand:
         assert f"market 0x{MARKET_ID} does not exist on chain 1" in str(
             result.exception
         )
-        mock_fetch.assert_not_called()
+        assets.assert_not_called()
 
-    def test_no_api_skips_vault_section(
-        self, mock_ctx_cls, mock_fetch, tmp_path, monkeypatch
+    @pytest.mark.parametrize(
+        "flags", [["--no-api"], ["--vault", VAULT_ADDR], ["--no-api", "--json"]]
+    )
+    def test_deprecated_flags_warn_and_change_nothing(
+        self, mock_ctx_cls, _assets, flags, tmp_path, monkeypatch
     ):
         _setup_provider(tmp_path, monkeypatch)
-        ctx = MagicMock()
-        # market_params() → market() → IRM borrowRateView()
-        ctx.call.side_effect = [
-            _params_raw(),
-            _market_raw(),
-            _rate_raw(),
-        ]
-        mock_ctx_cls.from_url.return_value = ctx
+        args = ["market", "morpho-blue", MARKET_ID, "--chain", "1"]
+        json_flag = ["--json"] if "--json" in flags else []
+        self._ctx(mock_ctx_cls)
+        plain = CliRunner().invoke(cli, args + json_flag)
+        self._ctx(mock_ctx_cls)
 
-        runner = CliRunner()
-        result = runner.invoke(
-            cli,
-            ["market", "morpho-blue", MARKET_ID, "--chain", "1", "--no-api"],
-        )
+        flagged = CliRunner().invoke(cli, args + flags)
 
-        assert result.exit_code == 0, result.output
-        assert mock_fetch.call_count == 0
-        assert "skipped (--no-api)" in result.output
+        assert flagged.exit_code == 0, flagged.output
+        assert "deprecated and ignored" in flagged.stderr
+        assert flagged.stdout == plain.stdout
 
-    def test_api_failure_renders_warning_but_succeeds(
-        self, mock_ctx_cls, mock_fetch, tmp_path, monkeypatch
-    ):
+    def test_json_output(self, mock_ctx_cls, _assets, tmp_path, monkeypatch):
         _setup_provider(tmp_path, monkeypatch)
-        ctx = MagicMock()
-        # market_params() → market() → IRM borrowRateView()
-        ctx.call.side_effect = [
-            _params_raw(),
-            _market_raw(),
-            _rate_raw(),
-        ]
-        mock_ctx_cls.from_url.return_value = ctx
-        mock_fetch.side_effect = MorphoApiError("network down")
+        self._ctx(mock_ctx_cls)
 
-        runner = CliRunner()
-        result = runner.invoke(
-            cli, ["market", "morpho-blue", MARKET_ID, "--chain", "1"]
-        )
-
-        assert result.exit_code == 0
-        assert "unavailable (network down)" in result.output
-
-    def test_json_output(self, mock_ctx_cls, mock_fetch, tmp_path, monkeypatch):
-        _setup_provider(tmp_path, monkeypatch)
-        ctx = MagicMock()
-        # market_params() → market() → IRM borrowRateView()
-        ctx.call.side_effect = [
-            _params_raw(),
-            _market_raw(),
-            _rate_raw(),
-        ]
-        mock_ctx_cls.from_url.return_value = ctx
-        mock_fetch.return_value = _api_market()
-
-        runner = CliRunner()
-        result = runner.invoke(
+        result = CliRunner().invoke(
             cli,
             ["market", "morpho-blue", MARKET_ID, "--chain", "1", "--json"],
         )
 
         assert result.exit_code == 0, result.output
-        data = json.loads(result.output)
+        data = json.loads(result.stdout)
         assert data["market_id"] == "0x" + MARKET_ID
         assert data["chain_id"] == 1
         assert data["market_params"]["loan_token"] == LOAN_TOKEN
@@ -269,18 +234,18 @@ class TestMorphoBlueCommand:
         assert data["state"]["liquidity_assets"] == "100107"  # supply - borrow
         assert "borrow_apy" in data["rates"]
         assert data["public_allocator"] == PUBLIC_ALLOCATOR_ETH
-        assert len(data["vaults"]) == 1
-        vault_json = data["vaults"][0]
-        assert vault_json["public_allocator_config"]["max_in"] == "749817674338"
-        assert vault_json["public_allocator_config"]["admin"] == ADMIN_ADDR
-        assert PUBLIC_ALLOCATOR_ETH in vault_json["allocators"]
+        assert data["loan_asset"] == _ASSETS[0]
+        assert data["collateral_asset"] == _ASSETS[1]
+        assert "vaults" not in data
+        assert "api_error" not in data
 
     def test_invalid_market_id_rejected(
-        self, mock_ctx_cls, mock_fetch, tmp_path, monkeypatch
+        self, mock_ctx_cls, _assets, tmp_path, monkeypatch
     ):
         _setup_provider(tmp_path, monkeypatch)
-        runner = CliRunner()
-        result = runner.invoke(cli, ["market", "morpho-blue", "0xdead", "--chain", "1"])
+        result = CliRunner().invoke(
+            cli, ["market", "morpho-blue", "0xdead", "--chain", "1"]
+        )
         assert result.exit_code != 0
         assert "invalid Morpho market ID" in result.output
 
@@ -594,26 +559,46 @@ def _v2_response():
     }
 
 
+def _api_info(*bodies):
+    """The snapshot the deprecated API client parses from ``bodies``, served
+    to the CLI as the on-chain read would return it."""
+    replies = iter(bodies)
+
+    def answer(*_args, **_kwargs):
+        resp = MagicMock()
+        resp.read.return_value = json.dumps(next(replies)).encode()
+        ctx_mgr = MagicMock()
+        ctx_mgr.__enter__.return_value = resp
+        return ctx_mgr
+
+    with patch("ipor_fusion.morpho_api.urlopen", side_effect=answer):
+        return fetch_vault(VAULT_ADDR, ChainId(1))
+
+
+def _meta_morpho(info_or_error, *args):
+    reader = (
+        MagicMock(side_effect=info_or_error)
+        if isinstance(info_or_error, Exception)
+        else MagicMock(return_value=info_or_error)
+    )
+    with (
+        patch("ipor_fusion.cli.market_cmd.Web3Context") as ctx_cls,
+        patch("ipor_fusion.cli.market_cmd.read_morpho_vault", reader),
+    ):
+        result = CliRunner().invoke(cli, ["market", "meta-morpho", *args])
+    return result, reader, ctx_cls
+
+
 class TestMetaMorphoCommand:
     def test_renders_v2_vault(self, tmp_path, monkeypatch):
         _setup_provider(tmp_path, monkeypatch)
-        body = _v2_response()
-        with patch("ipor_fusion.morpho_api.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = json.dumps(body).encode()
-            mock_open.return_value.__enter__.return_value = mock_resp
 
-            runner = CliRunner()
-            result = runner.invoke(
-                cli,
-                [
-                    "market",
-                    "meta-morpho",
-                    "0xB885F6d448dA7E2C642Ec31190B629E40E87B069",
-                    "--chain",
-                    "1",
-                ],
-            )
+        result, _, _ = _meta_morpho(
+            _api_info(_v2_response()),
+            "0xB885F6d448dA7E2C642Ec31190B629E40E87B069",
+            "--chain",
+            "1",
+        )
 
         assert result.exit_code == 0, result.output
         assert "Morpho Vault V2 — Yearn OG USDC" in result.output
@@ -700,22 +685,9 @@ class TestMetaMorphoCommand:
                 }
             }
         }
-        responses = iter([v2_not_found, v1_body])
-        with patch("ipor_fusion.morpho_api.urlopen") as mock_open:
-
-            def side_effect(*_args, **_kwargs):
-                resp = MagicMock()
-                resp.read.return_value = json.dumps(next(responses)).encode()
-                ctx_mgr = MagicMock()
-                ctx_mgr.__enter__.return_value = resp
-                return ctx_mgr
-
-            mock_open.side_effect = side_effect
-            runner = CliRunner()
-            result = runner.invoke(
-                cli,
-                ["market", "meta-morpho", VAULT_ADDR, "--chain", "1"],
-            )
+        result, _, _ = _meta_morpho(
+            _api_info(v2_not_found, v1_body), VAULT_ADDR, "--chain", "1"
+        )
 
         assert result.exit_code == 0, result.output
         assert "MetaMorpho V1 — Test V1 Vault" in result.output
@@ -724,54 +696,39 @@ class TestMetaMorphoCommand:
 
     def test_unknown_vault_errors(self, tmp_path, monkeypatch):
         _setup_provider(tmp_path, monkeypatch)
-        not_found = {
-            "data": {"vaultV2ByAddress": None},
-            "errors": [{"status": "NOT_FOUND"}],
-        }
-        v1_not_found = {
-            "data": {"vaultByAddress": None},
-            "errors": [{"status": "NOT_FOUND"}],
-        }
-        responses = iter([not_found, v1_not_found])
-        with patch("ipor_fusion.morpho_api.urlopen") as mock_open:
 
-            def side_effect(*_args, **_kwargs):
-                resp = MagicMock()
-                resp.read.return_value = json.dumps(next(responses)).encode()
-                ctx_mgr = MagicMock()
-                ctx_mgr.__enter__.return_value = resp
-                return ctx_mgr
+        result, _, _ = _meta_morpho(
+            MorphoVaultNotFoundError(f"{VAULT_ADDR} is neither"),
+            VAULT_ADDR,
+            "--chain",
+            "1",
+        )
 
-            mock_open.side_effect = side_effect
-            runner = CliRunner()
-            result = runner.invoke(
-                cli,
-                ["market", "meta-morpho", VAULT_ADDR, "--chain", "1"],
-            )
+        assert result.exit_code == 2
+        assert "is neither" in result.output
 
-        assert result.exit_code != 0
-        assert "not found" in result.output
+    def test_reads_at_the_block_given(self, tmp_path, monkeypatch):
+        _setup_provider(tmp_path, monkeypatch)
+
+        result, reader, ctx_cls = _meta_morpho(
+            _api_info(_v2_response()), VAULT_ADDR, "--chain", "1", "--block", "123"
+        )
+
+        assert result.exit_code == 0, result.output
+        pinned = ctx_cls.from_url.return_value.at_block
+        pinned.assert_called_once_with(123)
+        reader.assert_called_once_with(pinned.return_value, VAULT_ADDR)
 
     def test_json_output_v2(self, tmp_path, monkeypatch):
         _setup_provider(tmp_path, monkeypatch)
-        body = _v2_response()
-        with patch("ipor_fusion.morpho_api.urlopen") as mock_open:
-            mock_resp = MagicMock()
-            mock_resp.read.return_value = json.dumps(body).encode()
-            mock_open.return_value.__enter__.return_value = mock_resp
 
-            runner = CliRunner()
-            result = runner.invoke(
-                cli,
-                [
-                    "market",
-                    "meta-morpho",
-                    "0xB885F6d448dA7E2C642Ec31190B629E40E87B069",
-                    "--chain",
-                    "1",
-                    "--json",
-                ],
-            )
+        result, _, _ = _meta_morpho(
+            _api_info(_v2_response()),
+            "0xB885F6d448dA7E2C642Ec31190B629E40E87B069",
+            "--chain",
+            "1",
+            "--json",
+        )
 
         assert result.exit_code == 0, result.output
         data = json.loads(result.output)

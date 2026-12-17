@@ -1,0 +1,210 @@
+"""Contract views and event decoding shared by the MetaMorpho V1 and Morpho
+Vault V2 readers (`ipor_fusion.readers.morpho_vault`)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import NewType
+
+from eth_abi import decode
+from eth_abi.exceptions import DecodingError
+from eth_typing import ChecksumAddress
+from hexbytes import HexBytes
+from web3 import Web3
+from web3.types import LogReceipt
+
+from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.erc20 import ERC20
+from ipor_fusion.core.multicall import Multicall3
+from ipor_fusion.onchain_text import sanitize_onchain_text
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Decimals,
+    MorphoBlueMarketId,
+    parse_morpho_market_id,
+)
+
+# A Vault V2 cap key: keccak256 of the cap's id data.
+VaultV2CapId = NewType("VaultV2CapId", bytes)
+
+SET_IS_ALLOCATOR = bytes(Web3.keccak(text="SetIsAllocator(address,bool)"))
+SET_IS_SENTINEL = bytes(Web3.keccak(text="SetIsSentinel(address,bool)"))
+# Vault V2: an increase names the cap id in topic 1, a decrease (which also
+# indexes its sender) in topic 2; both carry (bytes idData, uint256 cap).
+CAP_ID_TOPIC: Mapping[bytes, int] = {
+    bytes(Web3.keccak(text="IncreaseAbsoluteCap(bytes32,bytes,uint256)")): 1,
+    bytes(Web3.keccak(text="IncreaseRelativeCap(bytes32,bytes,uint256)")): 1,
+    bytes(Web3.keccak(text="DecreaseAbsoluteCap(address,bytes32,bytes,uint256)")): 2,
+    bytes(Web3.keccak(text="DecreaseRelativeCap(address,bytes32,bytes,uint256)")): 2,
+}
+
+
+def checksum(value: str) -> ChecksumAddress:
+    return Web3.to_checksum_address(value)
+
+
+def optional_address(value: ChecksumAddress) -> ChecksumAddress | None:
+    return None if value == ZERO_ADDRESS else value
+
+
+def _market_key(market_id: MorphoBlueMarketId) -> bytes:
+    return bytes.fromhex(market_id.removeprefix("0x"))
+
+
+class MorphoVaultContract(ContractWrapper):
+    """The views MetaMorpho V1, Vault V2 and their adapters are read by."""
+
+    def text(self, getter: str) -> Call[str]:
+        return self._view(
+            f"{getter}()", output_types=["string"], decoder=sanitize_onchain_text
+        )
+
+    def address_of(self, getter: str) -> Call[ChecksumAddress]:
+        return self._view(f"{getter}()", output_types=["address"], decoder=checksum)
+
+    def uint(self, getter: str) -> Call[int]:
+        return self._view(f"{getter}()", output_types=["uint256"])
+
+    def raw(self, getter: str) -> Call[bytes]:
+        return self._view(f"{getter}()", output_types=["bytes"])
+
+    def address_at(self, getter: str, index: int) -> Call[ChecksumAddress]:
+        return self._view(
+            f"{getter}(uint256)", index, output_types=["address"], decoder=checksum
+        )
+
+    def withdraw_queue(self, index: int) -> Call[MorphoBlueMarketId]:
+        return self._view(
+            "withdrawQueue(uint256)",
+            index,
+            output_types=["bytes32"],
+            decoder=parse_morpho_market_id,
+        )
+
+    def config(self, market_id: MorphoBlueMarketId) -> Call[tuple[int, bool, int]]:
+        """MetaMorpho V1 `config(id)`: (cap, enabled, removableAt)."""
+        return self._view(
+            "config(bytes32)",
+            _market_key(market_id),
+            output_types=["uint184", "bool", "uint64"],
+        )
+
+    def has_role(self, getter: str, account: ChecksumAddress) -> Call[bool]:
+        """``isAllocator`` or ``isSentinel`` of ``account``."""
+        return self._view(f"{getter}(address)", account, output_types=["bool"])
+
+    def by_cap_id(self, getter: str, cap_id: VaultV2CapId) -> Call[int]:
+        """Vault V2 ``absoluteCap``, ``relativeCap`` or ``allocation`` of a cap."""
+        return self._view(f"{getter}(bytes32)", cap_id, output_types=["uint256"])
+
+    def of_account(self, getter: str, account: ChecksumAddress) -> Call[int]:
+        """An ERC-4626 per-account view such as ``maxWithdraw``."""
+        return self._view(f"{getter}(address)", account, output_types=["uint256"])
+
+    def of_shares(self, getter: str, shares: int) -> Call[int]:
+        return self._view(f"{getter}(uint256)", shares, output_types=["uint256"])
+
+
+class PublicAllocatorContract(ContractWrapper):
+    def fee(self, vault: ChecksumAddress) -> Call[int]:
+        return self._view("fee(address)", vault, output_types=["uint256"])
+
+    def admin(self, vault: ChecksumAddress) -> Call[ChecksumAddress]:
+        return self._view(
+            "admin(address)", vault, output_types=["address"], decoder=checksum
+        )
+
+    def flow_caps(
+        self, vault: ChecksumAddress, market_id: MorphoBlueMarketId
+    ) -> Call[tuple[int, int]]:
+        """(maxIn, maxOut) of ``vault`` in ``market_id``."""
+        return self._view(
+            "flowCaps(address,bytes32)",
+            vault,
+            _market_key(market_id),
+            output_types=["uint128", "uint128"],
+        )
+
+
+@dataclass(slots=True)
+class Token:
+    symbol: str
+    decimals: Decimals
+
+
+def read_tokens(
+    ctx: Web3Context, tokens: Iterable[ChecksumAddress]
+) -> dict[ChecksumAddress, Token]:
+    """Symbol and decimals of each token; ``""`` and 0 where a read fails
+    (the zero address of an idle market among them)."""
+    unique = sorted(set(tokens))
+    batch = Multicall3(ctx).batch()
+    reads = [
+        (batch.try_add(ERC20(t).symbol()), batch.try_add(ERC20(t).decimals()))
+        for t in unique
+    ]
+    batch.run()
+    return {
+        token: Token(symbol.value or "", decimals.value or Decimals(0))
+        for token, (symbol, decimals) in zip(unique, reads, strict=True)
+    }
+
+
+def vault_logs(
+    ctx: Web3Context, vault: ChecksumAddress, topics: Iterable[bytes]
+) -> list[LogReceipt]:
+    """Every log of ``vault`` whose topic 0 is one of ``topics``."""
+    return ctx.get_logs(
+        contract_address=vault,
+        topics=[[HexBytes(t).to_0x_hex() for t in topics]],
+    )
+
+
+def _topic(log: LogReceipt, index: int) -> bytes:
+    return bytes(HexBytes(log["topics"][index]))
+
+
+def logged_accounts(logs: Iterable[LogReceipt], topic0: bytes) -> list[ChecksumAddress]:
+    """The accounts the logs with ``topic0`` index in topic 1, once each, in
+    address order."""
+    accounts = {
+        checksum("0x" + _topic(log, 1)[-20:].hex())
+        for log in logs
+        if len(log["topics"]) > 1 and _topic(log, 0) == topic0
+    }
+    return sorted(accounts)
+
+
+def logged_caps(logs: Iterable[LogReceipt]) -> dict[VaultV2CapId, bytes]:
+    """Every cap id the Vault V2 cap events name, with the id data they
+    carry. An entry whose data does not decode or does not hash to its id
+    is not a cap of this vault and is dropped."""
+    caps: dict[VaultV2CapId, bytes] = {}
+    for log in logs:
+        position = CAP_ID_TOPIC.get(_topic(log, 0)) if log["topics"] else None
+        if position is None or len(log["topics"]) <= position:
+            continue
+        cap_id = VaultV2CapId(_topic(log, position))
+        try:
+            (id_data, _cap) = decode(["bytes", "uint256"], bytes(log["data"]))
+        except (DecodingError, OverflowError):
+            continue
+        if bytes(Web3.keccak(id_data)) == cap_id:
+            caps[cap_id] = id_data
+    return caps
+
+
+def confirmed(
+    ctx: Web3Context,
+    contract: MorphoVaultContract,
+    getter: str,
+    candidates: Sequence[ChecksumAddress],
+) -> list[ChecksumAddress]:
+    """The ``candidates`` for which ``contract`` answers true to ``getter``
+    (``isAllocator``, ``isSentinel``) at the context's block."""
+    batch = Multicall3(ctx).batch()
+    reads = [batch.try_add(contract.has_role(getter, a)) for a in candidates]
+    batch.run()
+    return [a for a, read in zip(candidates, reads, strict=True) if read.value]

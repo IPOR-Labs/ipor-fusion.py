@@ -1,18 +1,22 @@
-"""Minimal client for the Morpho public GraphQL API (`blue-api.morpho.org`).
+"""Morpho vault snapshots (`VaultV1Info`, `VaultV2Info`) and the deprecated
+client for the Morpho public GraphQL API (`blue-api.morpho.org`).
 
-Used by `fusion market morpho-blue` to discover MetaMorpho vaults supplying a
-market and their `PublicAllocator` flow caps, and by `fusion market meta-morpho`
-to inspect a vault's roles, caps, and allocations. Supports both MetaMorpho V1
-(`vaultByAddress`) and Morpho Vault V2 (`vaultV2ByAddress`). Stdlib-only.
+Morpho retires that API on 2027-01-31 and has already removed fields the
+MetaMorpho V1 query needs, so `fetch_vault` fails for V1 vaults. Read vaults
+from the chain with `ipor_fusion.read_morpho_vault`, which returns the same
+snapshots. `fetch_market` and `fetch_vault` warn and will be removed in a
+future major release. Stdlib-only.
 """
 
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from eth_abi import decode, encode
@@ -238,6 +242,10 @@ def _post_query(
     try:
         with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — fixed URL
             raw = resp.read()
+    except HTTPError as exc:
+        raise MorphoApiError(
+            f"Morpho API rejected the query (HTTP {exc.code}): {_error_detail(exc)}"
+        ) from exc
     except (OSError, HTTPException) as exc:
         raise MorphoApiError(f"Morpho API unreachable: {exc}") from exc
     try:
@@ -257,6 +265,24 @@ def _post_query(
     return answer
 
 
+def _error_detail(exc: HTTPError) -> str:
+    """The messages of a GraphQL error body, or the HTTP reason without one;
+    cut to 500 characters."""
+    try:
+        body: object = json.loads(exc.read())
+        errors = _array(_object(body).get("errors") or [])
+        detail = "; ".join(str(_object(e).get("message", "")) for e in errors)
+    except (OSError, HTTPException, ValueError, MorphoApiError):
+        detail = ""
+    return (detail or str(exc.reason))[:500]
+
+
+_DEPRECATED = (
+    "{name} reads the Morpho GraphQL API, which Morpho retires on 2027-01-31; "
+    "{instead}. It will be removed in a future major release."
+)
+
+
 def fetch_market(
     market_id: MorphoBlueMarketId, chain_id: ChainId, *, timeout: float = 10.0
 ) -> MorphoApiMarket:
@@ -265,7 +291,18 @@ def fetch_market(
     `market_id` is the 0x-prefixed market unique key. `chain_id` is the EVM chain
     ID (1 = mainnet, 8453 = base, ...). Raises `MorphoApiError` on network failure
     or if the market is not indexed, and on a response it cannot parse.
+
+    Deprecated: Morpho retires the API on 2027-01-31. Read the market with
+    `MorphoReader`; the vaults supplying a market have no public source left.
     """
+    warnings.warn(
+        _DEPRECATED.format(
+            name="fetch_market",
+            instead="read the market with MorphoReader",
+        ),
+        FutureWarning,
+        stacklevel=2,
+    )
     body = _post_query(
         _MARKET_QUERY,
         {"marketId": market_id, "chainId": chain_id},
@@ -492,7 +529,15 @@ def fetch_vault(
 
     Raises `MorphoApiError` if the address is not a Morpho vault on this chain,
     and on a response it cannot parse.
+
+    Deprecated: Morpho retires the API on 2027-01-31 and the V1 query already
+    fails. `read_morpho_vault` returns the same snapshots from the chain.
     """
+    warnings.warn(
+        _DEPRECATED.format(name="fetch_vault", instead="use read_morpho_vault"),
+        FutureWarning,
+        stacklevel=2,
+    )
     address = Web3.to_checksum_address(address)
     v2_body = _post_query(
         _VAULT_V2_QUERY, {"address": address, "chainId": chain_id}, timeout
@@ -577,21 +622,63 @@ def _parse_v2_adapter(raw: Mapping[str, object]) -> VaultV2Adapter:
 
 
 def _parse_v2_cap(raw: Mapping[str, object]) -> VaultV2Cap:
-    cap_type = _text(raw.get("type") or "Unknown")
-    id_data = _text(raw.get("idData") or "0x")
+    return decode_vault_v2_cap(
+        cap_id=_text(raw.get("id") or ""),
+        id_data=_text(raw.get("idData") or "0x"),
+        absolute_cap=Amount(_integer(raw.get("absoluteCap") or 0)),
+        relative_cap_wad=_integer(raw.get("relativeCap") or 0),
+        allocation=Amount(_integer(raw.get("allocation") or 0)),
+        cap_type=_text(raw.get("type") or "Unknown"),
+    )
+
+
+# The kind a Vault V2 cap's id data opens with (`abi.encode(string kind, ...)`),
+# by the `cap_type` it is shown as.
+_CAP_KINDS = {
+    "this": "Adapter",
+    "collateralToken": "Collateral",
+    "this/marketParams": "MarketV1",
+}
+
+
+def vault_v2_cap_type(id_data: str) -> str:
+    """The `VaultV2Cap.cap_type` of a cap's id data: ``Adapter``,
+    ``Collateral`` or ``MarketV1`` by the kind string it opens with,
+    ``Unknown`` for any other kind or data that does not decode."""
+    try:
+        (kind,) = decode(["string"], bytes.fromhex(id_data.removeprefix("0x")))
+    except Exception:
+        # eth_abi raises several unrelated classes for malformed data.
+        return "Unknown"
+    return _CAP_KINDS.get(kind, "Unknown")
+
+
+def decode_vault_v2_cap(
+    *,
+    cap_id: str,
+    id_data: str,
+    absolute_cap: Amount,
+    relative_cap_wad: int,
+    allocation: Amount,
+    cap_type: str | None = None,
+) -> VaultV2Cap:
+    """A `VaultV2Cap` from the cap's id, id data and values; the market fields
+    are decoded from the id data of a ``MarketV1`` cap. ``cap_type`` defaults
+    to the one the id data names (`vault_v2_cap_type`)."""
+    kind = cap_type if cap_type is not None else vault_v2_cap_type(id_data)
     market_id, loan, collat, oracle, irm, lltv = (None, None, None, None, None, None)
-    if cap_type == "MarketV1":
+    if kind == "MarketV1":
         decoded = _decode_market_v1_id_data(id_data)
         if decoded:
             loan, collat, oracle, irm, lltv = decoded
             market_id = _morpho_blue_market_id(loan, collat, oracle, irm, lltv)
     return VaultV2Cap(
-        cap_id=_text(raw.get("id") or ""),
-        cap_type=cap_type,
+        cap_id=cap_id,
+        cap_type=kind,
         id_data=id_data,
-        absolute_cap=Amount(_integer(raw.get("absoluteCap") or 0)),
-        relative_cap_wad=_integer(raw.get("relativeCap") or 0),
-        allocation=Amount(_integer(raw.get("allocation") or 0)),
+        absolute_cap=absolute_cap,
+        relative_cap_wad=relative_cap_wad,
+        allocation=allocation,
         market_id=market_id,
         loan_token=loan,
         collateral_token=collat,

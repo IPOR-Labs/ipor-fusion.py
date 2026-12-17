@@ -309,8 +309,14 @@ checkout's default profile), the pending reader included.
   replacement) and the `fusion fuse whitelist` document; `getFusesByMarketId`
   returns deprecated fuses too, so state is always read alongside; it reads the
   registry with a 5 s timeout and `stale_if_error`, since the check is optional;
-  `morpho_api.py` the Morpho public GraphQL API client (`fetch_market`, `fetch_vault`,
-  `PUBLIC_ALLOCATOR_ADDRESSES`; it narrows the GraphQL body from `object`);
+  `readers/morpho_vault.py` (+ `morpho_vault_v2.py`, `morpho_vault_contracts.py`)
+  `read_morpho_vault`: MetaMorpho V1 / Vault V2 from the chain; allocators,
+  sentinels and V2 caps come from the vault's own events, read back at the
+  block; `morpho_api.py` holds the snapshot dataclasses it returns, the cap
+  id-data decoding and the deprecated GraphQL client (`fetch_market`,
+  `fetch_vault`: Morpho retires the API on 2027-01-31; nothing else may call
+  it). Its golden tests replay chain reads recorded at one block
+  (`tests/_chain_recording.py`, `tests/fixtures/market_golden/chain/`);
   `market_info.py` — `build_morpho_blue_market_json`, `build_meta_morpho_json`, the
   `fusion market` JSON documents (`MorphoBlueMarketJson`, `MetaMorphoV1Json` /
   `MetaMorphoV2Json`). A JSON document is a TypedDict (`NotRequired` for a key only

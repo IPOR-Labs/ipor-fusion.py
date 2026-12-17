@@ -21,7 +21,7 @@ from ipor_fusion import (
     UnsupportedChainError,
 )
 from ipor_fusion.about import PREVIEW_FEATURES, PREVIEW_STATEMENT, package_version
-from ipor_fusion.errors import MorphoMarketNotFoundError
+from ipor_fusion.errors import MorphoMarketNotFoundError, MorphoVaultNotFoundError
 from ipor_fusion.guide import RESOURCES
 from ipor_fusion.mcp.guide import EXAMPLES_PATH, EXAMPLES_URL, examples_url
 from ipor_fusion.mcp.models import (
@@ -48,7 +48,6 @@ from ipor_fusion.mcp.server import (
     vault_validate,
 )
 from ipor_fusion.morpho_api import (
-    MorphoApiError,
     MorphoApiMarket,
     VaultAllocation,
     VaultFlowCap,
@@ -892,20 +891,25 @@ def _api_market():
     )
 
 
+_ASSETS = (
+    {"address": _LOAN, "symbol": "USDC", "decimals": 6},
+    {"address": _COLLAT, "symbol": "WOUSD", "decimals": 18},
+)
+
+
 class TestMarketMorphoBlue:
-    @patch("ipor_fusion.mcp.server.fetch_market")
+    @patch("ipor_fusion.mcp.server.morpho_market_assets", return_value=_ASSETS)
     @patch("ipor_fusion.mcp.server.MorphoReader")
     @patch("ipor_fusion.mcp.server.Web3Context")
     @patch(
         "ipor_fusion.mcp.server.load_config",
         return_value=_config_with_provider(),
     )
-    def test_returns_market_state_and_vaults(
-        self, _load, mock_ctx_cls, mock_reader_cls, mock_fetch
+    def test_returns_market_state_and_assets(
+        self, _load, mock_ctx_cls, mock_reader_cls, _assets
     ):
         mock_ctx_cls.from_url.return_value = MagicMock()
         mock_reader_cls.return_value = _stub_reader_instance()
-        mock_fetch.return_value = _api_market()
 
         result = market_morpho_blue(market_id=_MARKET_ID, chain_id=1)
 
@@ -916,51 +920,30 @@ class TestMarketMorphoBlue:
         assert result.market_params.lltv == str(915 * 10**15)
         assert result.state.liquidity_assets == "100107"
         assert result.rates.utilization == 0.9
-        assert result.api_error is None
         assert result.loan_asset is not None
         assert result.loan_asset.symbol == "USDC"
-        assert result.vaults is not None and len(result.vaults) == 1
-        vault = result.vaults[0]
-        assert vault.public_allocator_config is not None
-        assert vault.public_allocator_config.max_in == "750000000000"
-
-    @patch("ipor_fusion.mcp.server.fetch_market")
-    @patch("ipor_fusion.mcp.server.MorphoReader")
-    @patch("ipor_fusion.mcp.server.Web3Context")
-    @patch(
-        "ipor_fusion.mcp.server.load_config",
-        return_value=_config_with_provider(),
-    )
-    def test_no_api_skips_fetch(self, _load, mock_ctx_cls, mock_reader_cls, mock_fetch):
-        mock_ctx_cls.from_url.return_value = MagicMock()
-        mock_reader_cls.return_value = _stub_reader_instance()
-
-        result = market_morpho_blue(market_id=_MARKET_ID, chain_id=1, no_api=True)
-
-        assert mock_fetch.call_count == 0
+        assert result.collateral_asset is not None
+        assert result.collateral_asset.decimals == 18
         assert result.vaults is None
-        assert result.loan_asset is None
         assert result.api_error is None
 
-    @patch("ipor_fusion.mcp.server.fetch_market", side_effect=MorphoApiError("down"))
+    @patch("ipor_fusion.mcp.server.morpho_market_assets", return_value=_ASSETS)
     @patch("ipor_fusion.mcp.server.MorphoReader")
     @patch("ipor_fusion.mcp.server.Web3Context")
     @patch(
         "ipor_fusion.mcp.server.load_config",
         return_value=_config_with_provider(),
     )
-    def test_api_error_surfaces_in_response(
-        self, _load, mock_ctx_cls, mock_reader_cls, _fetch
+    def test_no_api_is_accepted_and_changes_nothing(
+        self, _load, mock_ctx_cls, mock_reader_cls, _assets
     ):
         mock_ctx_cls.from_url.return_value = MagicMock()
         mock_reader_cls.return_value = _stub_reader_instance()
 
-        result = market_morpho_blue(market_id=_MARKET_ID, chain_id=1)
+        plain = market_morpho_blue(market_id=_MARKET_ID, chain_id=1)
+        flagged = market_morpho_blue(market_id=_MARKET_ID, chain_id=1, no_api=True)
 
-        assert result.api_error == "down"
-        assert result.vaults is None  # API didn't populate
-        # On-chain rates still returned
-        assert result.rates.utilization == 0.9
+        assert flagged == plain
 
     @patch(
         "ipor_fusion.mcp.server.load_config",
@@ -1105,8 +1088,10 @@ def _v2_info():
 
 
 class TestMarketMetaMorpho:
-    @patch("ipor_fusion.mcp.server.fetch_vault", return_value=_v2_info())
-    def test_returns_v2_vault(self, _fetch):
+    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch("ipor_fusion.mcp.server.Web3Context")
+    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v2_info())
+    def test_returns_v2_vault(self, _read, _ctx, _load):
         result = market_meta_morpho(vault_address=_VAULT, chain_id=1)
         assert result.version == "v2"
         assert result.name == "Yearn OG USDC"
@@ -1116,8 +1101,10 @@ class TestMarketMetaMorpho:
         assert result.fee_wad is None
         assert result.allocations is None
 
-    @patch("ipor_fusion.mcp.server.fetch_vault", return_value=_v1_info())
-    def test_returns_v1_vault(self, _fetch):
+    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch("ipor_fusion.mcp.server.Web3Context")
+    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    def test_returns_v1_vault(self, _read, _ctx, _load):
         result = market_meta_morpho(vault_address=_VAULT, chain_id=1)
         assert result.version == "v1"
         assert result.name == "Test V1"
@@ -1127,24 +1114,38 @@ class TestMarketMetaMorpho:
         assert result.caps is None
         assert result.adapters is None
 
+    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch("ipor_fusion.mcp.server.Web3Context")
     @patch(
-        "ipor_fusion.mcp.server.fetch_vault",
-        side_effect=MorphoApiError("not found"),
+        "ipor_fusion.mcp.server.read_morpho_vault",
+        side_effect=MorphoVaultNotFoundError("neither"),
     )
-    def test_unknown_vault_errors(self, _fetch):
-        with pytest.raises(MorphoApiError, match="not found"):
+    def test_unknown_vault_errors(self, _read, _ctx, _load):
+        with pytest.raises(MorphoVaultNotFoundError, match="neither"):
             market_meta_morpho(vault_address=_VAULT, chain_id=1)
 
-    @patch("ipor_fusion.mcp.server.fetch_vault", return_value=_v1_info())
-    def test_accepts_padded_bare_lowercase_address(self, fetch):
+    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch("ipor_fusion.mcp.server.Web3Context")
+    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    def test_accepts_padded_bare_lowercase_address(self, read, ctx, _load):
         market_meta_morpho(vault_address=f" {_VAULT[2:].lower()} ", chain_id=1)
-        fetch.assert_called_once_with(_VAULT, 1)
+        read.assert_called_once_with(ctx.from_url.return_value, _VAULT)
 
-    @patch("ipor_fusion.mcp.server.fetch_vault", return_value=_v1_info())
-    def test_rejects_a_wrong_checksum(self, fetch):
+    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch("ipor_fusion.mcp.server.Web3Context")
+    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    def test_reads_at_the_block_given(self, read, ctx, _load):
+        market_meta_morpho(vault_address=_VAULT, chain_id=1, block_number=123)
+        ctx.from_url.return_value.at_block.assert_called_once_with(123)
+        read.assert_called_once_with(
+            ctx.from_url.return_value.at_block.return_value, _VAULT
+        )
+
+    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    def test_rejects_a_wrong_checksum(self, read):
         with pytest.raises(ValueError, match="invalid address checksum"):
             market_meta_morpho(vault_address=miscased(_VAULT), chain_id=1)
-        fetch.assert_not_called()
+        read.assert_not_called()
 
 
 class TestVaultAddressArgument:

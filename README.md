@@ -290,8 +290,8 @@ Available tools:
 | `vault_list` | List all saved vaults |
 | `vault_add` | Save a vault to the local config (auto-fetches on-chain name) |
 | `vault_remove` | Remove a vault from the local config |
-| `market_morpho_blue` | Morpho Blue market parameters and state |
-| `market_meta_morpho` | MetaMorpho V1 or Morpho Vault V2 allocations and caps (Morpho API) |
+| `market_morpho_blue` | Morpho Blue market parameters, tokens and state (on-chain) |
+| `market_meta_morpho` | MetaMorpho V1 or Morpho Vault V2 roles, allocations and caps (on-chain) |
 | `address_lookup` | IPOR Fusion contracts by name substring or address (ipor-abi registry) |
 | `address_names` | Contract names in the registry, with the chains that have them |
 | `address_list` | One chain's full `{name: address}` registry |

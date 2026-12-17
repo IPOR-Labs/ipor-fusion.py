@@ -20,6 +20,7 @@ from ipor_fusion.types import (
     Fee,
     MorphoBlueMarketId,
     Shares,
+    parse_morpho_market_id,
 )
 
 WAD = 10**18
@@ -149,6 +150,22 @@ class MorphoPositionBreakdown:
     collateral: Amount
     borrow_assets: Amount
     supply_assets: Amount
+
+
+def morpho_blue_market_id(params: MorphoMarketParams) -> MorphoBlueMarketId:
+    """The id Morpho Blue keys ``params`` by:
+    ``keccak256(abi.encode(loanToken, collateralToken, oracle, irm, lltv))``."""
+    encoded = encode(
+        ["address", "address", "address", "address", "uint256"],
+        [
+            params.loan_token,
+            params.collateral_token,
+            params.oracle,
+            params.irm,
+            params.lltv,
+        ],
+    )
+    return parse_morpho_market_id(Web3.keccak(encoded))
 
 
 def _market_decoder(value: tuple[int, int, int, int, int, int]) -> MorphoMarket:
@@ -320,30 +337,34 @@ class MorphoReader(ContractWrapper):
             # markets): no interest accrues, so every rate is zero.
             rate_wad = 0
         else:
-            rate_wad = _irm_borrow_rate_view(ctx, params, market)
-        rate = rate_wad / WAD
-        borrow_apy = math.expm1(rate * SECONDS_PER_YEAR)
-        if market.total_supply_assets > 0:
-            utilization = market.total_borrow_assets / market.total_supply_assets
-        else:
-            utilization = 0.0
-        fee_factor = 1.0 - market.fee / WAD
-        supply_apy = borrow_apy * utilization * fee_factor
-        return MorphoMarketRates(
-            rate_per_second_wad=rate_wad,
-            utilization=utilization,
-            borrow_apy=borrow_apy,
-            supply_apy=supply_apy,
-        )
+            rate_wad = irm_borrow_rate_call(params, market).call(ctx)
+        return market_rates(rate_wad, market)
 
 
-def _irm_borrow_rate_view(
-    ctx: Web3Context, params: MorphoMarketParams, market: MorphoMarket
-) -> int:
-    """Call `borrowRateView((MarketParams),(Market))` on the IRM contract.
+def market_rates(rate_wad: int, market: MorphoMarket) -> MorphoMarketRates:
+    """The APYs of ``market`` at the IRM's borrow rate ``rate_wad`` (per
+    second, 1e18 = 100%): continuously compounded borrow APY, and the supply
+    APY it pays after utilization and the protocol fee."""
+    rate = rate_wad / WAD
+    borrow_apy = math.expm1(rate * SECONDS_PER_YEAR)
+    if market.total_supply_assets > 0:
+        utilization = market.total_borrow_assets / market.total_supply_assets
+    else:
+        utilization = 0.0
+    fee_factor = 1.0 - market.fee / WAD
+    supply_apy = borrow_apy * utilization * fee_factor
+    return MorphoMarketRates(
+        rate_per_second_wad=rate_wad,
+        utilization=utilization,
+        borrow_apy=borrow_apy,
+        supply_apy=supply_apy,
+    )
 
-    Returns the rate per second, scaled by 1e18 (Morpho convention).
-    """
+
+def irm_borrow_rate_call(params: MorphoMarketParams, market: MorphoMarket) -> Call[int]:
+    """`borrowRateView((MarketParams),(Market))` on the market's IRM: the
+    borrow rate per second, scaled by 1e18 (Morpho convention). Not for a
+    market whose IRM is the zero address, which has no rate to read."""
     selector = function_signature_to_4byte_selector(
         "borrowRateView("
         "(address,address,address,address,uint256),"
@@ -373,10 +394,7 @@ def _irm_borrow_rate_view(
             ),
         ],
     )
-    call: Call[int] = Call(
-        to=params.irm, data=selector + payload, output_types=["uint256"]
-    )
-    return call.call(ctx)
+    return Call(to=params.irm, data=selector + payload, output_types=["uint256"])
 
 
 def _position_breakdown(
