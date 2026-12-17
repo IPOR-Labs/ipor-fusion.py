@@ -337,5 +337,15 @@
       "test_fetched_document_matches_golden",
       "test_mcp_vault_info_matches_golden"
     ]
+  },
+  "tests/test_workflow_pins.py": {
+    "min_items": 28,
+    "functions": [
+      "test_a_sha_pin_with_its_tag_passes",
+      "test_a_tag_pin_or_a_missing_tag_comment_fails",
+      "test_discovery_reads_both_extensions_and_composite_actions",
+      "test_every_action_is_pinned_by_sha_with_its_tag",
+      "test_the_workflows_are_found"
+    ]
   }
 }
