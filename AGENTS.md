@@ -194,9 +194,11 @@ checkout's default profile), the pending reader included.
   resolved by uv in this project only: not direct URL, path or find-links
   dependencies, not `uvx` (which ignores `[tool.uv]`, so each workflow `uvx`
   passes `--exclude-newer` itself), not the uv binary, GitHub actions, container
-  images or pre-commit hooks. Those are checked by hand when pinned; inputs a
-  pinned action resolves itself (the semantic-release image's base image and
-  Python packages) are not covered at all.
+  images or pre-commit hooks. Their age is checked by hand when pinned. Every
+  GitHub action is pinned by commit SHA under a `# from tag:` comment, which
+  `tests/test_workflow_pins.py` enforces. Inputs a pinned action resolves
+  itself (the semantic-release image's base image and Python packages) are not
+  covered at all.
 - English only, US spelling, in code, comments, docstrings and user-facing
   strings (`field_docs.py` ships as API documentation). Comments only for edge
   cases and non-obvious logic.
