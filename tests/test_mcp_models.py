@@ -732,11 +732,12 @@ class TestTypedDocumentsMirrorModels:
         _assert_mirrors(AddressListJson, AddressListResponse, "address_list")
 
     def test_meta_morpho_versions_share_one_model(self):
-        v1 = MetaMorphoV1Json.__required_keys__
-        v2 = MetaMorphoV2Json.__required_keys__
+        v1 = MetaMorphoV1Json.__required_keys__ | MetaMorphoV1Json.__optional_keys__
+        v2 = MetaMorphoV2Json.__required_keys__ | MetaMorphoV2Json.__optional_keys__
         fields = MetaMorphoVaultResponse.model_fields
         assert v1 | v2 == set(fields)
-        for key in v1 ^ v2:
+        optional = (v1 ^ v2) | MetaMorphoV1Json.__optional_keys__
+        for key in optional | MetaMorphoV2Json.__optional_keys__:
             assert not fields[key].is_required(), key
         _assert_mirrors(MetaMorphoV1Json, MetaMorphoVaultResponse, "meta_morpho_v1")
         _assert_mirrors(MetaMorphoV2Json, MetaMorphoVaultResponse, "meta_morpho_v2")

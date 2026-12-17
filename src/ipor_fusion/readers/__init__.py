@@ -46,6 +46,11 @@ from ipor_fusion.readers.morpho import (
     MorphoReader,
     morpho_blue_address,
 )
+from ipor_fusion.readers.morpho_vault import (
+    read_meta_morpho_v1,
+    read_morpho_vault,
+    read_vault_v2,
+)
 from ipor_fusion.readers.oracle_mapping import (
     OracleAsset,
     OracleMapping,
@@ -86,6 +91,9 @@ __all__ = [
     "MorphoMarketParams",
     "MorphoPositionBreakdown",
     "morpho_blue_address",
+    "read_meta_morpho_v1",
+    "read_morpho_vault",
+    "read_vault_v2",
     "AaveV3FuseReader",
     "AaveV3PoolAddressesProvider",
     "AaveV3PositionBreakdown",

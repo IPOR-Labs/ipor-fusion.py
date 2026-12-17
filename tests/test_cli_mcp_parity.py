@@ -117,12 +117,12 @@ def test_mcp_refuses_the_old_zero_sentinel(
 def test_a_required_chain_is_positive(tool: str, arguments: dict[str, object]) -> None:
     with (
         patch("ipor_fusion.mcp.server.load_config", autospec=True) as load,
-        patch("ipor_fusion.mcp.server.fetch_vault", autospec=True) as fetch,
+        patch("ipor_fusion.mcp.server.read_morpho_vault", autospec=True) as read,
         pytest.raises(ToolError, match="chain_id"),
     ):
         asyncio.run(server.mcp.call_tool(tool, arguments))
     load.assert_not_called()
-    fetch.assert_not_called()
+    read.assert_not_called()
 
 
 def test_the_block_schema_accepts_zero_for_latest() -> None:
