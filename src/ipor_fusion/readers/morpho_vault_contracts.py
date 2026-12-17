@@ -202,13 +202,13 @@ def snapshot(ctx: Web3Context, read: Callable[[Web3Context, Timestamp], T]) -> T
     `BlockNotCanonicalError`. A reorg that leaves and returns to the same
     block while a number is read is not detected.
 
-    A pending block, which has no number yet, and bytes that are not a 32-byte
-    hash raise `ValueError`."""
+    A pending block, which has no number or hash yet, and bytes that are not a
+    32-byte hash raise `ValueError`."""
     by_hash = _is_hash(ctx.default_block)
     block = ctx.get_block()
     number = block.get("number")
-    if number is None:
-        raise ValueError("a pending block has no number to pin a snapshot to")
+    if number is None or block.get("hash") is None:
+        raise ValueError("a pending block has no number or hash to pin a snapshot to")
     block_hash = HexBytes(block["hash"])
     at: BlockIdentifier = HexStr(block_hash.to_0x_hex()) if by_hash else number
     pinned = ctx.at_block(at)

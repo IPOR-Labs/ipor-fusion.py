@@ -576,10 +576,11 @@ def test_every_spelling_of_a_block_hash_is_checked(
         read_morpho_vault(ctx.at_block(spelling(replay.hash)), STEAK_USDC)
 
 
-def test_a_pending_block_cannot_be_pinned() -> None:
+@pytest.mark.parametrize("missing", ["number", "hash"])
+def test_a_pending_block_cannot_be_pinned(missing: str) -> None:
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx = _replayed("vault_v1")
-    pending = {**replay.get_block(), "number": None}
+    pending = {**replay.get_block(), missing: None}
     setattr(ctx.web3.eth, "get_block", lambda *_: pending)  # noqa: B010
 
     with pytest.raises(ValueError, match="pending block"):
