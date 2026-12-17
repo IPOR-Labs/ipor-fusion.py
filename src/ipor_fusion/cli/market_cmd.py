@@ -1,11 +1,10 @@
 """`fusion market` command group — protocol-level market inspection.
 
-`morpho-blue <marketId>` fetches a Morpho Blue market's parameters and state
-(loan/collateral/oracle/IRM/LLTV, totals, liquidity, APYs) plus the MetaMorpho
-vaults supplying it (current allocation, supply caps, and PublicAllocator flow
-caps + fees), combining on-chain reads via `MorphoReader` with the Morpho public
-GraphQL API. `meta-morpho <vault>` inspects a MetaMorpho V1 or Vault V2 from the
-API: roles, fees, adapters or allocations and caps.
+`morpho-blue <marketId>` reads a Morpho Blue market's parameters and state
+(loan/collateral/oracle/IRM/LLTV, totals, liquidity, APYs) from the chain via
+`MorphoReader`. `meta-morpho <vault>` reads a MetaMorpho V1 or Vault V2 from
+the chain via `read_morpho_vault`: roles, fees, adapters or allocations and
+caps, PublicAllocator flow caps.
 """
 
 from __future__ import annotations
@@ -20,20 +19,17 @@ from ipor_fusion.cli.config_store import load_config
 from ipor_fusion.cli.options import ADDRESS, BLOCK_NUMBER, CHAIN, _resolve_provider
 from ipor_fusion.cli.vault_rendering import _format_amount, _print_table
 from ipor_fusion.core.context import Web3Context
+from ipor_fusion.errors import MorphoVaultNotFoundError
 from ipor_fusion.market_info import (
     build_meta_morpho_json,
     build_morpho_blue_market_json,
+    morpho_market_assets,
 )
 from ipor_fusion.morpho_api import (
     PUBLIC_ALLOCATOR_ADDRESSES,
-    MorphoApiError,
-    MorphoApiMarket,
-    VaultAllocation,
     VaultV1Info,
     VaultV2Cap,
     VaultV2Info,
-    fetch_market,
-    fetch_vault,
 )
 from ipor_fusion.readers.morpho import (
     WAD,
@@ -43,6 +39,7 @@ from ipor_fusion.readers.morpho import (
     MorphoReader,
     morpho_blue_address,
 )
+from ipor_fusion.readers.morpho_vault import read_morpho_vault
 from ipor_fusion.types import ChainId, MorphoBlueMarketId, parse_morpho_market_id
 from ipor_fusion.vault_info import BLOCK_EXPLORER_URLS
 
@@ -93,14 +90,16 @@ def market() -> None:
     "--no-api",
     is_flag=True,
     default=False,
-    help="Skip Morpho API call (no vault discovery, no PublicAllocator info).",
+    hidden=True,
+    help="Deprecated, ignored: nothing is read from the Morpho API.",
 )
 @click.option(
     "--vault",
     "vault_filter",
     type=ADDRESS,
     default=None,
-    help="Show only this vault in the connected-vaults section.",
+    hidden=True,
+    help="Deprecated, ignored: supplying vaults are no longer listed.",
 )
 @click.option(
     "--json",
@@ -119,30 +118,27 @@ def morpho_blue(
 ) -> None:
     """Inspect a Morpho Blue market by its 32-byte market ID.
 
-    Returns market parameters (loan/collateral/oracle/IRM/LLTV), on-chain totals
-    + liquidity + APYs, and — unless --no-api is set — the list of MetaMorpho
-    vaults supplying this market with their PublicAllocator config (so you can
-    see which vault to call `reallocateTo` on, with what fee, and up to what
-    flow cap).
+    Returns market parameters (loan/collateral/oracle/IRM/LLTV) and on-chain
+    totals, liquidity and APYs. The MetaMorpho vaults supplying a market are
+    no longer listed: their only source was the Morpho API, which Morpho
+    retires. Inspect a known vault with `fusion market meta-morpho`.
     """
+    if no_api or vault_filter:
+        click.secho(
+            "--no-api and --vault are deprecated and ignored: nothing is read "
+            "from the Morpho API.",
+            fg="yellow",
+            err=True,
+        )
     cfg = load_config()
     provider_url = _resolve_provider(cfg, chain_id)
     ctx = Web3Context.from_url(provider_url)
     if block_number is not None:
         ctx = ctx.at_block(block_number)
     reader = MorphoReader(morpho_blue_address(chain_id))
-    mid = market_id
-    params, state = reader.read_existing_market(ctx, mid)
+    params, state = reader.read_existing_market(ctx, market_id)
     rates = reader.read_rates_from(ctx, state, params)
-
-    api_market: MorphoApiMarket | None = None
-    api_error: str | None = None
-    if not no_api:
-        try:
-            api_market = fetch_market(market_id, chain_id)
-        except MorphoApiError as exc:
-            api_error = str(exc)
-
+    loan_asset, collateral_asset = morpho_market_assets(ctx, params)
     public_allocator = PUBLIC_ALLOCATOR_ADDRESSES.get(chain_id)
 
     if json_output:
@@ -154,24 +150,27 @@ def morpho_blue(
                     params=params,
                     state=state,
                     rates=rates,
-                    api_market=api_market,
-                    api_error=api_error,
                     public_allocator=public_allocator,
+                    loan_asset=loan_asset,
+                    collateral_asset=collateral_asset,
                 ),
                 indent=2,
             )
         )
         return
 
-    _print_market(market_id, chain_id, params, state, rates, public_allocator)
-    if no_api:
-        click.echo("\nConnected vaults: skipped (--no-api).")
-        return
-    if api_error:
-        click.secho(f"\nConnected vaults: unavailable ({api_error}).", fg="yellow")
-        return
-    assert api_market is not None  # noqa: S101  # narrowing; guaranteed by guard above
-    _print_vaults(api_market, vault_filter, params, public_allocator)
+    _print_market(
+        market_id,
+        chain_id,
+        params,
+        state,
+        rates,
+        public_allocator,
+        (loan_asset["symbol"], collateral_asset["symbol"]),
+    )
+    click.echo("")
+    click.echo("Reallocate parameters (MarketParams):")
+    _print_reallocate_hint(params)
 
 
 def _print_market(
@@ -181,6 +180,7 @@ def _print_market(
     state: MorphoMarket,
     rates: MorphoMarketRates,
     public_allocator: str | None,
+    symbols: tuple[str, str],
 ) -> None:
     chain_name = CHAIN_NAMES.get(chain_id, str(chain_id))
     explorer = BLOCK_EXPLORER_URLS.get(chain_id, "")
@@ -191,8 +191,8 @@ def _print_market(
         click.echo(
             f"  App:             https://app.morpho.org/{chain_name}/market/{market_id}"
         )
-    click.echo(f"  Loan token:      {params.loan_token}")
-    click.echo(f"  Collateral:      {params.collateral_token}")
+    click.echo(f"  Loan token:      {params.loan_token} {symbols[0]}".rstrip())
+    click.echo(f"  Collateral:      {params.collateral_token} {symbols[1]}".rstrip())
     click.echo(f"  Oracle:          {params.oracle}")
     click.echo(f"  IRM:             {params.irm}")
     click.echo(f"  LLTV:            {params.lltv / WAD * 100:.2f}%")
@@ -209,108 +209,6 @@ def _print_market(
     click.echo(f"  Borrow APY:      {rates.borrow_apy * 100:.2f}%")
     click.echo(f"  Supply APY:      {rates.supply_apy * 100:.2f}%")
     click.echo(f"  Protocol fee:    {state.fee / WAD * 100:.2f}%")
-
-
-def _print_vaults(
-    api_market: MorphoApiMarket,
-    vault_filter: str | None,
-    params: MorphoMarketParams,
-    public_allocator: str | None,
-) -> None:
-    decimals = api_market.loan_decimals
-    symbol = api_market.loan_symbol or "loan"
-    click.echo("")
-    click.secho(f"Connected MetaMorpho vaults ({len(api_market.vaults)}):", bold=True)
-    if not api_market.vaults:
-        click.echo("  (none — no vault has this market in its supplyQueue)")
-        click.echo("")
-        click.echo("Reallocate parameters (MarketParams):")
-        _print_reallocate_hint(params)
-        return
-
-    matched = [
-        v
-        for v in api_market.vaults
-        if not vault_filter or v.vault_address.lower() == vault_filter.lower()
-    ]
-    if not matched:
-        click.echo(f"  (no match for --vault {vault_filter})")
-        click.echo("")
-        click.echo("Reallocate parameters (MarketParams):")
-        _print_reallocate_hint(params)
-        return
-
-    summary_rows = [_vault_row(v, decimals, symbol, public_allocator) for v in matched]
-    _print_table(
-        ("Vault", "Address", "Allocation", "Cap", "Public reallocate"),
-        summary_rows,
-    )
-    click.echo("")
-    for vault in matched:
-        _print_vault_allocators(vault, public_allocator)
-    click.echo("Reallocate parameters (MarketParams):")
-    _print_reallocate_hint(params)
-
-
-def _vault_row(
-    vault: VaultAllocation,
-    loan_decimals: int,
-    loan_symbol: str,
-    public_allocator: str | None,
-) -> tuple[str, ...]:
-    alloc = f"{_format_amount(vault.supply_assets, loan_decimals)} {loan_symbol}"
-    cap = (
-        f"{_format_amount(vault.supply_cap, loan_decimals)} {loan_symbol}"
-        if vault.supply_cap > 0
-        else "0"
-    )
-    public = _format_public_status(vault, loan_decimals, loan_symbol, public_allocator)
-    name = vault.vault_symbol or vault.vault_name or "?"
-    return (name, vault.vault_address, alloc, cap, public)
-
-
-def _format_public_status(
-    vault: VaultAllocation,
-    loan_decimals: int,
-    loan_symbol: str,
-    public_allocator: str | None,
-) -> str:
-    role_granted = public_allocator is not None and any(
-        a.lower() == public_allocator.lower() for a in vault.allocators
-    )
-    if vault.flow_cap is None:
-        return "n/a (no flow cap configured)"
-    if not role_granted:
-        return "blocked (allocator role not granted to PublicAllocator)"
-    if vault.flow_cap.max_in == 0:
-        return "disabled (maxIn=0)"
-    fee_eth = vault.flow_cap.fee_wei / WAD
-    return (
-        f"in {_format_amount(vault.flow_cap.max_in, loan_decimals)} {loan_symbol}, "
-        f"fee {fee_eth:.6f} ETH"
-    )
-
-
-def _print_vault_allocators(
-    vault: VaultAllocation, public_allocator: str | None
-) -> None:
-    name = vault.vault_symbol or vault.vault_name or vault.vault_address
-    click.echo(f"Allocators for {name} ({vault.vault_address}):")
-    if not vault.allocators:
-        click.echo("  (none)")
-    else:
-        for addr in vault.allocators:
-            tag = ""
-            if public_allocator and addr.lower() == public_allocator.lower():
-                tag = "  [PublicAllocator — public reallocate enabled]"
-            elif (
-                vault.flow_cap
-                and vault.flow_cap.admin
-                and addr.lower() == vault.flow_cap.admin.lower()
-            ):
-                tag = "  [PublicAllocator admin]"
-            click.echo(f"  {addr}{tag}")
-    click.echo("")
 
 
 def _print_reallocate_hint(params: MorphoMarketParams) -> None:
@@ -341,6 +239,14 @@ def _print_reallocate_hint(params: MorphoMarketParams) -> None:
     help="Filter caps/allocations to a single Morpho Blue market ID.",
 )
 @click.option(
+    "--block-number",
+    "--block",
+    "block_number",
+    type=BLOCK_NUMBER,
+    default=None,
+    help="Block number to read at (0 or omitted: latest).",
+)
+@click.option(
     "--json",
     "json_output",
     is_flag=True,
@@ -351,18 +257,23 @@ def meta_morpho(
     vault_address: ChecksumAddress,
     chain_id: ChainId,
     market_filter: MorphoBlueMarketId | None,
+    block_number: int | None,
     json_output: bool,
 ) -> None:
-    """Inspect a MetaMorpho V1 or Morpho Vault V2 by address.
+    """Inspect a MetaMorpho V1 or Morpho Vault V2 by address, read from the chain.
 
     Auto-detects vault version. Shows roles (owner/curator/allocators/sentinels),
     fees, adapters (V2) or supply allocations (V1), and per-market caps with
     remaining headroom. Use --market to focus on a single Morpho Blue market —
     useful when deciding whether to push liquidity into it via reallocate.
     """
+    cfg = load_config()
+    ctx = Web3Context.from_url(_resolve_provider(cfg, chain_id))
+    if block_number is not None:
+        ctx = ctx.at_block(block_number)
     try:
-        info = fetch_vault(vault_address, chain_id)
-    except MorphoApiError as exc:
+        info = read_morpho_vault(ctx, vault_address)
+    except MorphoVaultNotFoundError as exc:
         raise click.UsageError(str(exc)) from exc
 
     if json_output:
@@ -402,11 +313,13 @@ def _print_vault_v2(
     click.echo(
         f"  Management fee:   {vault.management_fee * 100:.2f}% → {vault.management_fee_recipient or ''}"
     )
+    if vault.event_scan_error is not None:
+        click.echo(f"  Allocators, sentinels: unknown ({vault.event_scan_error})")
     click.echo(f"  Allocators ({len(vault.allocators)}):")
-    for addr in vault.allocators or ["(none)"]:
+    for addr in vault.allocators or [_no_accounts(vault.event_scan_error)]:
         click.echo(f"    {addr}")
     click.echo(f"  Sentinels ({len(vault.sentinels)}):")
-    for addr in vault.sentinels or ["(none)"]:
+    for addr in vault.sentinels or [_no_accounts(vault.event_scan_error)]:
         click.echo(f"    {addr}")
     click.echo("")
     click.echo("Adapters:")
@@ -435,6 +348,11 @@ def _print_vault_v2(
     if market_filter:
         market_caps = [c for c in market_caps if c.market_id == market_filter]
 
+    if vault.event_scan_error is not None:
+        click.echo(
+            "  Caps: incomplete, only those the adapters allocate under "
+            f"({vault.event_scan_error})"
+        )
     click.secho(f"Morpho Blue market caps ({len(market_caps)}):", bold=True)
     _print_market_caps(market_caps, vault.asset_symbol, vault.asset_decimals)
     click.echo("")
@@ -528,8 +446,10 @@ def _print_vault_v1(
     click.echo(f"  Owner:            {vault.owner}")
     click.echo(f"  Curator:          {vault.curator or ''}")
     click.echo(f"  Guardian:         {vault.guardian or ''}")
+    if vault.event_scan_error is not None:
+        click.echo(f"  Allocators: unknown ({vault.event_scan_error})")
     click.echo(f"  Allocators ({len(vault.allocators)}):")
-    for addr in vault.allocators or ["(none)"]:
+    for addr in vault.allocators or [_no_accounts(vault.event_scan_error)]:
         tag = (
             "  [PublicAllocator]"
             if public_allocator and addr.lower() == public_allocator.lower()
@@ -542,7 +462,10 @@ def _print_vault_v1(
         click.echo("  (no PublicAllocator config)")
     else:
         fee_eth = vault.public_allocator.fee_wei / WAD
-        status = "enabled" if role_granted else "blocked (role not granted)"
+        if vault.event_scan_error is not None:
+            status = "unknown (allocators could not be read)"
+        else:
+            status = "enabled" if role_granted else "blocked (role not granted)"
         click.echo(f"  Status:           {status}")
         click.echo(f"  Fee:              {fee_eth:.6f} ETH per call")
         click.echo(f"  Admin:            {vault.public_allocator.admin}")
@@ -575,3 +498,7 @@ def _print_vault_v1(
         ("Market", "Pair", "Allocated", "Cap", "Room", "Public flow in"),
         rows,
     )
+
+
+def _no_accounts(event_scan_error: str | None) -> str:
+    return "(unknown)" if event_scan_error is not None else "(none)"

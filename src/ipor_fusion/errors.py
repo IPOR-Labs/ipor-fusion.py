@@ -346,6 +346,19 @@ class MorphoMarketNotFoundError(IporFusionError, ValueError):
     """
 
 
+class MorphoVaultNotFoundError(IporFusionError, ValueError):
+    """The address is neither a MetaMorpho V1 nor a Morpho Vault V2 on the
+    connected chain.
+
+    Also a ValueError: the vault address the caller passed names no vault.
+    """
+
+
+class BlockNotCanonicalError(IporFusionError, RuntimeError):
+    """The block hash a snapshot was asked at left the canonical chain (a
+    reorg) while it was read: its reads may mix two blocks. Read again."""
+
+
 class MorphoApiError(IporFusionError, RuntimeError):
     """The Morpho API is unreachable, returned an error, or answered with a
     response the client cannot parse (missing keys, wrong types, invalid

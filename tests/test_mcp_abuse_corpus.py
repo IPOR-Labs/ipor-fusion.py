@@ -424,11 +424,11 @@ def _outbound(monkeypatch: pytest.MonkeyPatch) -> Outbound:
             name,
             recorder.fake(name, error=ValueError("no rpc in this test")),
         )
-    for name in ("fetch_market", "fetch_vault"):
+    for name in ("read_morpho_vault", "morpho_market_assets"):
         monkeypatch.setattr(
             mcp_server,
             name,
-            recorder.fake(name, error=ValueError("no morpho api in this test")),
+            recorder.fake(name, error=ValueError("no chain in this test")),
         )
     monkeypatch.setattr(
         mcp_server,

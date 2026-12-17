@@ -947,6 +947,12 @@ class MetaMorphoVaultResponse(_Base):
     owner: str
     curator: str | None = None
     allocators: list[str]
+    event_scan_error: str | None = Field(
+        default=None,
+        description="Why the vault's events could not be read; allocators and "
+        "sentinels are then empty (unknown) and v2 caps only those its "
+        "adapters allocate under.",
+    )
 
 
 class HyperCoreSpotLegEntry(_Base):

@@ -37,6 +37,7 @@ from ipor_fusion.fuse_whitelist import MAX_MARKET_ID, fetch_fuse_whitelist_json
 from ipor_fusion.market_info import (
     build_meta_morpho_json,
     build_morpho_blue_market_json,
+    morpho_market_assets,
 )
 from ipor_fusion.mcp.guide import EXAMPLES_URL, register_guide
 from ipor_fusion.mcp.models import (
@@ -57,18 +58,14 @@ from ipor_fusion.mcp.models import (
     VaultListEntry,
     VaultValidationResponse,
 )
-from ipor_fusion.morpho_api import (
-    PUBLIC_ALLOCATOR_ADDRESSES,
-    MorphoApiError,
-    fetch_market,
-    fetch_vault,
-)
+from ipor_fusion.morpho_api import PUBLIC_ALLOCATOR_ADDRESSES
 from ipor_fusion.preflight import (
     build_execute_preflight_json,
     parse_execute_actions,
     preflight_execute,
 )
 from ipor_fusion.readers.morpho import MorphoReader, morpho_blue_address
+from ipor_fusion.readers.morpho_vault import read_morpho_vault
 from ipor_fusion.readers.oracle_mapping import build_oracle_mapping
 from ipor_fusion.redaction import mask_provider_url, redact_provider_urls
 from ipor_fusion.registry import (
@@ -721,11 +718,12 @@ def market_morpho_blue(
     block_number: BlockArg = None,
     no_api: bool = False,
 ) -> MorphoBlueMarketResponse:
-    """Inspect a Morpho Blue market by its 32-byte market ID.
+    """Inspect a Morpho Blue market by its 32-byte market ID, read from the chain.
 
-    Returns market parameters, on-chain state + APYs (via IRM `borrowRateView`),
-    and — unless `no_api` is set — the MetaMorpho vaults supplying this market
-    along with their PublicAllocator flow caps and admin addresses.
+    Returns market parameters, loan and collateral tokens, on-chain state and
+    APYs (via IRM `borrowRateView`). The MetaMorpho vaults supplying a market
+    are no longer listed: their only source was the Morpho API, which Morpho
+    retires; inspect a known vault with market_meta_morpho.
 
     Returned JSON fields:
         market_id, chain_id, public_allocator
@@ -733,15 +731,14 @@ def market_morpho_blue(
         state: { total_supply_assets, total_supply_shares, total_borrow_assets,
                  total_borrow_shares, liquidity_assets, fee_wad, last_update }
         rates: { rate_per_second_wad, utilization, borrow_apy, supply_apy }
-        loan_asset / collateral_asset: { address, symbol, decimals } (when API used)
-        vaults: list of supplying vaults with public_allocator_config flow caps
-        api_error: string if Morpho API call failed (state still returned)
+        loan_asset / collateral_asset: { address, symbol, decimals }
 
     Args:
         market_id: 32-byte market ID (0x-prefixed hex or 64 raw hex chars).
         chain_id: EVM chain ID (1 = Ethereum, 8453 = Base, ...).
-        no_api: Skip Morpho API call (no vault discovery / PublicAllocator info).
+        no_api: Deprecated, ignored: nothing is read from the Morpho API.
     """
+    del no_api
     mid = parse_morpho_market_id(market_id)
 
     cfg = load_config()
@@ -749,25 +746,16 @@ def market_morpho_blue(
     reader = MorphoReader(morpho_blue_address(chain_id))
     params, state = reader.read_existing_market(ctx, mid)
     rates = reader.read_rates_from(ctx, state, params)
-
-    api_market = None
-    api_error: str | None = None
-    if not no_api:
-        try:
-            api_market = fetch_market(mid, chain_id)
-        except MorphoApiError as exc:
-            api_error = str(exc)
-
-    public_allocator = PUBLIC_ALLOCATOR_ADDRESSES.get(chain_id)
+    loan_asset, collateral_asset = morpho_market_assets(ctx, params)
     payload = build_morpho_blue_market_json(
         market_id=mid,
         chain_id=chain_id,
         params=params,
         state=state,
         rates=rates,
-        api_market=api_market,
-        api_error=api_error,
-        public_allocator=public_allocator,
+        public_allocator=PUBLIC_ALLOCATOR_ADDRESSES.get(chain_id),
+        loan_asset=loan_asset,
+        collateral_asset=collateral_asset,
     )
     return MorphoBlueMarketResponse.model_validate(payload)
 
@@ -776,8 +764,9 @@ def market_morpho_blue(
 def market_meta_morpho(
     vault_address: str,
     chain_id: RequiredChainArg,
+    block_number: BlockArg = None,
 ) -> MetaMorphoVaultResponse:
-    """Inspect a MetaMorpho V1 or Morpho Vault V2 by address (Morpho API).
+    """Inspect a MetaMorpho V1 or Morpho Vault V2 by address, read from the chain.
 
     Auto-detects vault version. Returns roles (owner/curator/allocators/sentinels),
     fees, adapters (V2) or supply allocations (V1), and per-market caps with
@@ -798,8 +787,12 @@ def market_meta_morpho(
     Args:
         vault_address: MetaMorpho V1 or Vault V2 address.
         chain_id: EVM chain ID.
+        block_number: Block to read at (omitted or 0: latest).
     """
-    info = fetch_vault(_address_arg(vault_address), chain_id)
+    vault = _address_arg(vault_address)
+    cfg = load_config()
+    ctx, _ = _build_ctx(cfg, chain_id, block_number)
+    info = read_morpho_vault(ctx, vault)
     payload = build_meta_morpho_json(info, chain_id)
     return MetaMorphoVaultResponse.model_validate(payload)
 
