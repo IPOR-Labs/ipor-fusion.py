@@ -207,7 +207,7 @@ def morpho_market_assets(
     """The loan and collateral tokens of a market as ``loan_asset`` /
     ``collateral_asset``: symbol ``""`` and decimals 0 where the token does
     not answer (an idle market's zero-address collateral)."""
-    tokens = read_tokens(ctx, [params.loan_token, params.collateral_token])
+    tokens = read_tokens(ctx, [], [params.loan_token, params.collateral_token])
     loan = tokens[params.loan_token]
     collateral = tokens[params.collateral_token]
     return (

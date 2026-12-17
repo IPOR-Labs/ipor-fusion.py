@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
+from eth_abi.exceptions import DecodingError
 from web3 import Web3
 from web3.exceptions import ContractLogicError
 
@@ -276,12 +277,18 @@ class TestBatch:
         assert [read.value for read in reads] == [None, None, 6]
 
     @pytest.mark.parametrize("with_multicall", [True, False])
-    def test_try_add_maps_a_string_that_is_not_utf8_to_none(self, with_multicall):
-        # eth_abi raises UnicodeDecodeError, not DecodingError, for it.
-        def handler(to: str, data: bytes) -> bytes:
-            return encode(["bytes"], [b"\xff\xfe"])
-
-        ctx = _ctx(handler)
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            # Not UTF-8: eth_abi raises UnicodeDecodeError.
+            encode(["bytes"], [b"\xff\xfe"]),
+            # A string length past any data: eth_abi raises OverflowError.
+            encode(["uint256", "uint256"], [32, 2**256 - 1]),
+        ],
+        ids=["not-utf8", "length-overflow"],
+    )
+    def test_try_add_maps_an_undecodable_string_to_none(self, with_multicall, answer):
+        ctx = _ctx(lambda _to, _data: answer)
         multicall = Multicall3(ctx)
         if not with_multicall:
             multicall._fetch = lambda calls: None  # the no-Multicall3 fallback
@@ -292,6 +299,34 @@ class TestBatch:
         batch.run()
 
         assert read.value is None
+
+    def test_a_required_undecodable_string_raises_a_decoding_error(self):
+        ctx = _ctx(lambda _to, _data: encode(["bytes"], [b"\xff\xfe"]))
+        batch = Multicall3(ctx).batch()
+        batch.add(Call(to=TOKEN_A, data=b"\x06\xfd\xde\x03", output_types=["string"]))
+
+        with pytest.raises(DecodingError, match="undecodable return data"):
+            batch.run()
+
+    def test_a_decoder_error_is_not_taken_for_an_undecodable_answer(self):
+        """Only eth_abi's own failures are; a decoder that raises is a bug."""
+
+        def broken(_value: object) -> str:
+            raise UnicodeDecodeError("utf-8", b"", 0, 1, "decoder bug")
+
+        ctx = _ctx(lambda _to, _data: encode(["string"], ["ok"]))
+        batch = Multicall3(ctx).batch()
+        batch.try_add(
+            Call(
+                to=TOKEN_A,
+                data=b"\x06\xfd\xde\x03",
+                output_types=["string"],
+                decoder=broken,
+            )
+        )
+
+        with pytest.raises(UnicodeDecodeError, match="decoder bug"):
+            batch.run()
 
     def test_a_failed_add_raises_its_own_revert(self):
         ctx = _ctx(_reverting_b)

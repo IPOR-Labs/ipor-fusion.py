@@ -34,12 +34,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from web3 import Web3
 from web3.exceptions import ContractLogicError
-from web3.types import BlockNumber, LogReceipt
+from web3.types import BlockNumber, LogReceipt, Timestamp
 
 from ipor_fusion import MorphoVaultNotFoundError, read_morpho_vault
 from ipor_fusion.cache import NullCache
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.errors import MorphoApiError
+from ipor_fusion.market_info import morpho_market_assets
 from ipor_fusion.morpho_api import (
     VaultV1Info,
     VaultV2Info,
@@ -48,7 +49,13 @@ from ipor_fusion.morpho_api import (
     fetch_vault,
     vault_v2_cap_type,
 )
-from ipor_fusion.readers.morpho import MorphoMarketParams, morpho_blue_market_id
+from ipor_fusion.readers.morpho import (
+    MorphoMarket,
+    MorphoMarketParams,
+    accrue_interest,
+    morpho_blue_market_id,
+    to_assets_down,
+)
 from ipor_fusion.readers.morpho_vault_contracts import (
     CAP_ID_TOPIC,
     SET_IS_ALLOCATOR,
@@ -56,7 +63,14 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     logged_accounts,
     logged_caps,
 )
-from ipor_fusion.types import Amount, ChainId, parse_morpho_market_id
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Amount,
+    ChainId,
+    Fee,
+    Shares,
+    parse_morpho_market_id,
+)
 
 PROPERTY = settings(max_examples=300, derandomize=True, deadline=None)
 
@@ -445,3 +459,129 @@ def test_every_read_of_a_snapshot_is_pinned_to_one_block(name: str, vault: str) 
     read_morpho_vault(ctx, Web3.to_checksum_address(vault))
 
     assert set(blocks) == {replay.block}
+
+
+def test_an_idle_market_with_no_collateral_token_is_readable() -> None:
+    """An idle market's collateral is the zero address, which answers
+    nothing: its decimals cannot be required."""
+    loan = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+
+    def answer(to: str, data: bytes) -> bytes:
+        if to != loan:
+            return b""
+        if bytes(data[:4]) == _selector("symbol()"):
+            return encode(["string"], ["USDC"])
+        return encode(["uint8"], [6])
+
+    ctx = Web3Context(web3=MagicMock(), chain_id=ChainId(1), cache=NullCache())
+    ctx.call = multicall_aware(answer)
+    params = MorphoMarketParams(
+        loan_token=loan,
+        collateral_token=ZERO_ADDRESS,
+        oracle=ZERO_ADDRESS,
+        irm=ZERO_ADDRESS,
+        lltv=0,
+    )
+
+    loan_asset, collateral_asset = morpho_market_assets(ctx, params)
+
+    assert loan_asset == {"address": loan, "symbol": "USDC", "decimals": 6}
+    assert collateral_asset == {"address": ZERO_ADDRESS, "symbol": "", "decimals": 0}
+
+
+def test_a_snapshot_pinned_to_a_block_hash_stays_on_that_hash() -> None:
+    """A hash names one block; its height may hold another after a reorg."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    block_hash = "0x" + "ab" * 32
+    answer = multicall_aware(replay.call)
+    blocks: list[object] = []
+
+    def eth_call(tx: dict[str, object], block_identifier: object) -> HexBytes:
+        blocks.append(block_identifier)
+        return answer(str(tx["to"]), bytes(tx["data"]))
+
+    web3 = MagicMock()
+    web3.eth.call = eth_call
+    web3.eth.get_block = replay.get_block
+    ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
+    setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
+
+    read_morpho_vault(ctx.at_block(block_hash), STEAK_USDC)
+
+    assert set(blocks) == {block_hash}
+
+
+def test_an_adapter_whose_real_assets_revert_fails_the_read() -> None:
+    """It used to show 0 assets while its liquidity still counted."""
+    real_assets = _selector("realAssets()")
+    ctx = _replayed("vault_v2", lambda _to, data: bytes(data[:4]) == real_assets)
+
+    with pytest.raises(ContractLogicError):
+        read_morpho_vault(ctx, YEARN_OG_V2)
+
+
+def test_a_v2_with_huge_share_decimals_still_gets_a_price() -> None:
+    """10**(decimals + 18) shares would not fit in a uint256."""
+    replay = Replay(RECORDINGS / "vault_v2.json")
+    convert = _selector("convertToAssets(uint256)")
+    asked: list[int] = []
+
+    def answer(to: str, data: bytes) -> bytes:
+        if to == YEARN_OG_V2 and bytes(data[:4]) == _selector("decimals()"):
+            return encode(["uint8"], [70])
+        if to == YEARN_OG_V2 and bytes(data[:4]) == convert:
+            (shares,) = decode(["uint256"], bytes(data[4:]))
+            asked.append(shares)
+            # 2 asset units (6 decimals) per whole share of 70 decimals.
+            return encode(["uint256"], [shares * 2 * 10**6 // 10**70])
+        return replay.call(to, data)
+
+    ctx = _replayed("vault_v2")
+    ctx.call = multicall_aware(answer)
+
+    info = read_morpho_vault(ctx, YEARN_OG_V2)
+
+    assert isinstance(info, VaultV2Info)
+    assert all(shares < 2**256 for shares in asked)
+    assert info.share_price == 2.0
+
+
+@PROPERTY
+@given(
+    supply=st.integers(0, 10**30),
+    borrow_share=st.floats(0, 1),
+    shares=st.integers(0, 10**36),
+    fee=st.sampled_from([0, 1, 10**17, 25 * 10**16]),
+    rate=st.integers(0, 10**11),
+    elapsed=st.integers(0, 10 * 365 * 86_400),
+)
+def test_accrued_interest_keeps_liquidity_and_mints_the_fee_as_shares(
+    supply: int, borrow_share: float, shares: int, fee: int, rate: int, elapsed: int
+) -> None:
+    """Accrual moves supply and borrow by the same interest, so liquidity is
+    unchanged; it never shrinks either; and the fee recipient's new shares are
+    worth the fee, rounded down to a whole share: never more, and short of it
+    by less than one share is worth (Morpho mints them with toSharesDown)."""
+    borrow = int(supply * borrow_share)
+    market = MorphoMarket(
+        total_supply_assets=Amount(supply),
+        total_supply_shares=Shares(shares),
+        total_borrow_assets=Amount(borrow),
+        total_borrow_shares=Shares(borrow),
+        last_update=Timestamp(1_000),
+        fee=Fee(fee),
+    )
+
+    after = accrue_interest(market, rate, Timestamp(1_000 + elapsed))
+
+    interest = after.total_borrow_assets - borrow
+    assert interest >= 0
+    assert after.total_supply_assets - after.total_borrow_assets == supply - borrow
+    minted = after.total_supply_shares - shares
+    fee_amount = interest * fee // 10**18
+    worth = to_assets_down(minted, after.total_supply_assets, after.total_supply_shares)
+    one_share = to_assets_down(1, after.total_supply_assets, after.total_supply_shares)
+    assert worth <= fee_amount
+    assert fee_amount - worth <= one_share + 1
+    if elapsed == 0:
+        assert after == market

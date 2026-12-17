@@ -103,7 +103,7 @@ def _read_head(ctx: Web3Context, vault: MorphoVaultContract) -> _Head:
 @dataclass(slots=True)
 class _Adapter:
     address: ChecksumAddress
-    real_assets: int | None
+    real_assets: int
     inner_vault: ChecksumAddress | None
     inner_is_v2: bool
     morpho: ChecksumAddress | None
@@ -121,7 +121,7 @@ class _Adapter:
         return VaultV2Adapter(
             address=self.address,
             adapter_type=self.kind,
-            assets=Amount(self.real_assets or 0),
+            assets=Amount(self.real_assets),
             inner_vault=self.inner_vault,
         )
 
@@ -136,7 +136,7 @@ def _read_adapters(
         adapter = MorphoVaultContract(address)
         reads.append(
             (
-                batch.try_add(adapter.uint("realAssets")),
+                batch.add(adapter.uint("realAssets")),
                 batch.try_add(adapter.address_of("morphoVaultV1")),
                 batch.try_add(adapter.uint("marketIdsLength")),
                 batch.try_add(adapter.address_of("morpho")),
@@ -187,6 +187,7 @@ def _liquidity_market(data: bytes) -> MorphoMarketParams | None:
 # deposit into another Vault V2; past it, such an adapter counts as nothing.
 _MAX_NESTING = 3
 _PRICE_SCALE = 18
+_MAX_SHARES_EXPONENT = 76  # 10**77 > 2**256
 
 
 def _withdrawable(
@@ -210,8 +211,9 @@ def _withdrawable(
             return inner.of_account("maxWithdraw", adapter.address).call(ctx)
         if depth <= 0:
             return 0
-        held = adapter.real_assets or 0
-        return min(held, _liquidity(ctx, adapter.inner_vault, depth - 1, now))
+        return min(
+            adapter.real_assets, _liquidity(ctx, adapter.inner_vault, depth - 1, now)
+        )
     params = _liquidity_market(data)
     if params is None or adapter.morpho is None:
         return 0
@@ -293,8 +295,15 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     is ``maxRate`` compounded continuously over a year, ``management_fee``
     the per-second fee as a yearly fraction.
     """
-    contract = MorphoVaultContract(checksum(vault))
     ctx, now = pinned(ctx)
+    return read_pinned_vault_v2(ctx, checksum(vault), now)
+
+
+def read_pinned_vault_v2(
+    ctx: Web3Context, vault: ChecksumAddress, now: Timestamp
+) -> VaultV2Info:
+    """`read_vault_v2` on a context already `pinned` to the block of ``now``."""
+    contract = MorphoVaultContract(vault)
     head = _read_head(ctx, contract)
 
     listing = Multicall3(ctx).batch()
@@ -315,10 +324,10 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     )
     token = read_tokens(ctx, [head.asset.value])[head.asset.value]
     idle = ERC20(head.asset.value).balance_of(contract.address).call(ctx)
-    # 1e18 whole shares, so that rounding to whole asset units costs no
-    # precision even for an asset with few decimals.
-    shares = 10 ** (head.decimals.value + _PRICE_SCALE)
-    assets = contract.of_shares("convertToAssets", shares).call(ctx)
+    # Up to 1e18 whole shares, so that rounding to whole asset units costs no
+    # precision even for an asset with few decimals, within uint256.
+    exponent = min(head.decimals.value + _PRICE_SCALE, _MAX_SHARES_EXPONENT)
+    assets = contract.of_shares("convertToAssets", 10**exponent).call(ctx)
     return VaultV2Info(
         address=contract.address,
         name=head.name.value,
@@ -334,7 +343,11 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
                 ctx, liquidity_adapter, head.liquidity_data.value, _MAX_NESTING, now
             )
         ),
-        share_price=float(Fraction(assets, 10 ** (token.decimals + _PRICE_SCALE))),
+        share_price=float(
+            Fraction(
+                assets * 10**head.decimals.value, 10 ** (exponent + token.decimals)
+            )
+        ),
         max_apy=math.expm1(head.max_rate.value / WAD * SECONDS_PER_YEAR),
         performance_fee=head.performance_fee.value / WAD,
         performance_fee_recipient=optional_address(

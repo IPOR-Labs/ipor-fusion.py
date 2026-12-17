@@ -164,11 +164,19 @@ def read_tokens(
 
 
 def pinned(ctx: Web3Context) -> tuple[Web3Context, Timestamp]:
-    """``ctx`` pinned to the number of its default block, and that block's
-    timestamp: every read of one snapshot sees the same block, and interest
-    is accrued to its time."""
+    """``ctx`` pinned to one block, and that block's timestamp: every read of
+    one snapshot sees the same block, and interest is accrued to its time. A
+    tag (``latest``, ``finalized``) is resolved to its number; a number or a
+    block hash already names one block and is kept, so a hash is never
+    swapped for whatever block holds its height after a reorg."""
     block = ctx.get_block()
-    return ctx.at_block(block["number"]), Timestamp(block["timestamp"])
+    if isinstance(ctx.default_block, str) and not _is_hash(ctx.default_block):
+        ctx = ctx.at_block(block["number"])
+    return ctx, Timestamp(block["timestamp"])
+
+
+def _is_hash(block: str) -> bool:
+    return block.startswith("0x") and len(block) == 66
 
 
 def vault_logs(

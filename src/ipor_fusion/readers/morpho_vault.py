@@ -56,7 +56,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     read_tokens,
     vault_logs,
 )
-from ipor_fusion.readers.morpho_vault_v2 import read_vault_v2
+from ipor_fusion.readers.morpho_vault_v2 import read_pinned_vault_v2, read_vault_v2
 from ipor_fusion.types import ZERO_ADDRESS, Amount, MorphoBlueMarketId
 
 __all__ = ["read_meta_morpho_v1", "read_morpho_vault", "read_vault_v2"]
@@ -72,15 +72,15 @@ def read_morpho_vault(
     Raises `MorphoVaultNotFoundError` when ``vault`` answers neither.
     """
     contract = MorphoVaultContract(checksum(vault))
-    ctx, _ = pinned(ctx)
+    ctx, now = pinned(ctx)
     batch = Multicall3(ctx).batch()
     adapters = batch.try_add(contract.uint("adaptersLength"))
     queue = batch.try_add(contract.uint("withdrawQueueLength"))
     batch.run()
     if adapters.value is not None:
-        return read_vault_v2(ctx, contract.address)
+        return read_pinned_vault_v2(ctx, contract.address, now)
     if queue.value is not None:
-        return read_meta_morpho_v1(ctx, contract.address)
+        return _read_v1(ctx, contract.address, now)
     raise MorphoVaultNotFoundError(
         f"{contract.address} is neither a MetaMorpho V1 nor a Morpho Vault V2 "
         f"on chain {ctx.chain_id}: it answers neither withdrawQueueLength() "
@@ -270,8 +270,12 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
     Allocators come from the vault's `SetIsAllocator` events and are those it
     still confirms; a failed event scan raises `LogScanError`.
     """
-    contract = MorphoVaultContract(checksum(vault))
     ctx, now = pinned(ctx)
+    return _read_v1(ctx, checksum(vault), now)
+
+
+def _read_v1(ctx: Web3Context, vault: ChecksumAddress, now: Timestamp) -> VaultV1Info:
+    contract = MorphoVaultContract(vault)
     head = _read_head(ctx, contract)
     pa_address = PUBLIC_ALLOCATOR_ADDRESSES.get(ctx.chain_id)
     public_allocator = (
