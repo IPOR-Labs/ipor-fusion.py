@@ -20,6 +20,16 @@ T_co = TypeVar("T_co", covariant=True)
 U = TypeVar("U")
 
 
+def _abi_decode(types: Sequence[str], raw: bytes) -> tuple[object, ...]:
+    """`eth_abi.decode`, with every undecodable answer a `DecodingError`:
+    eth_abi lets a `string` that is not UTF-8 escape as UnicodeDecodeError,
+    and a length or offset past any real data as OverflowError."""
+    try:
+        return tuple(decode(list(types), raw))
+    except (UnicodeDecodeError, OverflowError) as exc:
+        raise DecodingError(f"undecodable return data: {exc}") from exc
+
+
 class _AbiDecodeFailure(DecodingError):
     """The cause `Call.decode` chains a ``decode_error`` translation from, so an
     optional batch read can tell an undecodable answer (``None``) apart from any
@@ -125,7 +135,7 @@ class Call(Generic[T_co]):
         if not self.output_types:
             raise ValueError("Call.decode() on a write-only Call.")
         try:
-            values = tuple(decode(self.output_types, bytes(raw)))
+            values = tuple(_abi_decode(self.output_types, bytes(raw)))
         except DecodingError as exc:
             if self.decode_error is None:
                 raise
