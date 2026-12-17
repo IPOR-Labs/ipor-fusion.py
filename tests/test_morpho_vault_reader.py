@@ -39,7 +39,7 @@ from web3.types import BlockNumber, LogReceipt, Timestamp
 from ipor_fusion import MorphoVaultNotFoundError, read_morpho_vault
 from ipor_fusion.cache import NullCache
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.errors import MorphoApiError
+from ipor_fusion.errors import BlockNotCanonicalError, MorphoApiError
 from ipor_fusion.market_info import morpho_market_assets
 from ipor_fusion.morpho_api import (
     VaultV1Info,
@@ -489,10 +489,11 @@ def test_an_idle_market_with_no_collateral_token_is_readable() -> None:
     assert collateral_asset == {"address": ZERO_ADDRESS, "symbol": "", "decimals": 0}
 
 
-def test_a_snapshot_pinned_to_a_block_hash_stays_on_that_hash() -> None:
-    """A hash names one block; its height may hold another after a reorg."""
-    replay = Replay(RECORDINGS / "vault_v1.json")
-    block_hash = "0x" + "ab" * 32
+def _hash_pinned(
+    replay: Replay, canonical: Callable[[int], bytes]
+) -> tuple[Web3Context, list[object]]:
+    """A context pinned to the recorded block's hash; ``canonical(n)`` is the
+    hash of the block the chain holds at height ``n`` when it is asked."""
     answer = multicall_aware(replay.call)
     blocks: list[object] = []
 
@@ -500,15 +501,86 @@ def test_a_snapshot_pinned_to_a_block_hash_stays_on_that_hash() -> None:
         blocks.append(block_identifier)
         return answer(str(tx["to"]), bytes(tx["data"]))
 
+    def get_block(block: object) -> dict[str, object]:
+        header = replay.get_block()
+        if isinstance(block, int):
+            header["hash"] = canonical(block)
+        return header
+
     web3 = MagicMock()
     web3.eth.call = eth_call
-    web3.eth.get_block = replay.get_block
+    web3.eth.get_block = get_block
     ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
     setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
+    return ctx.at_block(replay.hash.to_0x_hex()), blocks
 
-    read_morpho_vault(ctx.at_block(block_hash), STEAK_USDC)
 
-    assert set(blocks) == {block_hash}
+def test_a_snapshot_at_a_canonical_block_hash_reads_that_block() -> None:
+    """Calls and event scans read by the hash's number, one block."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, blocks = _hash_pinned(replay, lambda _n: replay.hash)
+
+    read_morpho_vault(ctx, STEAK_USDC)
+
+    assert set(blocks) == {replay.block}
+
+
+def test_a_snapshot_whose_block_hash_is_reorged_out_raises() -> None:
+    """Calls by hash and event scans by number would mix two blocks."""
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, _ = _hash_pinned(replay, lambda _n: HexBytes(b"\x01" * 32))
+
+    with pytest.raises(BlockNotCanonicalError, match="read again"):
+        read_morpho_vault(ctx, STEAK_USDC)
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        HexBytes.to_0x_hex,
+        HexBytes.hex,
+        lambda h: "0X" + h.hex().upper(),
+        bytes,
+    ],
+    ids=["0x", "no-prefix", "0X-upper", "bytes"],
+)
+def test_every_spelling_of_a_block_hash_is_checked(
+    spelling: Callable[[HexBytes], str | bytes],
+) -> None:
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx, _ = _hash_pinned(replay, lambda _n: HexBytes(b"\x01" * 32))
+
+    with pytest.raises(BlockNotCanonicalError):
+        read_morpho_vault(ctx.at_block(spelling(replay.hash)), STEAK_USDC)
+
+
+def test_a_pending_block_cannot_be_pinned() -> None:
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx = _replayed("vault_v1")
+    pending = {**replay.get_block(), "number": None}
+    setattr(ctx.web3.eth, "get_block", lambda *_: pending)  # noqa: B010
+
+    with pytest.raises(ValueError, match="pending block"):
+        read_morpho_vault(ctx.at_block("pending"), STEAK_USDC)
+
+
+@pytest.mark.parametrize("whose", ["vault", "asset"])
+def test_decimals_a_uint8_cannot_hold_are_refused(whose: str) -> None:
+    """An amount is never scaled by 10**400 a malformed token chose."""
+    replay = Replay(RECORDINGS / "vault_v2.json")
+    asset = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+    target = YEARN_OG_V2 if whose == "vault" else asset
+
+    def answer(to: str, data: bytes) -> bytes:
+        if to == target and bytes(data[:4]) == _selector("decimals()"):
+            return encode(["uint256"], [400])
+        return replay.call(to, data)
+
+    ctx = _replayed("vault_v2")
+    ctx.call = multicall_aware(answer)
+
+    with pytest.raises(ValueError, match="more than a uint8 holds"):
+        read_morpho_vault(ctx, YEARN_OG_V2)
 
 
 def test_an_adapter_whose_real_assets_revert_fails_the_read() -> None:
@@ -520,20 +592,23 @@ def test_an_adapter_whose_real_assets_revert_fails_the_read() -> None:
         read_morpho_vault(ctx, YEARN_OG_V2)
 
 
-def test_a_v2_with_huge_share_decimals_still_gets_a_price() -> None:
-    """10**(decimals + 18) shares would not fit in a uint256."""
+@pytest.mark.parametrize("share_decimals", [0, 59, 60, 70, 77, 78, 255])
+def test_a_v2_with_huge_share_decimals_still_gets_a_price(share_decimals: int) -> None:
+    """10**(decimals + 18) shares would not fit in a uint256: at most 10**77
+    are asked for, and the price keeps its precision while a whole asset
+    unit (6 decimals here) is still worth at least 10**77 shares' units."""
     replay = Replay(RECORDINGS / "vault_v2.json")
     convert = _selector("convertToAssets(uint256)")
     asked: list[int] = []
 
     def answer(to: str, data: bytes) -> bytes:
         if to == YEARN_OG_V2 and bytes(data[:4]) == _selector("decimals()"):
-            return encode(["uint8"], [70])
+            return encode(["uint8"], [share_decimals])
         if to == YEARN_OG_V2 and bytes(data[:4]) == convert:
             (shares,) = decode(["uint256"], bytes(data[4:]))
             asked.append(shares)
-            # 2 asset units (6 decimals) per whole share of 70 decimals.
-            return encode(["uint256"], [shares * 2 * 10**6 // 10**70])
+            # 1.25 asset (6 decimals) per whole share, rounded down.
+            return encode(["uint256"], [shares * 125 * 10**4 // 10**share_decimals])
         return replay.call(to, data)
 
     ctx = _replayed("vault_v2")
@@ -542,8 +617,10 @@ def test_a_v2_with_huge_share_decimals_still_gets_a_price() -> None:
     info = read_morpho_vault(ctx, YEARN_OG_V2)
 
     assert isinstance(info, VaultV2Info)
+    assert asked
     assert all(shares < 2**256 for shares in asked)
-    assert info.share_price == 2.0
+    if share_decimals <= 77 + 6 - 2:
+        assert info.share_price == 1.25
 
 
 @PROPERTY

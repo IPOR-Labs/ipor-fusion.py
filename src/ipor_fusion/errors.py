@@ -354,6 +354,11 @@ class MorphoVaultNotFoundError(IporFusionError, ValueError):
     """
 
 
+class BlockNotCanonicalError(IporFusionError, RuntimeError):
+    """The block hash a snapshot was asked at left the canonical chain (a
+    reorg) while it was read: its reads may mix two blocks. Read again."""
+
+
 class MorphoApiError(IporFusionError, RuntimeError):
     """The Morpho API is unreachable, returned an error, or answered with a
     response the client cannot parse (missing keys, wrong types, invalid

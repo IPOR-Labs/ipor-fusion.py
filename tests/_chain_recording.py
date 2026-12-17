@@ -1,6 +1,6 @@
 """Chain reads recorded at one block, replayed offline.
 
-A recording is a JSON file: ``block`` and its ``timestamp``, ``calls`` (``"<to>:<calldata hex>"`` to
+A recording is a JSON file: ``block`` with its ``hash`` and ``timestamp``, ``calls`` (``"<to>:<calldata hex>"`` to
 the return data hex, or ``null`` for a revert) and ``logs`` (each log's
 address, topics, data and position). `replay(path)` gives a handler for
 `_multicall.multicall_aware`, a `Web3Context.get_logs` and an
@@ -49,12 +49,13 @@ class Replay:
         recording = json.loads(path.read_text("utf-8"))
         self.block: int = recording["block"]
         self.timestamp: int = recording["timestamp"]
+        self.hash = HexBytes(recording["hash"])
         self._calls: dict[str, str | None] = recording["calls"]
         self._logs = [_log(raw) for raw in recording["logs"]]
 
-    def get_block(self, *_: Any) -> dict[str, int]:
+    def get_block(self, *_: Any) -> dict[str, Any]:
         """The recorded block, whatever block is asked for."""
-        return {"number": self.block, "timestamp": self.timestamp}
+        return {"number": self.block, "hash": self.hash, "timestamp": self.timestamp}
 
     def has(self, to: str, data: bytes) -> bool:
         return _key(to, data) in self._calls
@@ -85,7 +86,8 @@ def _record(rpc: str, chain_id: int, block: int, out: Path, vault: str) -> None:
     ctx = Web3Context.from_url(rpc).at_block(block)
     # Never the URL: it may carry an API key.
     assert ctx.chain_id == chain_id, f"expected chain {chain_id}, got {ctx.chain_id}"
-    timestamp = int(ctx.get_block()["timestamp"])
+    header = ctx.get_block()
+    timestamp, block_hash = int(header["timestamp"]), header["hash"].to_0x_hex()
     calls: dict[str, str | None] = {}
     logs: list[dict[str, Any]] = []
     live_call: Callable[..., HexBytes] = ctx.call
@@ -124,7 +126,13 @@ def _record(rpc: str, chain_id: int, block: int, out: Path, vault: str) -> None:
     read_morpho_vault(ctx, Web3.to_checksum_address(vault))
     out.write_text(
         json.dumps(
-            {"block": block, "timestamp": timestamp, "calls": calls, "logs": logs},
+            {
+                "block": block,
+                "hash": block_hash,
+                "timestamp": timestamp,
+                "calls": calls,
+                "logs": logs,
+            },
             indent=1,
         )
         + "\n",

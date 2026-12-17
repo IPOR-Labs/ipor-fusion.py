@@ -52,8 +52,8 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     confirmed,
     logged_accounts,
     optional_address,
-    pinned,
     read_tokens,
+    snapshot,
     vault_logs,
 )
 from ipor_fusion.readers.morpho_vault_v2 import read_pinned_vault_v2, read_vault_v2
@@ -71,8 +71,13 @@ def read_morpho_vault(
 
     Raises `MorphoVaultNotFoundError` when ``vault`` answers neither.
     """
-    contract = MorphoVaultContract(checksum(vault))
-    ctx, now = pinned(ctx)
+    return snapshot(ctx, lambda c, now: _read_any(c, checksum(vault), now))
+
+
+def _read_any(
+    ctx: Web3Context, vault: ChecksumAddress, now: Timestamp
+) -> VaultV1Info | VaultV2Info:
+    contract = MorphoVaultContract(vault)
     batch = Multicall3(ctx).batch()
     adapters = batch.try_add(contract.uint("adaptersLength"))
     queue = batch.try_add(contract.uint("withdrawQueueLength"))
@@ -270,8 +275,7 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
     Allocators come from the vault's `SetIsAllocator` events and are those it
     still confirms; a failed event scan raises `LogScanError`.
     """
-    ctx, now = pinned(ctx)
-    return _read_v1(ctx, checksum(vault), now)
+    return snapshot(ctx, lambda c, now: _read_v1(c, checksum(vault), now))
 
 
 def _read_v1(ctx: Web3Context, vault: ChecksumAddress, now: Timestamp) -> VaultV1Info:

@@ -3,21 +3,22 @@ Vault V2 readers (`ipor_fusion.readers.morpho_vault`)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import NewType
+from typing import NewType, TypeVar
 
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from hexbytes import HexBytes
 from web3 import Web3
-from web3.types import LogReceipt, Timestamp
+from web3.types import BlockIdentifier, LogReceipt, Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import Multicall3
+from ipor_fusion.errors import BlockNotCanonicalError
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     ZERO_ADDRESS,
@@ -158,25 +159,66 @@ def read_tokens(
     ]
     batch.run()
     return {
-        token: Token(symbol.value or "", decimals.value or Decimals(0))
+        token: Token(
+            symbol.value or "", _decimals(token, decimals.value, token in needed)
+        )
         for token, (symbol, decimals) in zip(unique, reads, strict=True)
     }
 
 
-def pinned(ctx: Web3Context) -> tuple[Web3Context, Timestamp]:
-    """``ctx`` pinned to one block, and that block's timestamp: every read of
-    one snapshot sees the same block, and interest is accrued to its time. A
-    tag (``latest``, ``finalized``) is resolved to its number; a number or a
-    block hash already names one block and is kept, so a hash is never
-    swapped for whatever block holds its height after a reorg."""
+MAX_DECIMALS = 255  # ERC-20 decimals() is a uint8
+
+
+def checked_decimals(token: ChecksumAddress, decimals: int) -> Decimals:
+    """``decimals`` of ``token``, refused when a uint8 cannot hold it: an
+    amount is never scaled by a power of ten a malformed token chose."""
+    if decimals > MAX_DECIMALS:
+        raise ValueError(
+            f"{token} answers decimals() = {decimals}, more than a uint8 holds"
+        )
+    return Decimals(decimals)
+
+
+def _decimals(token: ChecksumAddress, decimals: int | None, required: bool) -> Decimals:
+    if decimals is not None and (required or decimals <= MAX_DECIMALS):
+        return checked_decimals(token, decimals)
+    return Decimals(0)
+
+
+T = TypeVar("T")
+
+
+def snapshot(ctx: Web3Context, read: Callable[[Web3Context, Timestamp], T]) -> T:
+    """``read`` on ``ctx`` pinned to the number of its block, with that
+    block's timestamp: every call and every event scan of one snapshot sees
+    the same block, and interest is accrued to its time.
+
+    Event scans run by number, so a context pinned to a block hash is read at
+    its height and the hash is checked to still be canonical there once the
+    read is done; after a reorg the read raises `BlockNotCanonicalError`
+    rather than mix two blocks. A pending block, which has no number yet,
+    raises `ValueError`."""
     block = ctx.get_block()
-    if isinstance(ctx.default_block, str) and not _is_hash(ctx.default_block):
-        ctx = ctx.at_block(block["number"])
-    return ctx, Timestamp(block["timestamp"])
+    number = block.get("number")
+    if number is None:
+        raise ValueError("a pending block has no number to pin a snapshot to")
+    pinned = ctx.at_block(number)
+    result = read(pinned, Timestamp(block["timestamp"]))
+    if _is_hash(ctx.default_block) and pinned.get_block()["hash"] != block["hash"]:
+        raise BlockNotCanonicalError(
+            f"block {HexBytes(block['hash']).to_0x_hex()} is no longer the "
+            f"canonical block {number}: read again"
+        )
+    return result
 
 
-def _is_hash(block: str) -> bool:
-    return block.startswith("0x") and len(block) == 66
+def _is_hash(block: BlockIdentifier) -> bool:
+    if isinstance(block, bytes):
+        return len(block) == 32
+    if not isinstance(block, str):
+        return False
+    digits = block[2:] if block[:2].lower() == "0x" else block
+    return len(digits) == 64 and all(c in "0123456789abcdefABCDEF" for c in digits)
 
 
 def vault_logs(

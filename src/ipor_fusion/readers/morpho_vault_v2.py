@@ -37,13 +37,14 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     SET_IS_SENTINEL,
     MorphoVaultContract,
     VaultV2CapId,
+    checked_decimals,
     checksum,
     confirmed,
     logged_accounts,
     logged_caps,
     optional_address,
-    pinned,
     read_tokens,
+    snapshot,
     vault_logs,
 )
 from ipor_fusion.types import ZERO_ADDRESS, Amount
@@ -187,7 +188,7 @@ def _liquidity_market(data: bytes) -> MorphoMarketParams | None:
 # deposit into another Vault V2; past it, such an adapter counts as nothing.
 _MAX_NESTING = 3
 _PRICE_SCALE = 18
-_MAX_SHARES_EXPONENT = 76  # 10**77 > 2**256
+_MAX_SHARES_EXPONENT = 77  # 10**77 < 2**256 < 10**78
 
 
 def _withdrawable(
@@ -295,14 +296,13 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     is ``maxRate`` compounded continuously over a year, ``management_fee``
     the per-second fee as a yearly fraction.
     """
-    ctx, now = pinned(ctx)
-    return read_pinned_vault_v2(ctx, checksum(vault), now)
+    return snapshot(ctx, lambda c, now: read_pinned_vault_v2(c, checksum(vault), now))
 
 
 def read_pinned_vault_v2(
     ctx: Web3Context, vault: ChecksumAddress, now: Timestamp
 ) -> VaultV2Info:
-    """`read_vault_v2` on a context already `pinned` to the block of ``now``."""
+    """`read_vault_v2` inside a `snapshot` at the block of ``now``."""
     contract = MorphoVaultContract(vault)
     head = _read_head(ctx, contract)
 
@@ -324,9 +324,10 @@ def read_pinned_vault_v2(
     )
     token = read_tokens(ctx, [head.asset.value])[head.asset.value]
     idle = ERC20(head.asset.value).balance_of(contract.address).call(ctx)
+    decimals = checked_decimals(contract.address, head.decimals.value)
     # Up to 1e18 whole shares, so that rounding to whole asset units costs no
     # precision even for an asset with few decimals, within uint256.
-    exponent = min(head.decimals.value + _PRICE_SCALE, _MAX_SHARES_EXPONENT)
+    exponent = min(decimals + _PRICE_SCALE, _MAX_SHARES_EXPONENT)
     assets = contract.of_shares("convertToAssets", 10**exponent).call(ctx)
     return VaultV2Info(
         address=contract.address,
@@ -344,9 +345,7 @@ def read_pinned_vault_v2(
             )
         ),
         share_price=float(
-            Fraction(
-                assets * 10**head.decimals.value, 10 ** (exponent + token.decimals)
-            )
+            Fraction(assets * 10**decimals, 10 ** (exponent + token.decimals))
         ),
         max_apy=math.expm1(head.max_rate.value / WAD * SECONDS_PER_YEAR),
         performance_fee=head.performance_fee.value / WAD,
