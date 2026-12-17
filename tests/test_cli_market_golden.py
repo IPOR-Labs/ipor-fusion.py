@@ -173,6 +173,7 @@ def _replay(ctx: Web3Context, scenario: Scenario) -> None:
 
     ctx.call = multicall_aware(answer)
     setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
+    setattr(ctx.web3.eth, "get_block", replay.get_block)  # noqa: B010
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))

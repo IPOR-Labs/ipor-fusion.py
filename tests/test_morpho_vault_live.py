@@ -5,11 +5,12 @@ Skipped without ``ETHEREUM_PROVIDER_URL`` (failed when the run requires it,
 see `_live`). Checked, for MetaMorpho V1 and two Vault V2:
 
 - every allocator and sentinel listed is one the vault confirms;
-- a V1's supply in a market never exceeds the market's total supply, and its
-  markets are those of its withdraw queue, in that order;
+- a V1's markets are those of its withdraw queue, in that order, and its
+  supply in them, interest included, sums to the totalAssets() it reports;
 - a V2 cap's id is the hash of its id data, and its adapters hold no more
   than the vault's total assets;
-- liquidity never exceeds the vault's total assets.
+- liquidity never exceeds the vault's total assets, nor what its liquidity
+  adapter holds on top of the idle assets.
 """
 
 from __future__ import annotations
@@ -41,9 +42,11 @@ def ctx() -> Web3Context:
 
 
 def _confirms(ctx: Web3Context, vault: str, getter: str, account: str) -> bool:
-    return MorphoVaultContract(Web3.to_checksum_address(vault)).has_role(
-        getter, Web3.to_checksum_address(account)
-    ).call(ctx)
+    return (
+        MorphoVaultContract(Web3.to_checksum_address(vault))
+        .has_role(getter, Web3.to_checksum_address(account))
+        .call(ctx)
+    )
 
 
 def test_a_metamorpho_v1_matches_what_it_reports(ctx: Web3Context) -> None:
@@ -60,7 +63,7 @@ def test_a_metamorpho_v1_matches_what_it_reports(ctx: Web3Context) -> None:
     assert all(_confirms(ctx, STEAK_USDC, "isAllocator", a) for a in info.allocators)
     for allocation in info.allocations:
         assert allocation.supply_assets <= allocation.market_supply_assets
-    assert sum(a.supply_assets for a in info.allocations) <= info.total_assets
+    assert sum(a.supply_assets for a in info.allocations) == info.total_assets
 
 
 @pytest.mark.parametrize("address", [YEARN_OG_USDC_V2, NESTED_V2])
@@ -75,4 +78,6 @@ def test_a_vault_v2_matches_what_it_reports(ctx: Web3Context, address: str) -> N
     assert all(_confirms(ctx, address, "isSentinel", a) for a in info.sentinels)
     assert sum(a.assets for a in info.adapters) <= info.total_assets
     assert info.idle_assets <= info.liquidity <= info.total_assets
+    held = info.liquidity_adapter.assets if info.liquidity_adapter else 0
+    assert info.liquidity - info.idle_assets <= held
     assert all(a.adapter_type != "Unknown" for a in info.adapters)

@@ -23,7 +23,10 @@ MULTICALL3_ADDRESS: ChecksumAddress = Web3.to_checksum_address(
 DEFAULT_BATCH_SIZE = 100
 
 # A sub-call that reverts, returns nothing or returns undecodable data.
-_CALL_FAILURES = (ContractLogicError, EmptyCallResultError, DecodingError)
+# eth_abi raises UnicodeDecodeError, not DecodingError, for a `string` that
+# is not UTF-8: an answer an optional read cannot decode all the same.
+_UNDECODABLE = (DecodingError, UnicodeDecodeError)
+_CALL_FAILURES = (ContractLogicError, EmptyCallResultError, *_UNDECODABLE)
 
 
 class _Multicall3Contract(ContractWrapper):
@@ -238,7 +241,7 @@ def _try_decode(call: Call[T], ok: bool, data: bytes) -> T | None:
         return None
     try:
         return call.decode(data)
-    except DecodingError:
+    except _UNDECODABLE:
         return None
     except Exception as exc:
         if _translated_decode_failure(exc):

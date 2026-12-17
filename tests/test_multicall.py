@@ -275,6 +275,24 @@ class TestBatch:
 
         assert [read.value for read in reads] == [None, None, 6]
 
+    @pytest.mark.parametrize("with_multicall", [True, False])
+    def test_try_add_maps_a_string_that_is_not_utf8_to_none(self, with_multicall):
+        # eth_abi raises UnicodeDecodeError, not DecodingError, for it.
+        def handler(to: str, data: bytes) -> bytes:
+            return encode(["bytes"], [b"\xff\xfe"])
+
+        ctx = _ctx(handler)
+        multicall = Multicall3(ctx)
+        if not with_multicall:
+            multicall._fetch = lambda calls: None  # the no-Multicall3 fallback
+        batch = multicall.batch()
+        name = Call(to=TOKEN_A, data=b"\x06\xfd\xde\x03", output_types=["string"])
+        read = batch.try_add(name)
+
+        batch.run()
+
+        assert read.value is None
+
     def test_a_failed_add_raises_its_own_revert(self):
         ctx = _ctx(_reverting_b)
         batch = Multicall3(ctx).batch()

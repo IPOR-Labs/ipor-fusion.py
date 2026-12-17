@@ -78,6 +78,11 @@ def to_assets_down(shares: int, total_assets: int, total_shares: int) -> Amount:
     )
 
 
+def to_shares_down(assets: int, total_assets: int, total_shares: int) -> int:
+    """``SharesMathLib.toSharesDown``: assets to shares, rounded down."""
+    return assets * (total_shares + VIRTUAL_SHARES) // (total_assets + VIRTUAL_ASSETS)
+
+
 def to_assets_up(shares: int, total_assets: int, total_shares: int) -> Amount:
     """``SharesMathLib.toAssetsUp``: borrow shares to assets, rounded up."""
     numerator = shares * (total_assets + VIRTUAL_ASSETS)
@@ -339,6 +344,46 @@ class MorphoReader(ContractWrapper):
         else:
             rate_wad = irm_borrow_rate_call(params, market).call(ctx)
         return market_rates(rate_wad, market)
+
+
+def w_taylor_compounded(rate_wad: int, elapsed: int) -> int:
+    """``MathLib.wTaylorCompounded``: ``exp(rate * elapsed) - 1`` in WAD, to
+    the third term, each rounded down as the contract does."""
+    first = rate_wad * elapsed
+    second = first * first // (2 * WAD)
+    third = second * first // (3 * WAD)
+    return first + second + third
+
+
+def accrue_interest(
+    market: MorphoMarket, rate_wad: int, timestamp: Timestamp
+) -> MorphoMarket:
+    """``market`` with the interest accrued from its last update to
+    ``timestamp`` at the IRM's borrow rate ``rate_wad``, exactly as Morpho
+    Blue's ``_accrueInterest`` (and ``MorphoBalancesLib``) compute it: the
+    borrow and supply grow by the same interest, and the protocol fee is
+    minted to the fee recipient as supply shares."""
+    elapsed = timestamp - market.last_update
+    if elapsed <= 0:
+        return market
+    interest = (
+        market.total_borrow_assets * w_taylor_compounded(rate_wad, elapsed) // WAD
+    )
+    supply_assets = market.total_supply_assets + interest
+    supply_shares = market.total_supply_shares
+    if market.fee:
+        fee_amount = interest * market.fee // WAD
+        supply_shares += to_shares_down(
+            fee_amount, supply_assets - fee_amount, supply_shares
+        )
+    return MorphoMarket(
+        total_supply_assets=Amount(supply_assets),
+        total_supply_shares=Shares(supply_shares),
+        total_borrow_assets=Amount(market.total_borrow_assets + interest),
+        total_borrow_shares=market.total_borrow_shares,
+        last_update=timestamp,
+        fee=market.fee,
+    )
 
 
 def market_rates(rate_wad: int, market: MorphoMarket) -> MorphoMarketRates:

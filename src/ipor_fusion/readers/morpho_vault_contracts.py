@@ -12,7 +12,7 @@ from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from hexbytes import HexBytes
 from web3 import Web3
-from web3.types import LogReceipt
+from web3.types import LogReceipt, Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -135,14 +135,25 @@ class Token:
 
 
 def read_tokens(
-    ctx: Web3Context, tokens: Iterable[ChecksumAddress]
+    ctx: Web3Context,
+    required: Iterable[ChecksumAddress],
+    optional: Iterable[ChecksumAddress] = (),
 ) -> dict[ChecksumAddress, Token]:
-    """Symbol and decimals of each token; ``""`` and 0 where a read fails
-    (the zero address of an idle market among them)."""
-    unique = sorted(set(tokens))
+    """Symbol and decimals of each token. The decimals of a ``required``
+    token (one amounts are scaled by) must be read; an ``optional`` token
+    (a collateral, shown by symbol only, the zero address of an idle market
+    among them) gets 0 where the read fails. A symbol that cannot be read is
+    ``""`` for both."""
+    needed = set(required)
+    unique = sorted(needed | set(optional))
     batch = Multicall3(ctx).batch()
     reads = [
-        (batch.try_add(ERC20(t).symbol()), batch.try_add(ERC20(t).decimals()))
+        (
+            batch.try_add(ERC20(t).symbol()),
+            batch.add(ERC20(t).decimals())
+            if t in needed
+            else batch.try_add(ERC20(t).decimals()),
+        )
         for t in unique
     ]
     batch.run()
@@ -150,6 +161,14 @@ def read_tokens(
         token: Token(symbol.value or "", decimals.value or Decimals(0))
         for token, (symbol, decimals) in zip(unique, reads, strict=True)
     }
+
+
+def pinned(ctx: Web3Context) -> tuple[Web3Context, Timestamp]:
+    """``ctx`` pinned to the number of its default block, and that block's
+    timestamp: every read of one snapshot sees the same block, and interest
+    is accrued to its time."""
+    block = ctx.get_block()
+    return ctx.at_block(block["number"]), Timestamp(block["timestamp"])
 
 
 def vault_logs(
@@ -205,6 +224,6 @@ def confirmed(
     """The ``candidates`` for which ``contract`` answers true to ``getter``
     (``isAllocator``, ``isSentinel``) at the context's block."""
     batch = Multicall3(ctx).batch()
-    reads = [batch.try_add(contract.has_role(getter, a)) for a in candidates]
+    reads = [batch.add(contract.has_role(getter, a)) for a in candidates]
     batch.run()
     return [a for a, read in zip(candidates, reads, strict=True) if read.value]

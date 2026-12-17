@@ -1,10 +1,10 @@
 """Chain reads recorded at one block, replayed offline.
 
-A recording is a JSON file: ``block``, ``calls`` (``"<to>:<calldata hex>"`` to
+A recording is a JSON file: ``block`` and its ``timestamp``, ``calls`` (``"<to>:<calldata hex>"`` to
 the return data hex, or ``null`` for a revert) and ``logs`` (each log's
 address, topics, data and position). `replay(path)` gives a handler for
-`_multicall.multicall_aware` and a `Web3Context.get_logs` stand-in that
-answer from it; a read the recording does not hold fails the test.
+`_multicall.multicall_aware`, a `Web3Context.get_logs` and an
+``eth.get_block`` stand-in that answer from it; a read the recording does not hold fails the test.
 
 Record (or refresh) one with
 ``uv run python tests/_chain_recording.py <rpc url> <chain id> <block> <out.json> <vault>``;
@@ -48,8 +48,13 @@ class Replay:
     def __init__(self, path: Path) -> None:
         recording = json.loads(path.read_text("utf-8"))
         self.block: int = recording["block"]
+        self.timestamp: int = recording["timestamp"]
         self._calls: dict[str, str | None] = recording["calls"]
         self._logs = [_log(raw) for raw in recording["logs"]]
+
+    def get_block(self, *_: Any) -> dict[str, int]:
+        """The recorded block, whatever block is asked for."""
+        return {"number": self.block, "timestamp": self.timestamp}
 
     def has(self, to: str, data: bytes) -> bool:
         return _key(to, data) in self._calls
@@ -78,7 +83,9 @@ def _record(rpc: str, chain_id: int, block: int, out: Path, vault: str) -> None:
     from ipor_fusion.readers.morpho_vault import read_morpho_vault
 
     ctx = Web3Context.from_url(rpc).at_block(block)
-    assert ctx.chain_id == chain_id, f"{rpc} serves chain {ctx.chain_id}"
+    # Never the URL: it may carry an API key.
+    assert ctx.chain_id == chain_id, f"expected chain {chain_id}, got {ctx.chain_id}"
+    timestamp = int(ctx.get_block()["timestamp"])
     calls: dict[str, str | None] = {}
     logs: list[dict[str, Any]] = []
     live_call: Callable[..., HexBytes] = ctx.call
@@ -116,7 +123,11 @@ def _record(rpc: str, chain_id: int, block: int, out: Path, vault: str) -> None:
     setattr(ctx, "get_logs", get_logs)  # noqa: B010
     read_morpho_vault(ctx, Web3.to_checksum_address(vault))
     out.write_text(
-        json.dumps({"block": block, "calls": calls, "logs": logs}, indent=1) + "\n",
+        json.dumps(
+            {"block": block, "timestamp": timestamp, "calls": calls, "logs": logs},
+            indent=1,
+        )
+        + "\n",
         "utf-8",
     )
 

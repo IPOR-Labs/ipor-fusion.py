@@ -93,10 +93,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "cbBTC",
-      "supply_assets": "21464861735806",
+      "supply_assets": "21464865843858",
       "supply_cap": "1000000000000000",
-      "cap_room": "978535138264194",
-      "market_supply_apy": 0.0366478974220788
+      "cap_room": "978535134156142",
+      "market_supply_apy": 0.03664789815426703
     },
     {
       "market_id": "0x3a85e619751152991742810df6ec69ce473daef99e28a64ab2340d7b7ccfee49",
@@ -104,10 +104,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "WBTC",
-      "supply_assets": "9120700961124",
+      "supply_assets": "9120702388607",
       "supply_cap": "200000000000000",
-      "cap_room": "190879299038876",
-      "market_supply_apy": 0.03817324453117859
+      "cap_room": "190879297611393",
+      "market_supply_apy": 0.03817324514452494
     },
     {
       "market_id": "0x7e585a933ffe8443c371b4f8cfeb4430f5f6a14c2f32a898c26662c67a1cb8b8",
@@ -115,10 +115,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "wstETH",
-      "supply_assets": "4945460208042",
+      "supply_assets": "4945466643027",
       "supply_cap": "200000000000000",
-      "cap_room": "195054539791958",
-      "market_supply_apy": 0.037118024258299714
+      "cap_room": "195054533356973",
+      "market_supply_apy": 0.03711802926160683
     },
     {
       "market_id": "0xb323495f7e4148be5643a4ea4a8221eef163e4bccfdedc2a6f4696baacbc86cc",
@@ -126,10 +126,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "wstETH",
-      "supply_assets": "3640767091716",
+      "supply_assets": "3640767844185",
       "supply_cap": "200000000000000",
-      "cap_room": "196359232908284",
-      "market_supply_apy": 0.03963681350476127
+      "cap_room": "196359232155815",
+      "market_supply_apy": 0.039636814329622676
     },
     {
       "market_id": "0xc498f4bfdda99e60ea8eb04c1e145654a70bc59da76ef9c6ed54a1314d78e5b5",
@@ -137,10 +137,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "steakEURCV",
-      "supply_assets": "11405654424540",
+      "supply_assets": "11405669676903",
       "supply_cap": "25000000000000",
-      "cap_room": "13594345575460",
-      "market_supply_apy": 0.03817007635838465
+      "cap_room": "13594330323097",
+      "market_supply_apy": 0.03817008176313512
     },
     {
       "market_id": "0x94b823e6bd8ea533b4e33fbc307faea0b307301bc48763acc4d4aa4def7636cd",
@@ -148,10 +148,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "WETH",
-      "supply_assets": "980768082727",
+      "supply_assets": "980769394390",
       "supply_cap": "200000000000000",
-      "cap_room": "199019231917273",
-      "market_supply_apy": 0.0381710770268415
+      "cap_room": "199019230605610",
+      "market_supply_apy": 0.038171082254903344
     },
     {
       "market_id": "0xbc99de6a88904cd0e69042ad6f266e63182801f030c636507c3caf590ffd84fe",
@@ -159,10 +159,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "cbBTC",
-      "supply_assets": "349410511728",
+      "supply_assets": "349410966381",
       "supply_cap": "1000000000000000",
-      "cap_room": "999650589488272",
-      "market_supply_apy": 0.037118123458976755
+      "cap_room": "999650589033619",
+      "market_supply_apy": 0.037118128449261344
     },
     {
       "market_id": "0x85252bb8485c99bba46fe149c7dd2aad83672640f53c630890673cf1848ba16e",
@@ -170,10 +170,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "weETH",
-      "supply_assets": "568412493795",
+      "supply_assets": "568413253973",
       "supply_cap": "100000000000000",
-      "cap_room": "99431587506205",
-      "market_supply_apy": 0.03817099146470282
+      "cap_room": "99431586746027",
+      "market_supply_apy": 0.038170996711454394
     },
     {
       "market_id": "0x34377fc4f617c51818e92c79df31ff270c6a91bc94ad32e367fdf59b9f4ac5dd",
@@ -181,10 +181,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "weETH",
-      "supply_assets": "8386567212",
+      "supply_assets": "8386571857",
       "supply_cap": "20000000000000",
-      "cap_room": "19991613432788",
-      "market_supply_apy": 0.03712309509645963
+      "cap_room": "19991613428143",
+      "market_supply_apy": 0.03712309713061372
     },
     {
       "market_id": "0x09dc9e7eb5d8fc54b2bc41d1135fd4e99057a580f680321faeb90c7a21e631c1",
@@ -192,10 +192,10 @@
       "loan_symbol": "USDC",
       "loan_decimals": 6,
       "collateral_symbol": "WBTC",
-      "supply_assets": "38077705326",
+      "supply_assets": "38077756250",
       "supply_cap": "200000000000000",
-      "cap_room": "199961922294674",
-      "market_supply_apy": 0.03817095234627361
+      "cap_room": "199961922243750",
+      "market_supply_apy": 0.03817095759620532
     }
   ],
   "owner": "0x0A0e559bc3b0950a7e448F0d4894db195b9cf8DD",

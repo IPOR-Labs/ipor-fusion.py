@@ -5,10 +5,12 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
+from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.erc20 import ERC20
@@ -24,6 +26,8 @@ from ipor_fusion.readers.morpho import (
     WAD,
     MorphoMarketParams,
     MorphoReader,
+    accrue_interest,
+    irm_borrow_rate_call,
     morpho_blue_market_id,
     to_assets_down,
 )
@@ -38,6 +42,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     logged_accounts,
     logged_caps,
     optional_address,
+    pinned,
     read_tokens,
     vault_logs,
 )
@@ -181,10 +186,15 @@ def _liquidity_market(data: bytes) -> MorphoMarketParams | None:
 # How many Vault V2 deep `_withdrawable` follows liquidity adapters that
 # deposit into another Vault V2; past it, such an adapter counts as nothing.
 _MAX_NESTING = 3
+_PRICE_SCALE = 18
 
 
 def _withdrawable(
-    ctx: Web3Context, adapter: _Adapter | None, data: bytes, depth: int
+    ctx: Web3Context,
+    adapter: _Adapter | None,
+    data: bytes,
+    depth: int,
+    now: Timestamp,
 ) -> int:
     """What the liquidity adapter can hand back now, up to what it holds: of
     an inner MetaMorpho V1, its ``maxWithdraw``; of an inner Vault V2 (whose
@@ -201,7 +211,7 @@ def _withdrawable(
         if depth <= 0:
             return 0
         held = adapter.real_assets or 0
-        return min(held, _liquidity(ctx, adapter.inner_vault, depth - 1))
+        return min(held, _liquidity(ctx, adapter.inner_vault, depth - 1, now))
     params = _liquidity_market(data)
     if params is None or adapter.morpho is None:
         return 0
@@ -211,7 +221,12 @@ def _withdrawable(
     position = batch.add(morpho.position(market_id, adapter.address))
     market = batch.add(morpho.market(market_id))
     batch.run()
-    state = market.value
+    rate = (
+        irm_borrow_rate_call(params, market.value).call(ctx)
+        if params.irm != ZERO_ADDRESS
+        else 0
+    )
+    state = accrue_interest(market.value, rate, now)
     supplied = to_assets_down(
         position.value.supply_shares,
         state.total_supply_assets,
@@ -220,7 +235,9 @@ def _withdrawable(
     return max(min(supplied, state.total_supply_assets - state.total_borrow_assets), 0)
 
 
-def _liquidity(ctx: Web3Context, vault: ChecksumAddress, depth: int) -> int:
+def _liquidity(
+    ctx: Web3Context, vault: ChecksumAddress, depth: int, now: Timestamp
+) -> int:
     """A Vault V2's idle assets plus what its liquidity adapter can hand back."""
     contract = MorphoVaultContract(vault)
     batch = Multicall3(ctx).batch()
@@ -232,7 +249,7 @@ def _liquidity(ctx: Web3Context, vault: ChecksumAddress, depth: int) -> int:
     if adapter.value == ZERO_ADDRESS:
         return idle
     (reads,) = _read_adapters(ctx, [adapter.value])
-    return idle + _withdrawable(ctx, reads, data.value, depth)
+    return idle + _withdrawable(ctx, reads, data.value, depth, now)
 
 
 def _read_caps(
@@ -277,6 +294,7 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     the per-second fee as a yearly fraction.
     """
     contract = MorphoVaultContract(checksum(vault))
+    ctx, now = pinned(ctx)
     head = _read_head(ctx, contract)
 
     listing = Multicall3(ctx).batch()
@@ -297,7 +315,10 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     )
     token = read_tokens(ctx, [head.asset.value])[head.asset.value]
     idle = ERC20(head.asset.value).balance_of(contract.address).call(ctx)
-    one_share = contract.of_shares("convertToAssets", 10**head.decimals.value)
+    # 1e18 whole shares, so that rounding to whole asset units costs no
+    # precision even for an asset with few decimals.
+    shares = 10 ** (head.decimals.value + _PRICE_SCALE)
+    assets = contract.of_shares("convertToAssets", shares).call(ctx)
     return VaultV2Info(
         address=contract.address,
         name=head.name.value,
@@ -310,10 +331,10 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
         liquidity=Amount(
             idle
             + _withdrawable(
-                ctx, liquidity_adapter, head.liquidity_data.value, _MAX_NESTING
+                ctx, liquidity_adapter, head.liquidity_data.value, _MAX_NESTING, now
             )
         ),
-        share_price=one_share.call(ctx) / 10**token.decimals,
+        share_price=float(Fraction(assets, 10 ** (token.decimals + _PRICE_SCALE))),
         max_apy=math.expm1(head.max_rate.value / WAD * SECONDS_PER_YEAR),
         performance_fee=head.performance_fee.value / WAD,
         performance_fee_recipient=optional_address(

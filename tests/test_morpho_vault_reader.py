@@ -17,14 +17,18 @@ from __future__ import annotations
 
 import json
 import warnings
+from collections.abc import Callable
+from fractions import Fraction
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import MagicMock
 from urllib.error import HTTPError
 
 import pytest
+from _chain_recording import Replay
 from _multicall import multicall_aware
-from eth_abi import encode
-from eth_utils import keccak
+from eth_abi import decode, encode
+from eth_utils import function_signature_to_4byte_selector, keccak
 from hexbytes import HexBytes
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -37,6 +41,8 @@ from ipor_fusion.cache import NullCache
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.errors import MorphoApiError
 from ipor_fusion.morpho_api import (
+    VaultV1Info,
+    VaultV2Info,
     decode_vault_v2_cap,
     fetch_market,
     fetch_vault,
@@ -288,3 +294,154 @@ def test_a_rejected_query_without_a_graphql_body_reports_the_reason(
         fetch_vault(Web3.to_checksum_address("0x" + "33" * 20), ChainId(1))
 
     assert str(raised.value) == "Morpho API rejected the query (HTTP 502): Bad Gateway"
+
+
+# ── Replayed vaults: what the reader assembles against what the vault reports ──
+
+RECORDINGS = Path(__file__).parent / "fixtures" / "market_golden" / "chain"
+STEAK_USDC = Web3.to_checksum_address("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB")
+YEARN_OG_V2 = Web3.to_checksum_address("0xB885F6d448dA7E2C642Ec31190B629E40E87B069")
+
+
+def _replayed(
+    name: str, fail: Callable[[str, bytes], bool] = lambda _to, _data: False
+) -> Web3Context:
+    """A context answering from a recording; a read ``fail`` matches reverts."""
+    replay = Replay(RECORDINGS / f"{name}.json")
+
+    def answer(to: str, data: bytes) -> bytes:
+        if fail(to, data):
+            raise ContractLogicError("execution reverted")
+        return replay.call(to, data)
+
+    web3 = MagicMock()
+    web3.eth.get_block = replay.get_block
+    ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
+    ctx.call = multicall_aware(answer)
+    setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
+    return ctx
+
+
+def _selector(signature: str) -> bytes:
+    return function_signature_to_4byte_selector(signature)
+
+
+def test_a_v1_allocation_sum_equals_the_total_assets_the_vault_reports() -> None:
+    """MetaMorpho's totalAssets() sums each market's supply with the interest
+    accrued to the block (MorphoBalancesLib); the reader must agree to the
+    unit, which it did not while it read the supply as of the last update."""
+    info = read_morpho_vault(_replayed("vault_v1"), STEAK_USDC)
+
+    assert isinstance(info, VaultV1Info)
+    assert sum(a.supply_assets for a in info.allocations) == info.total_assets
+
+
+def test_a_v2_liquidity_never_exceeds_what_its_liquidity_adapter_holds() -> None:
+    info = read_morpho_vault(_replayed("vault_v2"), YEARN_OG_V2)
+
+    assert isinstance(info, VaultV2Info)
+    assert info.liquidity_adapter is not None
+    assert info.liquidity - info.idle_assets <= info.liquidity_adapter.assets
+
+
+@pytest.mark.parametrize(
+    ("name", "vault", "signature"),
+    [
+        ("vault_v2", YEARN_OG_V2, "isAllocator(address)"),
+        ("vault_v1", STEAK_USDC, "isAllocator(address)"),
+        ("vault_v2", YEARN_OG_V2, "decimals()"),
+        ("vault_v1", STEAK_USDC, "decimals()"),
+    ],
+)
+def test_a_read_the_snapshot_depends_on_fails_it_instead_of_dropping_data(
+    name: str, vault: str, signature: str
+) -> None:
+    """A role check that reverts used to drop the account, and an asset's
+    decimals that revert used to scale every amount by 10**0."""
+    selector = _selector(signature)
+    ctx = _replayed(name, lambda _to, data: bytes(data[:4]) == selector)
+
+    with pytest.raises(ContractLogicError):
+        read_morpho_vault(ctx, Web3.to_checksum_address(vault))
+
+
+def test_a_public_allocator_with_only_a_fee_is_reported() -> None:
+    fee_of = _selector("fee(address)")
+    replay = Replay(RECORDINGS / "vault_v1.json")
+    ctx = _replayed("vault_v1")
+    allocator = Web3.to_checksum_address("0xfd32fA2ca22c76dD6E550706Ad913FC6CE91c75D")
+
+    def answer(to: str, data: bytes) -> bytes:
+        if to == allocator:  # a fee; no admin and no flow cap
+            fee = 777 if bytes(data[:4]) == fee_of else 0
+            return encode(["uint256", "uint256"], [fee, 0])
+        if bytes(data[:4]) == _selector("isAllocator(address)"):
+            (account,) = decode(["address"], bytes(data[4:]))
+            granted = Web3.to_checksum_address(account) != allocator
+            return encode(["bool"], [granted and replay.call(to, data) != bytes(32)])
+        return replay.call(to, data)
+
+    ctx.call = multicall_aware(answer)
+
+    info = read_morpho_vault(ctx, STEAK_USDC)
+
+    assert isinstance(info, VaultV1Info)
+    assert allocator not in info.allocators
+    assert info.public_allocator_flow_caps == {}
+    assert info.public_allocator is not None
+    assert info.public_allocator.fee_wei == 777
+
+
+@pytest.mark.parametrize(
+    ("asset_decimals", "assets_per_share", "expected"),
+    [(0, Fraction(19, 10), 1.9), (6, Fraction(1_055_991_123, 10**9), 1.055991123)],
+)
+def test_a_v2_share_price_keeps_its_precision(
+    asset_decimals: int, assets_per_share: Fraction, expected: float
+) -> None:
+    """convertToAssets rounds down to whole asset units: asked for one share
+    of a 0-decimals asset worth 1.9 it answers 1."""
+    replay = Replay(RECORDINGS / "vault_v2.json")
+    convert = _selector("convertToAssets(uint256)")
+
+    def answer(to: str, data: bytes) -> bytes:
+        if bytes(data[:4]) == _selector("decimals()"):  # the vault's and its asset's
+            return encode(["uint8"], [asset_decimals])
+        if to == YEARN_OG_V2 and bytes(data[:4]) == convert:
+            (shares,) = decode(["uint256"], bytes(data[4:]))
+            return encode(["uint256"], [int(shares * assets_per_share)])
+        return replay.call(to, data)
+
+    ctx = _replayed("vault_v2")
+    ctx.call = multicall_aware(answer)
+
+    info = read_morpho_vault(ctx, YEARN_OG_V2)
+
+    assert isinstance(info, VaultV2Info)
+    assert info.share_price == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("name", "vault"), [("vault_v1", STEAK_USDC), ("vault_v2", YEARN_OG_V2)]
+)
+def test_every_read_of_a_snapshot_is_pinned_to_one_block(name: str, vault: str) -> None:
+    """Read at "latest", a getter and a read after it could see different
+    blocks; the snapshot resolves the block once and reads every eth_call
+    there."""
+    replay = Replay(RECORDINGS / f"{name}.json")
+    answer = multicall_aware(replay.call)
+    blocks: list[object] = []
+
+    def eth_call(tx: dict[str, object], block_identifier: object) -> HexBytes:
+        blocks.append(block_identifier)
+        return answer(str(tx["to"]), bytes(tx["data"]))
+
+    web3 = MagicMock()
+    web3.eth.call = eth_call
+    web3.eth.get_block = replay.get_block
+    ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
+    setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
+
+    read_morpho_vault(ctx, Web3.to_checksum_address(vault))
+
+    assert set(blocks) == {replay.block}

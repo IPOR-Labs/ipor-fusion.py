@@ -10,8 +10,9 @@ decreases, which carry each cap's id data), scanned with
 listed only while the vault still answers true for it, and a cap shows the
 values the vault holds at that block.
 
-Amounts in Morpho Blue markets are converted from shares as of each market's
-last update, without the interest accrued since, as `MorphoReader` does.
+Every read of one snapshot is pinned to one block, and amounts in Morpho Blue
+markets include the interest accrued up to that block's timestamp, as
+MetaMorpho's own ``totalAssets()`` counts them.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
+from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.multicall import BatchValue, Multicall3
@@ -36,6 +38,7 @@ from ipor_fusion.readers.morpho import (
     MorphoMarketParams,
     MorphoPosition,
     MorphoReader,
+    accrue_interest,
     irm_borrow_rate_call,
     market_rates,
     to_assets_down,
@@ -49,6 +52,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     confirmed,
     logged_accounts,
     optional_address,
+    pinned,
     read_tokens,
     vault_logs,
 )
@@ -68,6 +72,7 @@ def read_morpho_vault(
     Raises `MorphoVaultNotFoundError` when ``vault`` answers neither.
     """
     contract = MorphoVaultContract(checksum(vault))
+    ctx, _ = pinned(ctx)
     batch = Multicall3(ctx).batch()
     adapters = batch.try_add(contract.uint("adaptersLength"))
     queue = batch.try_add(contract.uint("withdrawQueueLength"))
@@ -159,29 +164,39 @@ def _read_markets(
     return markets
 
 
-def _supply_apys(ctx: Web3Context, markets: Sequence[_Market]) -> list[float]:
-    """Each market's supply APY from one batch of IRM reads; an idle market
-    (no IRM) and an IRM that does not answer count as a zero rate."""
+@dataclass(slots=True)
+class _Accrued:
+    state: MorphoMarket
+    supply_apy: float
+
+
+def _accrue(
+    ctx: Web3Context, markets: Sequence[_Market], now: Timestamp
+) -> list[_Accrued]:
+    """Each market with its interest accrued to ``now`` and its supply APY,
+    from one batch of IRM reads. An idle market (no IRM) accrues nothing; an
+    IRM that does not answer fails the read, as it would fail every
+    deposit and withdrawal in that market."""
     batch = Multicall3(ctx).batch()
     rates = [
-        batch.try_add(irm_borrow_rate_call(m.params.value, m.state.value))
+        batch.add(irm_borrow_rate_call(m.params.value, m.state.value))
         if m.params.value.irm != ZERO_ADDRESS
         else None
         for m in markets
     ]
     batch.run()
-    return [
-        market_rates(
-            (rate.value or 0) if rate is not None else 0, m.state.value
-        ).supply_apy
-        for m, rate in zip(markets, rates, strict=True)
-    ]
+    out = []
+    for m, rate in zip(markets, rates, strict=True):
+        rate_wad = rate.value if rate is not None else 0
+        state = accrue_interest(m.state.value, rate_wad, now)
+        out.append(_Accrued(state, market_rates(rate_wad, state).supply_apy))
+    return out
 
 
 def _allocation(
-    market: _Market, apy: float, tokens: dict[ChecksumAddress, Token]
+    market: _Market, accrued: _Accrued, tokens: dict[ChecksumAddress, Token]
 ) -> VaultV1MarketAllocation:
-    state = market.state.value
+    state = accrued.state
     params = market.params.value
     loan = tokens[params.loan_token]
     return VaultV1MarketAllocation(
@@ -192,7 +207,7 @@ def _allocation(
         collateral_symbol=tokens[params.collateral_token].symbol,
         market_supply_assets=state.total_supply_assets,
         market_borrow_assets=state.total_borrow_assets,
-        market_supply_apy=apy,
+        market_supply_apy=accrued.supply_apy,
         supply_assets=to_assets_down(
             market.position.value.supply_shares,
             state.total_supply_assets,
@@ -223,8 +238,8 @@ def _public_allocator(
     flow_caps: dict[MorphoBlueMarketId, tuple[int, int]],
 ) -> VaultFlowCap | None:
     """The vault's PublicAllocator fee and admin; ``None`` when the chain has
-    no PublicAllocator, or the vault has neither made it an allocator, nor
-    named an admin, nor set a flow cap there."""
+    no PublicAllocator, or the vault has made it no allocator and set no
+    admin, fee or flow cap there."""
     if public_allocator is None:
         return None
     batch = Multicall3(ctx).batch()
@@ -235,6 +250,7 @@ def _public_allocator(
     if (
         public_allocator.address not in allocators
         and admin_address is None
+        and not fee.value
         and not flow_caps
     ):
         return None
@@ -255,6 +271,7 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
     still confirms; a failed event scan raises `LogScanError`.
     """
     contract = MorphoVaultContract(checksum(vault))
+    ctx, now = pinned(ctx)
     head = _read_head(ctx, contract)
     pa_address = PUBLIC_ALLOCATOR_ADDRESSES.get(ctx.chain_id)
     public_allocator = (
@@ -267,12 +284,11 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
         head.queue_length.value,
         public_allocator,
     )
-    apys = _supply_apys(ctx, markets)
+    accrued = _accrue(ctx, markets, now)
     tokens = read_tokens(
         ctx,
-        [head.asset.value]
-        + [m.params.value.loan_token for m in markets]
-        + [m.params.value.collateral_token for m in markets],
+        [head.asset.value] + [m.params.value.loan_token for m in markets],
+        [m.params.value.collateral_token for m in markets],
     )
     logs = vault_logs(ctx, contract.address, [SET_IS_ALLOCATOR])
     allocators = confirmed(
@@ -295,7 +311,7 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
         fee_recipient=optional_address(head.fee_recipient.value),
         allocators=allocators,
         allocations=[
-            _allocation(m, apy, tokens) for m, apy in zip(markets, apys, strict=True)
+            _allocation(m, a, tokens) for m, a in zip(markets, accrued, strict=True)
         ],
         public_allocator=_public_allocator(
             ctx, contract.address, public_allocator, allocators, flow_caps
