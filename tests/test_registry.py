@@ -26,6 +26,7 @@ from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.types import ChainId
 
 BASE, ETHEREUM = ChainId(8453), ChainId(1)
+# Sample values: every download below is faked, so they never need updating.
 PROXY = "0x1455717668fa96534f675856347a973fa907e922"
 FUSE = "0x26fD6EF391E98C78CfCA27e00c3d15be4D941625"
 COMMIT = "3b158d0fe813d6be2980306fee99b19d67873b65"
