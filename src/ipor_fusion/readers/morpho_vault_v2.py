@@ -189,6 +189,9 @@ def _liquidity_market(data: bytes) -> MorphoMarketParams | None:
 # deposit into another Vault V2; past it, such an adapter counts as nothing.
 _MAX_NESTING = 3
 _PRICE_SCALE = 18
+# More markets than any adapter holds: a bogus marketIdsLength() must not
+# turn into millions of reads.
+_MAX_ADAPTER_MARKETS = 1_000
 _MAX_UINT256_POWER = 77  # 10**77 < 2**256 < 10**78
 
 
@@ -274,13 +277,15 @@ def _adapter_caps(
     """The cap ids the vault's adapters allocate under, from the adapters'
     own getters, as Vault V2 adapters build them: the adapter's own id, and
     for a market adapter each market it holds by its market params and by
-    its collateral token. A cap set on a market no adapter holds yet is found
-    only in the vault's events."""
+    its collateral token. Only an addition to the vault's events: a getter
+    an adapter does not answer drops what it would have named, never the
+    snapshot. A cap set on a market no adapter holds yet is found only in
+    the events."""
     datas = [encode(["string", "address"], ["this", a.address]) for a in adapters]
     holders = [a for a in adapters if a.lists_markets and a.morpho is not None]
     lengths = Multicall3(ctx).batch()
     counts = [
-        lengths.add(MorphoVaultContract(a.address).uint("marketIdsLength"))
+        lengths.try_add(MorphoVaultContract(a.address).uint("marketIdsLength"))
         for a in holders
     ]
     lengths.run()
@@ -288,28 +293,30 @@ def _adapter_caps(
     ids = [
         (
             adapter,
-            listing.add(
+            listing.try_add(
                 MorphoVaultContract(adapter.address).market_id_at("marketIds", i)
             ),
         )
         for adapter, count in zip(holders, counts, strict=True)
-        for i in range(count.value)
+        for i in range(min(count.value or 0, _MAX_ADAPTER_MARKETS))
     ]
     listing.run()
     resolving = Multicall3(ctx).batch()
     held = [
         (
             adapter,
-            resolving.add(
+            resolving.try_add(
                 MorphoReader(checksum(adapter.morpho)).market_params(market_id.value)
             ),
         )
         for adapter, market_id in ids
-        if adapter.morpho is not None
+        if adapter.morpho is not None and market_id.value is not None
     ]
     resolving.run()
     for adapter, params in held:
         p = params.value
+        if p is None:
+            continue
         market = (p.loan_token, p.collateral_token, p.oracle, p.irm, p.lltv)
         datas.append(
             encode(["string", "address"], ["collateralToken", p.collateral_token])

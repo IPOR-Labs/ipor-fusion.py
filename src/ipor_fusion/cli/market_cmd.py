@@ -348,6 +348,11 @@ def _print_vault_v2(
     if market_filter:
         market_caps = [c for c in market_caps if c.market_id == market_filter]
 
+    if vault.event_scan_error is not None:
+        click.echo(
+            "  Caps: incomplete, only those the adapters allocate under "
+            f"({vault.event_scan_error})"
+        )
     click.secho(f"Morpho Blue market caps ({len(market_caps)}):", bold=True)
     _print_market_caps(market_caps, vault.asset_symbol, vault.asset_decimals)
     click.echo("")
@@ -457,7 +462,10 @@ def _print_vault_v1(
         click.echo("  (no PublicAllocator config)")
     else:
         fee_eth = vault.public_allocator.fee_wei / WAD
-        status = "enabled" if role_granted else "blocked (role not granted)"
+        if vault.event_scan_error is not None:
+            status = "unknown (allocators could not be read)"
+        else:
+            status = "enabled" if role_granted else "blocked (role not granted)"
         click.echo(f"  Status:           {status}")
         click.echo(f"  Fee:              {fee_eth:.6f} ETH per call")
         click.echo(f"  Admin:            {vault.public_allocator.admin}")

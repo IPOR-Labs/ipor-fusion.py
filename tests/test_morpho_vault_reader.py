@@ -38,6 +38,8 @@ from web3.types import BlockNumber, LogReceipt, Timestamp
 
 from ipor_fusion import MorphoVaultNotFoundError, read_morpho_vault
 from ipor_fusion.cache import NullCache
+from ipor_fusion.cli.market_cmd import _print_vault_v1 as print_vault_v1
+from ipor_fusion.cli.market_cmd import _print_vault_v2 as print_vault_v2
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.errors import BlockNotCanonicalError, LogScanError, MorphoApiError
 from ipor_fusion.market_info import morpho_market_assets
@@ -809,3 +811,32 @@ def test_a_v1_without_its_events_keeps_everything_but_its_allocators() -> None:
     assert degraded.allocations == full.allocations
     assert degraded.public_allocator == full.public_allocator
     assert degraded.public_allocator_flow_caps == full.public_allocator_flow_caps
+
+
+def test_an_adapter_that_lists_no_market_ids_never_fails_the_snapshot() -> None:
+    """Caps derived from adapters only add to the events'."""
+    market_ids = _selector("marketIds(uint256)")
+    full = read_morpho_vault(_replayed("vault_v2"), YEARN_OG_V2)
+    ctx = _replayed("vault_v2", lambda _to, data: bytes(data[:4]) == market_ids)
+
+    info = read_morpho_vault(ctx, YEARN_OG_V2)
+
+    assert isinstance(info, VaultV2Info) and isinstance(full, VaultV2Info)
+    assert info.caps == full.caps
+
+
+def test_the_cli_says_what_a_failed_event_scan_leaves_unknown(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    v1 = read_morpho_vault(_without_events("vault_v1"), STEAK_USDC)
+    v2 = read_morpho_vault(_without_events("vault_v2"), YEARN_OG_V2)
+    assert isinstance(v1, VaultV1Info) and isinstance(v2, VaultV2Info)
+
+    print_vault_v1(v1, ChainId(1), None)
+    print_vault_v2(v2, ChainId(1), None)
+    out = capsys.readouterr().out
+
+    assert "Status:           unknown (allocators could not be read)" in out
+    assert "blocked (role not granted)" not in out
+    assert "Caps: incomplete, only those the adapters allocate under" in out
+    assert "(none)" not in out.split("Allocators")[1].split("\n")[1]
