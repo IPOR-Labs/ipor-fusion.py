@@ -237,9 +237,8 @@ def _flow_caps(
 
 def _public_allocator(
     ctx: Web3Context,
-    vault: ChecksumAddress,
+    vault: MorphoVaultContract,
     public_allocator: PublicAllocatorContract | None,
-    allocators: Sequence[ChecksumAddress],
     flow_caps: dict[MorphoBlueMarketId, tuple[int, int]],
 ) -> VaultFlowCap | None:
     """The vault's PublicAllocator fee and admin; ``None`` when the chain has
@@ -248,12 +247,13 @@ def _public_allocator(
     if public_allocator is None:
         return None
     batch = Multicall3(ctx).batch()
-    fee = batch.try_add(public_allocator.fee(vault))
-    admin = batch.try_add(public_allocator.admin(vault))
+    fee = batch.try_add(public_allocator.fee(vault.address))
+    admin = batch.try_add(public_allocator.admin(vault.address))
+    is_allocator = batch.add(vault.has_role("isAllocator", public_allocator.address))
     batch.run()
     admin_address = optional_address(admin.value) if admin.value else None
     if (
-        public_allocator.address not in allocators
+        not is_allocator.value
         and admin_address is None
         and not fee.value
         and not flow_caps
@@ -273,7 +273,8 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
     market's supply APY, and its PublicAllocator fee, admin and flow caps.
 
     Allocators come from the vault's `SetIsAllocator` events and are those it
-    still confirms; a failed event scan raises `LogScanError`.
+    still confirms; when the event scan cannot finish they are left empty and
+    ``event_scan_error`` says why.
     """
     return snapshot(ctx, lambda c, now: _read_v1(c, checksum(vault), now))
 
@@ -298,7 +299,7 @@ def _read_v1(ctx: Web3Context, vault: ChecksumAddress, now: Timestamp) -> VaultV
         [head.asset.value] + [m.params.value.loan_token for m in markets],
         [m.params.value.collateral_token for m in markets],
     )
-    logs = vault_logs(ctx, contract.address, [SET_IS_ALLOCATOR])
+    logs, scan_error = vault_logs(ctx, contract.address, [SET_IS_ALLOCATOR])
     allocators = confirmed(
         ctx, contract, "isAllocator", logged_accounts(logs, SET_IS_ALLOCATOR)
     )
@@ -321,8 +322,7 @@ def _read_v1(ctx: Web3Context, vault: ChecksumAddress, now: Timestamp) -> VaultV
         allocations=[
             _allocation(m, a, tokens) for m, a in zip(markets, accrued, strict=True)
         ],
-        public_allocator=_public_allocator(
-            ctx, contract.address, public_allocator, allocators, flow_caps
-        ),
+        public_allocator=_public_allocator(ctx, contract, public_allocator, flow_caps),
         public_allocator_flow_caps=flow_caps,
+        event_scan_error=scan_error,
     )

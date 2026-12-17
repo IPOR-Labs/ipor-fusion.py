@@ -19,7 +19,7 @@ from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import Multicall3
-from ipor_fusion.errors import BlockNotCanonicalError
+from ipor_fusion.errors import BlockNotCanonicalError, LogScanError
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     ZERO_ADDRESS,
@@ -78,8 +78,13 @@ class MorphoVaultContract(ContractWrapper):
         )
 
     def withdraw_queue(self, index: int) -> Call[MorphoBlueMarketId]:
+        return self.market_id_at("withdrawQueue", index)
+
+    def market_id_at(self, getter: str, index: int) -> Call[MorphoBlueMarketId]:
+        """The Morpho Blue market id at ``index`` of a ``bytes32[]`` getter:
+        a V1's ``withdrawQueue``, a market adapter's ``marketIds``."""
         return self._view(
-            "withdrawQueue(uint256)",
+            f"{getter}(uint256)",
             index,
             output_types=["bytes32"],
             decoder=parse_morpho_market_id,
@@ -249,12 +254,18 @@ def _is_hash(block: BlockIdentifier) -> bool:
 
 def vault_logs(
     ctx: Web3Context, vault: ChecksumAddress, topics: Iterable[bytes]
-) -> list[LogReceipt]:
-    """Every log of ``vault`` whose topic 0 is one of ``topics``."""
-    return ctx.get_logs(
-        contract_address=vault,
-        topics=[[HexBytes(t).to_0x_hex() for t in topics]],
-    )
+) -> tuple[list[LogReceipt], str | None]:
+    """Every log of ``vault`` whose topic 0 is one of ``topics``, and ``None``;
+    or no log and why, when the scan could not finish (a provider that caps
+    `eth_getLogs` at a few thousand blocks, on an old vault): what the
+    snapshot reads from events is then left out, not the snapshot."""
+    try:
+        return ctx.get_logs(
+            contract_address=vault,
+            topics=[[HexBytes(t).to_0x_hex() for t in topics]],
+        ), None
+    except LogScanError as exc:
+        return [], str(exc)
 
 
 def _topic(log: LogReceipt, index: int) -> bytes:

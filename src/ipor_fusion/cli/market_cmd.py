@@ -313,11 +313,13 @@ def _print_vault_v2(
     click.echo(
         f"  Management fee:   {vault.management_fee * 100:.2f}% → {vault.management_fee_recipient or ''}"
     )
+    if vault.event_scan_error is not None:
+        click.echo(f"  Allocators, sentinels: unknown ({vault.event_scan_error})")
     click.echo(f"  Allocators ({len(vault.allocators)}):")
-    for addr in vault.allocators or ["(none)"]:
+    for addr in vault.allocators or [_no_accounts(vault.event_scan_error)]:
         click.echo(f"    {addr}")
     click.echo(f"  Sentinels ({len(vault.sentinels)}):")
-    for addr in vault.sentinels or ["(none)"]:
+    for addr in vault.sentinels or [_no_accounts(vault.event_scan_error)]:
         click.echo(f"    {addr}")
     click.echo("")
     click.echo("Adapters:")
@@ -439,8 +441,10 @@ def _print_vault_v1(
     click.echo(f"  Owner:            {vault.owner}")
     click.echo(f"  Curator:          {vault.curator or ''}")
     click.echo(f"  Guardian:         {vault.guardian or ''}")
+    if vault.event_scan_error is not None:
+        click.echo(f"  Allocators: unknown ({vault.event_scan_error})")
     click.echo(f"  Allocators ({len(vault.allocators)}):")
-    for addr in vault.allocators or ["(none)"]:
+    for addr in vault.allocators or [_no_accounts(vault.event_scan_error)]:
         tag = (
             "  [PublicAllocator]"
             if public_allocator and addr.lower() == public_allocator.lower()
@@ -486,3 +490,7 @@ def _print_vault_v1(
         ("Market", "Pair", "Allocated", "Cap", "Room", "Public flow in"),
         rows,
     )
+
+
+def _no_accounts(event_scan_error: str | None) -> str:
+    return "(unknown)" if event_scan_error is not None else "(none)"

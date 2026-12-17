@@ -7,9 +7,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
-from eth_abi import decode
+from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
+from eth_utils import keccak
 from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
@@ -267,6 +268,61 @@ def _liquidity(
     return idle + _withdrawable(ctx, reads, data.value, depth, now)
 
 
+def _adapter_caps(
+    ctx: Web3Context, adapters: Sequence[_Adapter]
+) -> dict[VaultV2CapId, bytes]:
+    """The cap ids the vault's adapters allocate under, from the adapters'
+    own getters, as Vault V2 adapters build them: the adapter's own id, and
+    for a market adapter each market it holds by its market params and by
+    its collateral token. A cap set on a market no adapter holds yet is found
+    only in the vault's events."""
+    datas = [encode(["string", "address"], ["this", a.address]) for a in adapters]
+    holders = [a for a in adapters if a.lists_markets and a.morpho is not None]
+    lengths = Multicall3(ctx).batch()
+    counts = [
+        lengths.add(MorphoVaultContract(a.address).uint("marketIdsLength"))
+        for a in holders
+    ]
+    lengths.run()
+    listing = Multicall3(ctx).batch()
+    ids = [
+        (
+            adapter,
+            listing.add(
+                MorphoVaultContract(adapter.address).market_id_at("marketIds", i)
+            ),
+        )
+        for adapter, count in zip(holders, counts, strict=True)
+        for i in range(count.value)
+    ]
+    listing.run()
+    resolving = Multicall3(ctx).batch()
+    held = [
+        (
+            adapter,
+            resolving.add(
+                MorphoReader(checksum(adapter.morpho)).market_params(market_id.value)
+            ),
+        )
+        for adapter, market_id in ids
+        if adapter.morpho is not None
+    ]
+    resolving.run()
+    for adapter, params in held:
+        p = params.value
+        market = (p.loan_token, p.collateral_token, p.oracle, p.irm, p.lltv)
+        datas.append(
+            encode(["string", "address"], ["collateralToken", p.collateral_token])
+        )
+        datas.append(
+            encode(
+                ["string", "address", "(address,address,address,address,uint256)"],
+                ["this/marketParams", adapter.address, market],
+            )
+        )
+    return {VaultV2CapId(keccak(d)): d for d in datas}
+
+
 def _read_caps(
     ctx: Web3Context,
     vault: MorphoVaultContract,
@@ -304,7 +360,9 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     plus what the liquidity adapter can hand back now).
 
     Allocators, sentinels and caps come from the vault's events and are read
-    back at the block; a failed event scan raises `LogScanError`. ``max_apy``
+    back at the block, caps also from what its adapters allocate under; when
+    the event scan cannot finish, allocators and sentinels are left empty,
+    caps are those of the adapters, and ``event_scan_error`` says why. ``max_apy``
     is ``maxRate`` compounded continuously over a year, ``management_fee``
     the per-second fee as a yearly fraction.
     """
@@ -331,7 +389,7 @@ def read_pinned_vault_v2(
     by_address = {a.address: a for a in adapters}
     liquidity_adapter = by_address.get(liquidity_address)
 
-    logs = vault_logs(
+    logs, scan_error = vault_logs(
         ctx, contract.address, [SET_IS_ALLOCATOR, SET_IS_SENTINEL, *CAP_ID_TOPIC]
     )
     token = read_tokens(ctx, [head.asset.value])[head.asset.value]
@@ -374,5 +432,8 @@ def read_pinned_vault_v2(
         ),
         liquidity_adapter=liquidity_adapter.snapshot() if liquidity_adapter else None,
         adapters=[by_address[a].snapshot() for a in addresses],
-        caps=_read_caps(ctx, contract, logged_caps(logs)),
+        caps=_read_caps(
+            ctx, contract, {**_adapter_caps(ctx, adapters), **logged_caps(logs)}
+        ),
+        event_scan_error=scan_error,
     )

@@ -476,6 +476,9 @@ class VaultV2Info:
     liquidity_adapter: VaultV2Adapter | None
     adapters: list[VaultV2Adapter]
     caps: list[VaultV2Cap] = field(default_factory=list)
+    # Why the vault's events could not be read: allocators and sentinels are
+    # then empty (unknown) and caps only those its adapters allocate under.
+    event_scan_error: str | None = None
 
 
 @dataclass(slots=True)
@@ -520,6 +523,9 @@ class VaultV1Info:
     public_allocator_flow_caps: dict[
         MorphoBlueMarketId, tuple[int, int]
     ]  # (maxIn, maxOut)
+    # Why the vault's events could not be read: allocators are then empty
+    # (unknown).
+    event_scan_error: str | None = None
 
 
 def fetch_vault(

@@ -308,14 +308,22 @@ class TestServerInfo:
 
 
 class TestConfigShow:
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_empty_config())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_empty_config(),
+    )
     def test_empty_config(self, _):
         result = config_show()
         assert result.providers == {}
         assert result.vaults == []
         assert result.etherscan_api_key is None
 
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_vault())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_vault(),
+    )
     def test_config_with_vault(self, _):
         result = config_show()
         assert len(result.vaults) == 1
@@ -332,7 +340,11 @@ class TestConfigShow:
 
 class TestConfigSetProvider:
     @patch("ipor_fusion.mcp.server.save_config")
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_empty_config())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_empty_config(),
+    )
     def test_with_chain_id(self, mock_load, mock_save):
         result = config_set_provider(url="https://rpc.example.com", chain_id=1)
         assert "chain 1" in result.message.lower()
@@ -341,7 +353,11 @@ class TestConfigSetProvider:
 
     @patch("ipor_fusion.mcp.server.Web3")
     @patch("ipor_fusion.mcp.server.save_config")
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_empty_config())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_empty_config(),
+    )
     def test_auto_detect_chain_id(self, mock_load, mock_save, mock_web3):
         mock_instance = MagicMock()
         mock_instance.eth.chain_id = 42161
@@ -356,7 +372,11 @@ class TestConfigSetProvider:
 
 class TestConfigSetEtherscanKey:
     @patch("ipor_fusion.mcp.server.save_config")
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_empty_config())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_empty_config(),
+    )
     def test_sets_key(self, mock_load, mock_save):
         result = config_set_etherscan_key(api_key="ABC123")
         assert "set" in result.message.lower()
@@ -365,12 +385,20 @@ class TestConfigSetEtherscanKey:
 
 
 class TestVaultList:
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_empty_config())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_empty_config(),
+    )
     def test_empty(self, _):
         result = vault_list()
         assert result == []
 
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_vault())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_vault(),
+    )
     def test_with_vault(self, _):
         result = vault_list()
         assert len(result) == 1
@@ -898,7 +926,11 @@ _ASSETS = (
 
 
 class TestMarketMorphoBlue:
-    @patch("ipor_fusion.mcp.server.morpho_market_assets", return_value=_ASSETS)
+    @patch(
+        "ipor_fusion.mcp.server.morpho_market_assets",
+        autospec=True,
+        return_value=_ASSETS,
+    )
     @patch("ipor_fusion.mcp.server.MorphoReader")
     @patch("ipor_fusion.mcp.server.Web3Context")
     @patch(
@@ -927,7 +959,11 @@ class TestMarketMorphoBlue:
         assert result.vaults is None
         assert result.api_error is None
 
-    @patch("ipor_fusion.mcp.server.morpho_market_assets", return_value=_ASSETS)
+    @patch(
+        "ipor_fusion.mcp.server.morpho_market_assets",
+        autospec=True,
+        return_value=_ASSETS,
+    )
     @patch("ipor_fusion.mcp.server.MorphoReader")
     @patch("ipor_fusion.mcp.server.Web3Context")
     @patch(
@@ -1088,9 +1124,17 @@ def _v2_info():
 
 
 class TestMarketMetaMorpho:
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_provider(),
+    )
     @patch("ipor_fusion.mcp.server.Web3Context")
-    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v2_info())
+    @patch(
+        "ipor_fusion.mcp.server.read_morpho_vault",
+        autospec=True,
+        return_value=_v2_info(),
+    )
     def test_returns_v2_vault(self, _read, _ctx, _load):
         result = market_meta_morpho(vault_address=_VAULT, chain_id=1)
         assert result.version == "v2"
@@ -1101,9 +1145,17 @@ class TestMarketMetaMorpho:
         assert result.fee_wad is None
         assert result.allocations is None
 
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_provider(),
+    )
     @patch("ipor_fusion.mcp.server.Web3Context")
-    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    @patch(
+        "ipor_fusion.mcp.server.read_morpho_vault",
+        autospec=True,
+        return_value=_v1_info(),
+    )
     def test_returns_v1_vault(self, _read, _ctx, _load):
         result = market_meta_morpho(vault_address=_VAULT, chain_id=1)
         assert result.version == "v1"
@@ -1114,26 +1166,47 @@ class TestMarketMetaMorpho:
         assert result.caps is None
         assert result.adapters is None
 
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_provider(),
+    )
     @patch("ipor_fusion.mcp.server.Web3Context")
     @patch(
         "ipor_fusion.mcp.server.read_morpho_vault",
+        autospec=True,
         side_effect=MorphoVaultNotFoundError("neither"),
     )
     def test_unknown_vault_errors(self, _read, _ctx, _load):
         with pytest.raises(MorphoVaultNotFoundError, match="neither"):
             market_meta_morpho(vault_address=_VAULT, chain_id=1)
 
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_provider(),
+    )
     @patch("ipor_fusion.mcp.server.Web3Context")
-    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    @patch(
+        "ipor_fusion.mcp.server.read_morpho_vault",
+        autospec=True,
+        return_value=_v1_info(),
+    )
     def test_accepts_padded_bare_lowercase_address(self, read, ctx, _load):
         market_meta_morpho(vault_address=f" {_VAULT[2:].lower()} ", chain_id=1)
         read.assert_called_once_with(ctx.from_url.return_value, _VAULT)
 
-    @patch("ipor_fusion.mcp.server.load_config", return_value=_config_with_provider())
+    @patch(
+        "ipor_fusion.mcp.server.load_config",
+        autospec=True,
+        return_value=_config_with_provider(),
+    )
     @patch("ipor_fusion.mcp.server.Web3Context")
-    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    @patch(
+        "ipor_fusion.mcp.server.read_morpho_vault",
+        autospec=True,
+        return_value=_v1_info(),
+    )
     def test_reads_at_the_block_given(self, read, ctx, _load):
         market_meta_morpho(vault_address=_VAULT, chain_id=1, block_number=123)
         ctx.from_url.return_value.at_block.assert_called_once_with(123)
@@ -1141,7 +1214,11 @@ class TestMarketMetaMorpho:
             ctx.from_url.return_value.at_block.return_value, _VAULT
         )
 
-    @patch("ipor_fusion.mcp.server.read_morpho_vault", return_value=_v1_info())
+    @patch(
+        "ipor_fusion.mcp.server.read_morpho_vault",
+        autospec=True,
+        return_value=_v1_info(),
+    )
     def test_rejects_a_wrong_checksum(self, read):
         with pytest.raises(ValueError, match="invalid address checksum"):
             market_meta_morpho(vault_address=miscased(_VAULT), chain_id=1)

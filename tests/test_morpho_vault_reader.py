@@ -39,7 +39,7 @@ from web3.types import BlockNumber, LogReceipt, Timestamp
 from ipor_fusion import MorphoVaultNotFoundError, read_morpho_vault
 from ipor_fusion.cache import NullCache
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.errors import BlockNotCanonicalError, MorphoApiError
+from ipor_fusion.errors import BlockNotCanonicalError, LogScanError, MorphoApiError
 from ipor_fusion.market_info import morpho_market_assets
 from ipor_fusion.morpho_api import (
     VaultV1Info,
@@ -755,3 +755,57 @@ def test_a_chain_shortened_below_the_snapshot_is_a_reorg() -> None:
 
     with pytest.raises(BlockNotCanonicalError):
         read_morpho_vault(ctx, STEAK_USDC)
+
+
+def _without_events(name: str) -> Web3Context:
+    """A replayed vault whose event scan cannot finish, as on a provider
+    that caps eth_getLogs at a few thousand blocks."""
+    ctx = _replayed(name)
+
+    def get_logs(*_: object, **__: object) -> list[LogReceipt]:
+        raise LogScanError(
+            "eth_getLogs scan incomplete: over the budget",
+            address=ZERO_ADDRESS,
+            from_block=0,
+            to_block=1,
+        )
+
+    setattr(ctx, "get_logs", get_logs)  # noqa: B010
+    return ctx
+
+
+@pytest.mark.parametrize(("name", "vault"), [("vault_v2", YEARN_OG_V2)])
+def test_a_v2_without_its_events_keeps_every_cap_its_adapters_allocate_under(
+    name: str, vault: str
+) -> None:
+    """The adapters' own getters name every cap holding an allocation: a cap
+    id built wrong would read as all zeros and silently drop out."""
+    full = read_morpho_vault(_replayed(name), Web3.to_checksum_address(vault))
+    degraded = read_morpho_vault(_without_events(name), Web3.to_checksum_address(vault))
+
+    assert isinstance(full, VaultV2Info) and isinstance(degraded, VaultV2Info)
+    allocated = {c.cap_id for c in full.caps if c.allocation}
+    assert allocated
+    assert allocated <= {c.cap_id for c in degraded.caps}
+    assert {c.cap_type for c in degraded.caps} == {"Adapter", "Collateral", "MarketV1"}
+    assert all(c in full.caps for c in degraded.caps)
+    assert degraded.event_scan_error is not None
+    assert (degraded.allocators, degraded.sentinels) == ([], [])
+    assert full.event_scan_error is None
+    assert (degraded.total_assets, degraded.liquidity, degraded.adapters) == (
+        full.total_assets,
+        full.liquidity,
+        full.adapters,
+    )
+
+
+def test_a_v1_without_its_events_keeps_everything_but_its_allocators() -> None:
+    full = read_morpho_vault(_replayed("vault_v1"), STEAK_USDC)
+    degraded = read_morpho_vault(_without_events("vault_v1"), STEAK_USDC)
+
+    assert isinstance(full, VaultV1Info) and isinstance(degraded, VaultV1Info)
+    assert full.allocators and degraded.allocators == []
+    assert degraded.event_scan_error is not None and full.event_scan_error is None
+    assert degraded.allocations == full.allocations
+    assert degraded.public_allocator == full.public_allocator
+    assert degraded.public_allocator_flow_caps == full.public_allocator_flow_caps

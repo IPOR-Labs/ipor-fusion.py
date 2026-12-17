@@ -155,6 +155,12 @@ class MetaMorphoV2Json(TypedDict):
     liquidity_adapter: MetaMorphoAdapterJson | None
     adapters: list[MetaMorphoAdapterJson]
     caps: list[MetaMorphoCapJson]
+    # Only when the vault's events could not be read: allocators and
+    # sentinels are then empty (unknown), caps only its adapters'.
+    event_scan_error: NotRequired[str]
+    # Only when the vault's events could not be read: allocators and
+    # sentinels are then empty (unknown), caps only its adapters'.
+    event_scan_error: NotRequired[str]
 
 
 class MetaMorphoFlowCapJson(TypedDict):
@@ -198,6 +204,12 @@ class MetaMorphoV1Json(TypedDict):
     fee_recipient: ChecksumAddress | None
     allocators: list[ChecksumAddress]
     public_allocator: MetaMorphoPublicAllocatorJson | None
+    # Only when the vault's events could not be read: allocators are then
+    # empty (unknown).
+    event_scan_error: NotRequired[str]
+    # Only when the vault's events could not be read: allocators are then
+    # empty (unknown).
+    event_scan_error: NotRequired[str]
     allocations: list[MetaMorphoAllocationJson]
 
 
@@ -322,7 +334,17 @@ def build_meta_morpho_json(
     """The ``fusion market meta-morpho --json`` document for a MetaMorpho V1
     or Morpho Vault V2 (`read_morpho_vault`), told apart by ``version``."""
     if isinstance(info, VaultV2Info):
-        return _meta_morpho_v2_json(info, chain_id)
+        v2 = _meta_morpho_v2_json(info, chain_id)
+        if info.event_scan_error is not None:
+            v2["event_scan_error"] = info.event_scan_error
+        return v2
+    v1 = _meta_morpho_v1_json(info, chain_id)
+    if info.event_scan_error is not None:
+        v1["event_scan_error"] = info.event_scan_error
+    return v1
+
+
+def _meta_morpho_v1_json(info: VaultV1Info, chain_id: ChainId) -> MetaMorphoV1Json:
     return {
         "version": "v1",
         "chain_id": chain_id,

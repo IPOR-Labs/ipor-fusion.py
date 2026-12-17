@@ -61,5 +61,6 @@
   "curator": "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434",
   "allocators": [
     "0x5B8A52c5E6eccB5785B5E3443bb5C97BC9eB9434"
-  ]
+  ],
+  "event_scan_error": null
 }

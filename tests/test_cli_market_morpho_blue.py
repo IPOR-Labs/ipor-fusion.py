@@ -137,7 +137,11 @@ _ASSETS = (
 )
 
 
-@patch("ipor_fusion.cli.market_cmd.morpho_market_assets", return_value=_ASSETS)
+@patch(
+    "ipor_fusion.cli.market_cmd.morpho_market_assets",
+    autospec=True,
+    return_value=_ASSETS,
+)
 @patch("ipor_fusion.cli.market_cmd.Web3Context")
 class TestMorphoBlueCommand:
     def _ctx(self, mock_ctx_cls):
