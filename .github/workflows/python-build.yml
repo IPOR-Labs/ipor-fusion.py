@@ -127,7 +127,8 @@ jobs:
 
       - name: Upload coverage artifact
         if: inputs.test-enabled && always() && steps.tests.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        # from tag: v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ${{ inputs.coverage-artifact-name }}
           path: coverage.xml
