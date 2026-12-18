@@ -160,7 +160,7 @@ ctx = Web3Context.from_url("http://localhost:8545", private_key=OWNER_PRIVATE_KE
 # Generic addresses are ChecksumAddress; fuse addresses carry their role (FuseAddress).
 FACTORY_PROXY = parse_checksum_address("0x1455717668fA96534f675856347A973fA907e922")  # IporFusionFactoryProxy, Base
 USDC = parse_checksum_address("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
-SUPPLY_FUSE = parse_fuse_address("0x26fD6EF391E98C78CfCA27e00c3d15be4D941625")  # SupplyFuseAaveV3, Base
+SUPPLY_FUSE = parse_fuse_address("0x425683fA12d0B062A2b087a1625f7d1602b43804")  # SupplyFuseAaveV3, Base
 BALANCE_FUSE = parse_fuse_address("0xf53f3EaFfDf67539256365cA7299540A98b60BA9")  # BalanceFuseAaveV3, Base
 
 # 1. Deploy, then read the addresses actually created from the mined receipt.
