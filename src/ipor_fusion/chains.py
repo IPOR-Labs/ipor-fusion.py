@@ -13,7 +13,6 @@ CHAIN_NAMES: dict[ChainId, str] = {
     ChainId(130): "unichain",
     ChainId(137): "polygon",
     ChainId(56): "bsc",
-    ChainId(239): "tac",
     ChainId(9745): "plasma",
     ChainId(43114): "avalanche",
     ChainId(250): "fantom",
@@ -21,7 +20,6 @@ CHAIN_NAMES: dict[ChainId, str] = {
     ChainId(999): "hyperevm",
     ChainId(4663): "robinhood",
     ChainId(747474): "katana",
-    ChainId(3637): "botanix",
     ChainId(57073): "ink",
     ChainId(14): "flare",
 }
@@ -41,7 +39,6 @@ SUPPORTED_CHAIN_IDS: frozenset[ChainId] = frozenset(
         130,
         137,
         143,
-        239,
         999,
         4663,
         8453,
