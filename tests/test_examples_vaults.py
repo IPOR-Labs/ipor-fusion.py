@@ -718,6 +718,18 @@ class TestTimelockedBootstrapBase(_ExampleOfflineChecks):
             (Roles.UPDATE_MARKETS_BALANCES_ROLE, mod.ALPHA),
         }
 
+    def test_owner_is_checked_for_admin_and_every_other_accounts_role(
+        self,
+    ) -> None:
+        assert self.mod.roles_owner_must_not_hold() == [
+            Roles.ADMIN_ROLE,
+            Roles.GUARDIAN_ROLE,
+            Roles.ATOMIST_ROLE,
+            Roles.ALPHA_ROLE,
+            Roles.FUSE_MANAGER_ROLE,
+            Roles.UPDATE_MARKETS_BALANCES_ROLE,
+        ]
+
     def test_docs_delays_match_the_governance_example(
         self, load_example: Loader
     ) -> None:

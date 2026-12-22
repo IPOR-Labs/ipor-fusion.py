@@ -18,7 +18,8 @@ its roles in that order, and does nothing else:
   7. OWNER re-grants ATOMIST with a 3-day delay;
   8. OWNER re-grants itself OWNER with a 14-day delay, last;
   9. read back every holder's role and delay, and every floor, and print the
-     delays next to the ones the docs recommend.
+     delays next to the ones the docs recommend; check that OWNER holds
+     neither ADMIN_ROLE nor any role the bootstrap gives to another account.
 
 Steps 3 to 8 follow the docs' canonical order (ipor.io/docs -> build-on-fusion
 -> atomists -> vault-configuration-step-by-step ->
@@ -365,6 +366,12 @@ def final_delays() -> dict[tuple[Roles, ChecksumAddress], Period]:
     return {(g.role, g.account): g.delay for g in bootstrap_grants()}
 
 
+def roles_owner_must_not_hold() -> list[Roles]:
+    """ADMIN_ROLE, and every role the bootstrap gives to another account."""
+    others = {role for role, account in final_delays() if account != OWNER}
+    return sorted(others | {Roles.ADMIN_ROLE})
+
+
 # ── Simulation (clone + role bootstrap, no broadcast) ────────────────────────
 
 
@@ -438,7 +445,14 @@ def run_simulation(web3: Web3) -> SimulationResult:
         role: sim.observe(minimal_delay_call(preview.access_manager, role))
         for role in floor_delays
     }
-    plan.append("read back every holder's role and delay, and every floor")
+    owner_reads = {
+        role: sim.observe(access_manager.has_role(role, OWNER))
+        for role in roles_owner_must_not_hold()
+    }
+    plan.append(
+        "read back every holder's role and delay, every floor, and that OWNER "
+        "holds neither ADMIN_ROLE nor any role of another account"
+    )
 
     log.info("transaction plan:")
     for i, step in enumerate(plan, start=1):
@@ -474,6 +488,8 @@ def run_simulation(web3: Web3) -> SimulationResult:
             f"the floor of {role.name} is {read.value}s, not {floor_delays[role]}s",
         )
         log.info("the floor of %s is %ss", role.name, read.value)
+    for role, read in owner_reads.items():
+        _check(not read.value.is_member, f"OWNER also holds {role.name}")
 
     log.info(
         "OK -- %d role holders in place, each with its delay; %d floors set",
