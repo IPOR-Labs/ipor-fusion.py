@@ -44,6 +44,17 @@ def test_advanced_euler_v2_credit_market_base_simulation(web3_base, load_example
     assert result.gas_used > 0
 
 
+def test_timelocked_bootstrap_base_simulation(web3_base, load_example):
+    mod = load_example("timelocked_bootstrap_base.py")
+    result = mod.run_simulation(web3_base)
+    # run_simulation already asserts every role, delay and floor, and raises on a
+    # failed call, so this line cannot fail on its own: it is here so that
+    # weakening the example's own guard still fails CI. The sibling checks on
+    # `gas_used` do not apply: it counts only `execute` calls, and this batch
+    # has none.
+    assert result.all_success
+
+
 def test_external_state_margin_leg_base_simulation(web3_base, load_example):
     mod = load_example("external_state_margin_leg_base.py")
     result = mod.run_simulation(web3_base)
