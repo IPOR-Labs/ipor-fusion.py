@@ -190,6 +190,47 @@ for action in decode_execute_calldata(payload):  # execute / claimRewards callda
     print(decoded.label, decoded.args)  # AaveV3SupplyFuse.enter ((asset, amount, e_mode),)
 ```
 
+### Size a move between markets
+
+A successful transaction does not prove that a withdrawal moved the amount you
+asked for. Supply fuses cap a withdrawal at the vault's position. When the source
+market has less free liquidity than that, the Aave V3 and Morpho fuses written before
+2025-09-11, which vaults still use, catch the failure, withdraw nothing and let the
+batch go on, so the supply that follows is paid from the vault's idle balance or
+reverts. Later ones revert the whole batch.
+
+Choose the smallest of these amounts, all read at one block, and skip the move when
+it is zero or too small to be worth the gas:
+
+- the amount the strategy wants to move;
+- the vault's position in the source market;
+- the free liquidity of the source: `total_supply_assets - total_borrow_assets` of a
+  Morpho market, the underlying balance of the aToken on Aave V3;
+- the room under the supply cap of the destination, if it has one. Interest uses up
+  an Aave V3 cap too, so keep a margin when the reserve is close to it.
+
+```python
+from ipor_fusion import MorphoBlueMarketId, MorphoReader
+
+morpho = MorphoReader(Web3.to_checksum_address("0xMORPHO_BLUE"))
+market_id = MorphoBlueMarketId("0xMARKET_ID")
+requested = Amount(50_000_000_000)
+
+at_block = ctx.at_block(ctx.web3.eth.block_number)
+position = morpho.read_position_breakdown(at_block, market_id, vault.address)
+market = morpho.market(market_id).call(at_block)
+liquidity = market.total_supply_assets - market.total_borrow_assets
+withdrawable = Amount(min(requested, position.supply_assets, liquidity))
+```
+
+Liquidity can still leave between the read and the execution. Compare the positions
+before and after, in the simulation and again after the transaction, instead of
+relying on the status.
+
+An Aave V3 supply also carries an e-mode, which applies to the whole vault.
+`AaveV3SupplyFuse.supply` leaves it unchanged unless you pass `e_mode`: a category
+from 1 to 255 selects it, and 0 turns e-mode off.
+
 ## CLI Quickstart
 
 The SDK ships with a `fusion` CLI for inspecting and managing Plasma Vaults from the terminal.
@@ -637,8 +678,8 @@ Do not build Hyperlend actions with the Aave V3 classes. `AaveV3BorrowFuse.borro
 actions of the same shape. `AaveV3SupplyFuse.supply` does not: its `enter` selector
 `0x41b11ae7` is shared with `HyperlendRepayWithATokensFuse.repay_with_atokens`, and
 its extra e-mode word becomes `min_amount`. Aimed at a repay-with-aTokens fuse it
-repays debt with the aTokens (the default `e_mode=0` means no minimum); aimed at a
-`HyperlendSupplyFuse` it reverts.
+repays debt with the aTokens (the default is a minimum of 256 raw units, `e_mode=0`
+means none); aimed at a `HyperlendSupplyFuse` it reverts.
 
 Substrates (`HyperlendSubstrates`): grant an `asset(asset)` word for each asset the
 fuses act on, and a `max_ltv(max_ltv)` word for the cap (WAD, at most 1e18). The

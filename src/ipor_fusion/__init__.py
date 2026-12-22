@@ -178,6 +178,7 @@ from ipor_fusion.fuse_whitelist import (
     read_market_fuses,
 )
 from ipor_fusion.fuses import (
+    AAVE_V3_KEEP_E_MODE,
     AaveV3BorrowFuse,
     AaveV3SupplyFuse,
     AsyncActionFuse,
@@ -671,6 +672,7 @@ __all__ = [
     "FuseAction",
     "Fuse",
     "StakeFuse",
+    "AAVE_V3_KEEP_E_MODE",
     "AaveV3SupplyFuse",
     "AaveV3BorrowFuse",
     "AsyncActionFuse",
