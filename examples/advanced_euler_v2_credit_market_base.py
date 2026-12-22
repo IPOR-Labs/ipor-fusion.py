@@ -440,7 +440,8 @@ def run_simulation(web3: Web3) -> SimulationResult:
     # Each grant uses Period(0), no execution delay. Production vaults put
     # delays on their governance roles, which the simulation skips to stay
     # legible. timelocked_bootstrap_base.py grants the roles with their delays
-    # on a fresh vault, in the order that keeps the bootstrap from stalling.
+    # on a fresh vault. Each grantor there makes its grants before its own delay
+    # goes up, since the delay then applies to every further grant it makes.
     # A delayed holder must schedule each restricted call, wait out the delay
     # and execute it: see timelocked_governance_arbitrum.py.
     sim.add_call(
