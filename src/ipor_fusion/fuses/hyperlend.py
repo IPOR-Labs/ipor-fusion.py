@@ -9,8 +9,8 @@ supply struct has an extra ``eMode`` word. ``AaveV3BorrowFuse.borrow`` and
 ``repay`` and ``AaveV3SupplyFuse.withdraw`` encode the same bytes as the
 Hyperlend actions of the same shape. ``AaveV3SupplyFuse.supply`` (selector
 ``0x41b11ae7``) sent to a :class:`HyperlendRepayWithATokensFuse` repays debt
-with its ``e_mode`` as the minimum repaid amount (the default ``e_mode=0`` means
-no minimum), while sent to a :class:`HyperlendSupplyFuse` it reverts.
+with its ``e_mode`` as the minimum repaid amount (the default is 256 raw units,
+0 means no minimum), while sent to a :class:`HyperlendSupplyFuse` it reverts.
 
 ABI (one struct argument per method, except the collateral fuse)::
 

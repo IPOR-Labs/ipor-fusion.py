@@ -176,8 +176,14 @@ class TestAaveV3SupplyFuse:
         assert amount == 1000
         assert e_mode == 1
 
-    def test_supply_default_emode(self):
+    def test_supply_default_keeps_e_mode(self):
         action = AaveV3SupplyFuse(FUSE_ADDR).supply(asset=TOKEN_A, amount=500)
+        (_, _, e_mode) = decode(["address", "uint256", "uint256"], action.data[4:])
+        # The fuse calls setUserEMode for every value that fits in uint8.
+        assert e_mode == 256
+
+    def test_supply_zero_e_mode_is_passed_through(self):
+        action = AaveV3SupplyFuse(FUSE_ADDR).supply(asset=TOKEN_A, amount=500, e_mode=0)
         (_, _, e_mode) = decode(["address", "uint256", "uint256"], action.data[4:])
         assert e_mode == 0
 
