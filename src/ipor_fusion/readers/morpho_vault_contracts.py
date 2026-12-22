@@ -25,6 +25,7 @@ from ipor_fusion.types import (
     ZERO_ADDRESS,
     Decimals,
     MorphoBlueMarketId,
+    morpho_market_id_bytes,
     parse_morpho_market_id,
 )
 
@@ -49,10 +50,6 @@ def checksum(value: str) -> ChecksumAddress:
 
 def optional_address(value: ChecksumAddress) -> ChecksumAddress | None:
     return None if value == ZERO_ADDRESS else value
-
-
-def _market_key(market_id: MorphoBlueMarketId) -> bytes:
-    return bytes.fromhex(market_id.removeprefix("0x"))
 
 
 class MorphoVaultContract(ContractWrapper):
@@ -94,7 +91,7 @@ class MorphoVaultContract(ContractWrapper):
         """MetaMorpho V1 `config(id)`: (cap, enabled, removableAt)."""
         return self._view(
             "config(bytes32)",
-            _market_key(market_id),
+            morpho_market_id_bytes(market_id),
             output_types=["uint184", "bool", "uint64"],
         )
 
@@ -130,7 +127,7 @@ class PublicAllocatorContract(ContractWrapper):
         return self._view(
             "flowCaps(address,bytes32)",
             vault,
-            _market_key(market_id),
+            morpho_market_id_bytes(market_id),
             output_types=["uint128", "uint128"],
         )
 
