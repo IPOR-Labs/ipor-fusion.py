@@ -2,7 +2,7 @@ from eth_abi import encode
 from eth_typing import ChecksumAddress
 
 from ipor_fusion.fuses.base import Fuse, FuseAction
-from ipor_fusion.types import Amount, MorphoBlueMarketId
+from ipor_fusion.types import Amount, MorphoBlueMarketId, morpho_market_id_bytes
 
 
 class MorphoSupplyFuse(Fuse):
@@ -17,14 +17,14 @@ class MorphoSupplyFuse(Fuse):
         self._validate_amount(amount, "amount")
         return self._action_raw(
             "enter((bytes32,uint256))",
-            [[bytes.fromhex(market_id.removeprefix("0x")), amount]],
+            [[morpho_market_id_bytes(market_id), amount]],
         )
 
     def withdraw(self, *, market_id: MorphoBlueMarketId, amount: Amount) -> FuseAction:
         self._validate_amount(amount, "amount")
         return self._action_raw(
             "exit((bytes32,uint256))",
-            [[bytes.fromhex(market_id.removeprefix("0x")), amount]],
+            [[morpho_market_id_bytes(market_id), amount]],
         )
 
 
@@ -60,7 +60,7 @@ class MorphoCollateralFuse(Fuse):
         self._validate_amount(amount, "amount")
         return self._action_raw(
             "enter((bytes32,uint256))",
-            [[bytes.fromhex(market_id.removeprefix("0x")), amount]],
+            [[morpho_market_id_bytes(market_id), amount]],
         )
 
     def withdraw_collateral(
@@ -69,7 +69,7 @@ class MorphoCollateralFuse(Fuse):
         self._validate_amount(amount, "amount")
         return self._action_raw(
             "exit((bytes32,uint256))",
-            [[bytes.fromhex(market_id.removeprefix("0x")), amount]],
+            [[morpho_market_id_bytes(market_id), amount]],
         )
 
 
@@ -86,7 +86,7 @@ class MorphoBorrowFuse(Fuse):
         return self._action_raw(
             "enter((bytes32,uint256,uint256))",
             [
-                [bytes.fromhex(market_id.removeprefix("0x")), amount, 0]
+                [morpho_market_id_bytes(market_id), amount, 0]
             ],  # 0 = assets mode (not shares)
         )
 
@@ -95,7 +95,7 @@ class MorphoBorrowFuse(Fuse):
         return self._action_raw(
             "exit((bytes32,uint256,uint256))",
             [
-                [bytes.fromhex(market_id.removeprefix("0x")), amount, 0]
+                [morpho_market_id_bytes(market_id), amount, 0]
             ],  # 0 = assets mode (not shares)
         )
 

@@ -20,6 +20,7 @@ from ipor_fusion.types import (
     Fee,
     MorphoBlueMarketId,
     Shares,
+    morpho_market_id_bytes,
     parse_morpho_market_id,
 )
 
@@ -213,7 +214,7 @@ class MorphoReader(ContractWrapper):
     def market(self, market_id: MorphoBlueMarketId) -> Call[MorphoMarket]:
         return self._view(
             "market(bytes32)",
-            bytes.fromhex(market_id.removeprefix("0x")),
+            morpho_market_id_bytes(market_id),
             output_types=[
                 "uint128",
                 "uint128",
@@ -230,7 +231,7 @@ class MorphoReader(ContractWrapper):
     ) -> Call[MorphoPosition]:
         return self._view(
             "position(bytes32,address)",
-            bytes.fromhex(market_id.removeprefix("0x")),
+            morpho_market_id_bytes(market_id),
             user,
             output_types=["uint256", "uint128", "uint128"],
             decoder=_position_decoder,
@@ -291,7 +292,7 @@ class MorphoReader(ContractWrapper):
     def market_params(self, market_id: MorphoBlueMarketId) -> Call[MorphoMarketParams]:
         return self._view(
             "idToMarketParams(bytes32)",
-            bytes.fromhex(market_id.removeprefix("0x")),
+            morpho_market_id_bytes(market_id),
             output_types=["address", "address", "address", "address", "uint256"],
             decoder=_market_params_decoder,
         )

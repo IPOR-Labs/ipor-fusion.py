@@ -179,10 +179,15 @@ def parse_morpho_market_id(value: str | bytes) -> MorphoBlueMarketId:
         if len(value) != 32:
             raise ValueError(f"invalid Morpho market ID (expected 32 bytes): {value!r}")
         return MorphoBlueMarketId("0x" + value.hex())
-    digits = value.strip().removeprefix("0x").removeprefix("0X").lower()
+    digits = value.strip().lower().removeprefix("0x")
     if len(digits) != 64 or any(c not in "0123456789abcdef" for c in digits):
         raise ValueError(f"invalid Morpho market ID (expected 32-byte hex): {value}")
     return MorphoBlueMarketId("0x" + digits)
+
+
+def morpho_market_id_bytes(market_id: MorphoBlueMarketId) -> bytes:
+    """Validate before ABI encoding, which would right-pad a short ID with zeros."""
+    return bytes.fromhex(parse_morpho_market_id(market_id)[2:])
 
 
 def _hex_digits(value: str | bytes, size: int, what: str) -> str:
