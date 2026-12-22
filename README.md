@@ -205,7 +205,8 @@ it is zero or too small to be worth the gas:
 - the amount the strategy wants to move;
 - the vault's position in the source market;
 - the free liquidity of the source: `total_supply_assets - total_borrow_assets` of a
-  Morpho market, the underlying balance of the aToken on Aave V3;
+  Morpho market; on Aave V3 the underlying balance of the aToken or, from 3.1, the
+  pool's `getVirtualUnderlyingBalance(asset)`, whichever is lower;
 - the room under the supply cap of the destination, if it has one. Interest uses up
   an Aave V3 cap too, so keep a margin when the reserve is close to it.
 
