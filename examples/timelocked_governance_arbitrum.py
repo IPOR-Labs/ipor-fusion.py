@@ -1,11 +1,12 @@
 """Schedule, wait out and execute a timelocked ATOMIST call on a live Arbitrum vault.
 
-Every other example grants its roles with ``Period(0)``: no execution delay, so
-each restricted call goes out directly. Production vaults put execution delays
-on their governance roles. A holder with a delay cannot send a restricted call
-directly: it schedules the call, waits out the delay, then executes it. This
-example walks through that flow with the SDK, on a live vault whose ATOMIST has
-a 3-day delay:
+The from-scratch examples grant their roles with ``Period(0)``: no execution
+delay, so each restricted call goes out directly. ``timelocked_bootstrap_base.py``
+is the exception: it bootstraps a fresh vault's roles with their delays.
+Production vaults put execution delays on their governance roles. A holder with
+a delay cannot send a restricted call directly: it schedules the call, waits out
+the delay, then executes it. This example walks through that flow with the SDK,
+on a live vault whose ATOMIST has a 3-day delay:
 
   1. read both actors' roles and execution delays from the access manager;
   2. ask ``AccessManager.read_call_plan`` how the ATOMIST gets a

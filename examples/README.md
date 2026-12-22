@@ -45,6 +45,14 @@ transaction.
   brings the margin home and releases it for a user's scheduled withdrawal, then
   demonstrates the executor rejecting a confirmation that does not match its
   proposal.
+- [`timelocked_bootstrap_base.py`](timelocked_bootstrap_base.py) -- the roles
+  of a fresh vault with production execution delays. It clones a vault on Base,
+  grants ATOMIST, GUARDIAN and ALPHA to accounts of their own, FUSE_MANAGER to
+  the ATOMIST account and UPDATE_MARKETS_BALANCES to ALPHA's. It sets the roles'
+  minimal execution delays (floors), then raises the delays bottom-up:
+  FUSE_MANAGER and ATOMIST to 3 days, OWNER to 14 days, last. Each grantor
+  makes its grants before its own delay goes up, since a delayed grantor has to
+  schedule every grant.
 - [`timelocked_governance_arbitrum.py`](timelocked_governance_arbitrum.py) --
   a governance call under an execution delay. It is the only example that works
   on an existing vault instead of a fresh clone, since `read_call_plan` reads the
