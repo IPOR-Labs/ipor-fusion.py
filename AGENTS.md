@@ -276,6 +276,9 @@ checkout's default profile), the pending reader included.
   helpers and the rewards manager balance rule), `vault_managers.py` (fee and WithdrawManager
   snapshots), `vault_positions.py` (Morpho/Aave position breakdowns and their token
   prices) and `vault_erc20.py` (the ERC20_VAULT_BALANCE holdings);
+  `vault_diff.py` — `fetch_vault_balance_diff`: the stored per-market balances, idle
+  underlying, rewards and `totalAssets` at two blocks, with its own light reads instead
+  of two snapshots;
   `vault_info.py` — `build_vault_info_json(data)`, the `fusion vault info --json`
   document rendered from the snapshot, plus three inputs that are not chain state at
   its block: contract names through the injected `resolve_name` (Etherscan I/O on a

@@ -232,6 +232,26 @@ An Aave V3 supply also carries an e-mode, which applies to the whole vault.
 `AaveV3SupplyFuse.supply` leaves it unchanged unless you pass `e_mode`: a category
 from 1 to 255 selects it, and 0 turns e-mode off.
 
+### See what a move changed
+
+`fetch_vault_balance_diff` reads the vault's balances at two blocks, per market and for
+the rest of `totalAssets`:
+
+```python
+from ipor_fusion import fetch_vault_balance_diff
+
+# receipt: the TxReceipt of the executed move
+block = receipt["blockNumber"]
+diff = fetch_vault_balance_diff(ctx, vault.address, from_block=block - 1, to_block=block)
+for market_id, change in diff.markets.items():
+    print(market_id, change.delta)
+print("idle", diff.underlying_balance_on_vault.delta)
+```
+
+These are the balances the vault stores. A market's change includes interest and price
+changes since the vault last refreshed it, and a market nobody refreshed shows no change.
+Every transaction in the range counts, other transactions in the same block included.
+
 ## CLI Quickstart
 
 The SDK ships with a `fusion` CLI for inspecting and managing Plasma Vaults from the terminal.

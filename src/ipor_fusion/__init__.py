@@ -469,6 +469,11 @@ from ipor_fusion.vault_data import (
     resolve_token_decimals,
     resolve_token_symbol,
 )
+from ipor_fusion.vault_diff import (
+    BalanceChange,
+    VaultBalanceDiff,
+    fetch_vault_balance_diff,
+)
 from ipor_fusion.vault_info import (
     AaveBreakdownJson,
     AmountJson,
@@ -898,6 +903,9 @@ __all__ = [
     "WithdrawManagerData",
     "fetch_deployment_info",
     "fetch_vault_data",
+    "BalanceChange",
+    "VaultBalanceDiff",
+    "fetch_vault_balance_diff",
     "resolve_token_decimals",
     "resolve_token_symbol",
     "build_vault_info_json",
