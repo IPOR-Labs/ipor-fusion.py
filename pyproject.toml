@@ -22,6 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Office/Business",
     "Topic :: Office/Business :: Financial",
     "Topic :: Office/Business :: Financial :: Accounting",
@@ -49,7 +50,7 @@ mcp = ["mcp[cli]>=1.0,<2", "click>=8.0,<9", "requests>=2.31.0,<3", "pydantic>=2.
 [project.urls]
 homepage = "https://ipor.io"
 repository = "https://github.com/IPOR-Labs/ipor-fusion.py"
-documentation = "https://docs.ipor.io/build-on-fusion/alpha/sdk"
+documentation = "https://ipor.io/docs/build-on-fusion/alpha/sdk"
 
 [project.scripts]
 fusion = "ipor_fusion.entry_cli:main"

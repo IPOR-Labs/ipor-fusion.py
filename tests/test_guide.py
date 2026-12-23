@@ -43,7 +43,6 @@ README = REPO_ROOT / "README.md"
 # the plugin, so every link must point at a public surface.
 PUBLIC_HOSTS = {
     "ipor.io",
-    "docs.ipor.io",
     "mcp.ipor.io",
     "github.com",
     "agentskills.io",

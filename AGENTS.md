@@ -76,7 +76,7 @@ loaded via python-dotenv) is set and supports `eth_simulateV1`. Every such gate 
 through `tests/_live.py` (`provider_url`, `archive_context`, `unavailable`): it
 skips locally and fails when the source is named in `IPOR_FUSION_REQUIRE_LIVE`
 (comma-separated env var names, `GITHUB` for the Solidity mirrors). CI
-(`ci.yml`) runs an offline job without secrets on Python 3.11, 3.12 and 3.13
+(`ci.yml`) runs an offline job without secrets on Python 3.11, 3.12, 3.13 and 3.14
 and, for pull requests from this repository, a live job with the three
 provider secrets that requires all of them and GitHub: a skip for one of those
 sources being unavailable is a failure there (state-dependent skips such as a
