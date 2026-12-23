@@ -274,6 +274,9 @@ The CLI and the local `fusion-mcp` server keep their configuration in
 `~/.config/ipor-fusion/config.json`). This file holds secrets in plain text: the
 Etherscan API key and the provider URLs, which usually contain an RPC API key.
 Keep it out of version control and out of anything you share.
+On Linux and macOS, every save makes the file readable only by its owner. A file
+written by an earlier version keeps its permissions until the next save, so run
+`chmod 600` on it to protect it right away.
 
 ## MCP Server
 

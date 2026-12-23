@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from pathlib import Path
 
 import click
@@ -81,8 +82,21 @@ def load_config() -> FusionConfig:
 
 
 def save_config(config: FusionConfig) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(config.model_dump_json(indent=2), encoding="utf-8")
+    content = config.model_dump_json(indent=2)
+    try:
+        CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The file holds API keys: owner-only before the first byte is written.
+        # touch sets the mode of a new file only. Writing in place keeps a
+        # symlinked config a symlink.
+        CONFIG_FILE.touch(mode=0o600)
+        mode = stat.S_IMODE(CONFIG_FILE.stat().st_mode)
+        if mode & 0o077:
+            CONFIG_FILE.chmod(mode & 0o700)
+        CONFIG_FILE.write_text(content, encoding="utf-8")
+    except OSError as exc:
+        raise click.ClickException(
+            f"Cannot save config {CONFIG_FILE}: {exc.strerror}"
+        ) from exc
 
 
 def resolve_chain_id(
