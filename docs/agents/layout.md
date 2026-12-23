@@ -40,6 +40,9 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   and the rewards manager balance rule), `vault_managers.py` (fee and
   WithdrawManager), `vault_positions.py` (Morpho/Aave position breakdowns and token
   prices), `vault_erc20.py` (ERC20_VAULT_BALANCE holdings).
+- `vault_diff.py`: `fetch_vault_balance_diff`, the stored per-market balances, idle
+  underlying, rewards and `totalAssets` at two blocks, with its own light reads
+  instead of two snapshots.
 - `vault_info.py`: `build_vault_info_json(data)`, the `fusion vault info --json`
   document, typed block by block (`VaultInfoJson` and nested TypedDicts), and
   `health_check_lists`. It renders the snapshot plus three inputs that are not chain
