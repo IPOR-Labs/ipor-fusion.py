@@ -269,6 +269,12 @@ fusion address list --chain base
 fusion fuse whitelist --chain arbitrum --market-id 11
 ```
 
+The CLI and the local `fusion-mcp` server keep their configuration in
+`$XDG_CONFIG_HOME/ipor-fusion/config.json` (by default
+`~/.config/ipor-fusion/config.json`). This file holds secrets in plain text: the
+Etherscan API key and the provider URLs, which usually contain an RPC API key.
+Keep it out of version control and out of anything you share.
+
 ## MCP Server
 
 Two ways to reach IPOR Fusion from an MCP-compatible AI assistant (Claude Code, Cursor, Windsurf, etc.).
