@@ -6,7 +6,7 @@
     "name": "IPOR Labs",
     "url": "https://ipor.io"
   },
-  "homepage": "https://docs.ipor.io/build-on-fusion",
+  "homepage": "https://ipor.io/docs/build-on-fusion",
   "repository": "https://github.com/IPOR-Labs/ipor-fusion.py",
   "license": "BSD-3-Clause",
   "keywords": ["ipor", "fusion", "defi", "vault", "erc-4626", "web3"]
