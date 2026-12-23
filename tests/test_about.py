@@ -89,7 +89,7 @@ class TestRepositoryUrl:
         metadata.return_value = _project_urls(
             "homepage, https://ipor.io",
             "repository, https://github.com/IPOR-Labs/ipor-fusion.py",
-            "documentation, https://docs.ipor.io/",
+            "documentation, https://ipor.io/docs/",
         )
         assert repository_url() == "https://github.com/IPOR-Labs/ipor-fusion.py"
 

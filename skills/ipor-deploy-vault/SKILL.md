@@ -3,7 +3,7 @@ name: ipor-deploy-vault
 description: Deploy, configure, fund and operate an IPOR Fusion Plasma Vault with the ipor-fusion Python SDK. Use when the user wants to create or deploy a Fusion vault, add fuses or a balance fuse, grant vault roles, whitelist depositors or open the vault to the public, deposit, or execute a strategy through a fuse — or hits DaoFeePackagesArrayEmpty, AddressEmptyCode or AccessManagedUnauthorized. Read it before writing any vault code.
 license: BSD-3-Clause
 metadata:
-  homepage: https://docs.ipor.io/build-on-fusion
+  homepage: https://ipor.io/docs/build-on-fusion
   repository: https://github.com/IPOR-Labs/ipor-fusion.py
 ---
 
@@ -262,7 +262,7 @@ Then confirm the fuse is active in the chain's Fuse Whitelist with
 
 ## Pointers
 
-- Documentation: https://docs.ipor.io/build-on-fusion
+- Documentation: https://ipor.io/docs/build-on-fusion
 - SDK: https://github.com/IPOR-Labs/ipor-fusion.py (PyPI `ipor-fusion`);
   `tests/test_simulate_vault_from_scratch_base.py` runs this walk in one
   `eth_simulateV1` batch
