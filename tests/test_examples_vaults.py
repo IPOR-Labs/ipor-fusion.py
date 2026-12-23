@@ -113,7 +113,7 @@ class TestSimpleAaveV3SupplyBase(_ExampleOfflineChecks):
         )
         assert Web3.to_checksum_address(asset) == self.mod.BASE_USDC
         assert amount == 999_000_000
-        assert e_mode == 0
+        assert e_mode == 256
 
     def test_usdc_substrate_is_padded_address(self) -> None:
         substrate = self.mod._address_substrate(self.mod.BASE_USDC)

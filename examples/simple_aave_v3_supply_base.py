@@ -231,7 +231,7 @@ def build_supply_action(amount: Amount) -> FuseAction:
     chain. Nothing happens until PlasmaVault.execute([...]) runs the batch.
     """
     return AaveV3SupplyFuse(BASE_AAVE_V3_SUPPLY_FUSE).supply(
-        asset=BASE_USDC, amount=amount, e_mode=0
+        asset=BASE_USDC, amount=amount
     )
 
 

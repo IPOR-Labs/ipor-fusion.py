@@ -36,6 +36,7 @@ _NOT_REEXPORTED = frozenset({"ipor_fusion.guide"}) | _PREVIEW
 _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
     "ipor_fusion": frozenset(
         {
+            "AAVE_V3_KEEP_E_MODE",
             "AaveBreakdownJson",
             "AaveV3BorrowFuse",
             "AaveV3FuseReader",
@@ -895,6 +896,7 @@ _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
     ),
     "ipor_fusion.fuses": frozenset(
         {
+            "AAVE_V3_KEEP_E_MODE",
             "AaveV3BorrowFuse",
             "AaveV3SupplyFuse",
             "AsyncActionFuse",
