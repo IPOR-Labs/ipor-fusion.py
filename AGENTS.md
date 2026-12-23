@@ -273,7 +273,7 @@ checkout's default profile), the pending reader included.
 - `vault_data.py` — public vault read: `fetch_vault_data` → `VaultData` (with `FeeData`,
   `WithdrawManagerData`), `fetch_deployment_info`, cached `resolve_token_symbol` /
   `resolve_token_decimals`; it composes `vault_reads.py` (the degrade-to-``None``
-  helpers), `vault_managers.py` (fee and WithdrawManager
+  helpers and the rewards manager balance rule), `vault_managers.py` (fee and WithdrawManager
   snapshots), `vault_positions.py` (Morpho/Aave position breakdowns and their token
   prices) and `vault_erc20.py` (the ERC20_VAULT_BALANCE holdings);
   `vault_info.py` — `build_vault_info_json(data)`, the `fusion vault info --json`

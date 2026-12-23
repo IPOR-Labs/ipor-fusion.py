@@ -1,4 +1,5 @@
-"""Error envelopes the vault fetchers' optional data degrades through."""
+"""Error envelopes the vault fetchers' optional data degrades through, and the
+rule that turns the rewards manager reads into its balance."""
 
 from __future__ import annotations
 
@@ -8,11 +9,14 @@ from typing import TypeVar
 
 import requests
 from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
+from web3.types import ChecksumAddress
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
+from ipor_fusion.core.multicall import BatchValue
 from ipor_fusion.errors import EmptyCallResultError, LogScanError
 from ipor_fusion.redaction import redact_provider_urls
+from ipor_fusion.types import Amount
 
 T = TypeVar("T")
 
@@ -63,3 +67,23 @@ def _unless_unimplemented(ctx: Web3Context, value: T | None, call: Call[T]) -> T
         return call.call(ctx)
     except EmptyCallResultError:
         return None
+
+
+def _rewards_manager_address(
+    current: ChecksumAddress | None, legacy: ChecksumAddress | None
+) -> ChecksumAddress | None:
+    """The rewards manager from the answers of both its getters: vaults before
+    the RewardsClaimManager rename answer only the legacy one. None when neither
+    answered, which leaves the manager, and so its balance, unknown."""
+    return current if current is not None else legacy
+
+
+def _rewards_manager_balance(
+    manager: ChecksumAddress | None, read: BatchValue[Amount | None] | None
+) -> Amount | None:
+    """The manager's balance; 0 for the zero address (no manager), None when
+    the manager or its balance could not be read. ``read`` is None when there is
+    no manager to ask."""
+    if read is not None:
+        return read.value
+    return None if manager is None else Amount(0)
