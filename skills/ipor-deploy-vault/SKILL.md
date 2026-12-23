@@ -176,6 +176,9 @@ clone = factory.clone(
 )
 receipt = clone.send(ctx)
 # The factory's admin can replace the component factories: read them at the receipt's block.
+# If either call below raises, the vault is already deployed: keep the receipt, never send
+# another clone, and repeat the two calls. If the decode raises again, a factory may have been
+# replaced later in the same block: read the factories at receipt["blockNumber"] - 1 instead.
 factories = factory.get_factory_addresses().call(ctx, block=receipt["blockHash"])
 instance = factory.decode_clone_receipt(receipt, component_factories=factories)
 vault_address = instance.plasma_vault
