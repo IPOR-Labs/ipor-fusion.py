@@ -29,10 +29,9 @@ from ipor_fusion.core.block_witness import (
 from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.contract import MAX_DECIMALS, Call
 from ipor_fusion.core.erc20 import ERC20
-from ipor_fusion.core.multicall import BatchValue, Multicall3
+from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware, price_oracle_middleware
 from ipor_fusion.core.plasma_vault import BalanceFuse, PlasmaVault
-from ipor_fusion.core.rewards_manager import RewardsManager
 from ipor_fusion.errors import (
     EmptyCallResultError,
     UnsupportedVaultVersionError,
@@ -100,7 +99,10 @@ from ipor_fusion.vault_positions import (
 from ipor_fusion.vault_reads import (
     _READ_ERRORS,
     _ROLE_SCAN_ERRORS,
+    _add_rewards_manager_read,
     _reported_call,
+    _rewards_manager_address,
+    _rewards_manager_balance,
     _safe_call,
     _unless_unimplemented,
 )
@@ -463,18 +465,10 @@ def _fetch_vault_reads(
     fuse_market_ids = [
         (fuse, batch.try_add(_fuse_market_id_call(fuse))) for fuse in fuses
     ]
-    # Vaults before the RewardsClaimManager rename answer the legacy getter;
-    # None from both leaves the manager, and so its balance, unknown.
-    manager = (
-        rewards_manager.value
-        if rewards_manager.value is not None
-        else legacy_rewards_manager.value
+    manager = _rewards_manager_address(
+        rewards_manager.value, legacy_rewards_manager.value
     )
-    manager_balance = (
-        batch.try_add(RewardsManager(manager).balance_of())
-        if manager is not None and int(manager, 16) != 0
-        else None
-    )
+    manager_balance = _add_rewards_manager_read(batch, manager)
     batch.run()
     # Fuses without a readable MARKET_ID() are left out; the rest detect orphan
     # markets (action fuse registered, no balance fuse for its market).
@@ -502,16 +496,6 @@ def _fetch_vault_reads(
         fuse_markets=fuse_markets or None,
         unimplemented_getters=unimplemented,
     ), oracle
-
-
-def _rewards_manager_balance(
-    manager: ChecksumAddress | None, read: BatchValue[Amount | None] | None
-) -> Amount | None:
-    """The manager's balance; 0 for the zero address (no manager), None when
-    the manager or its balance could not be read."""
-    if read is not None:
-        return read.value
-    return None if manager is None else Amount(0)
 
 
 def _fetch_role_accounts(

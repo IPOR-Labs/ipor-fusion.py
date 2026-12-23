@@ -36,10 +36,10 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   health. `dependency_graph.py`: balance-graph checks.
 - `vault_data.py`: `fetch_vault_data` -> `VaultData` (with `FeeData`,
   `WithdrawManagerData`), `fetch_deployment_info`, cached `resolve_token_symbol` /
-  `resolve_token_decimals`. Composes `vault_reads.py` (degrade-to-`None` helpers),
-  `vault_managers.py` (fee and WithdrawManager), `vault_positions.py` (Morpho/Aave
-  position breakdowns and token prices), `vault_erc20.py` (ERC20_VAULT_BALANCE
-  holdings).
+  `resolve_token_decimals`. Composes `vault_reads.py` (degrade-to-`None` helpers
+  and the rewards manager balance rule), `vault_managers.py` (fee and
+  WithdrawManager), `vault_positions.py` (Morpho/Aave position breakdowns and token
+  prices), `vault_erc20.py` (ERC20_VAULT_BALANCE holdings).
 - `vault_info.py`: `build_vault_info_json(data)`, the `fusion vault info --json`
   document, typed block by block (`VaultInfoJson` and nested TypedDicts), and
   `health_check_lists`. It renders the snapshot plus three inputs that are not chain
