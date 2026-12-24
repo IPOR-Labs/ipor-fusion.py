@@ -338,6 +338,12 @@ checkout's default profile), the pending reader included.
   filter, falling back to the scan on `LogSourceUnavailable`;
   prefer a storage or view read over a scan, as `read_balance_fuses` and
   `read_withdraw_manager_address` do), `plasma_vault`, `access`, `withdraw_manager`, `rewards_manager`, `fee_manager`,
+  `rpc` (`RpcClient`: the SDK's own JSON-RPC client, not used by `Web3Context` yet; it
+  serves only the methods the SDK calls and leaves transport failures as `requests`
+  raises them), `rpc_types` (the shapes it takes and returns) and `rpc_codec` (its
+  parameters and answers: any answer decodes or raises an `RpcError`;
+  `tests/test_rpc_differential.py` compares both with web3 on the same bytes and lists
+  every deliberate difference in `DEVIATIONS`),
   `simulation` (`VaultSimulator`, eth_simulateV1, `erc20_balance_slot` and ERC-20 balance
   overrides), `simulation_result` (the run's records, `SimulatedLog`, and the parsing
   of the node's response), `oracle`, `fusion_factory`,

@@ -417,6 +417,70 @@ class SimulationError(IporFusionError):
         super().__init__(message)
 
 
+class RpcError(IporFusionError):
+    """A JSON-RPC node answered, but not with a usable result. A request that
+    got no answer at all raises requests' own exception instead
+    (``ConnectionError``, ``Timeout``, ``HTTPError``)."""
+
+
+class MalformedRpcResponseError(RpcError):
+    """The answer is not a JSON-RPC response to the request, or its result does
+    not have the shape the method defines."""
+
+
+class RpcResponseError(RpcError):
+    """The node answered with a JSON-RPC error that says nothing about the
+    contract: a rate limit, an outage behind a gateway, a rejected parameter.
+    ``data`` is the error's ``data`` member as sent."""
+
+    def __init__(self, message: str, code: int, data: object = None):
+        self.message = message
+        self.code = code
+        self.data = data
+        super().__init__(message, code, data)
+
+    def __str__(self) -> str:
+        return f"{self.message} (code {self.code})"
+
+
+class RpcMethodUnavailableError(RpcResponseError):
+    """The node does not serve the method (code -32601)."""
+
+
+class RpcTimeoutError(RpcResponseError):
+    """The node gave up on the request ("request timed out"). A transaction
+    posted with it may still have reached the network."""
+
+
+class ContractRevertError(RpcError):
+    """``eth_call`` or ``eth_estimateGas`` ran the contract and it reverted.
+    ``data`` is the revert data as ``0x`` hex, ``None`` when the node sent
+    none."""
+
+    def __init__(self, message: str, data: str | None = None):
+        self.message = message
+        self.data = data
+        super().__init__(message, data)
+
+    def __str__(self) -> str:
+        return self.message
+
+
+class PanicRevertError(ContractRevertError):
+    """A revert with Solidity's ``Panic(uint256)``: a failed assertion, an
+    arithmetic overflow, an array index out of bounds."""
+
+
+class BlockNotFoundError(RpcError, LookupError):
+    """The node has no block of the requested number or hash. Also a
+    LookupError: the block looked up is not there."""
+
+
+class TransactionNotFoundError(RpcError, LookupError):
+    """The node knows no transaction of the requested hash. Also a LookupError:
+    the transaction looked up is not there."""
+
+
 class TransactionError(IporFusionError):
     """A sent transaction landed and reverted."""
 
