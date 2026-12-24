@@ -5,16 +5,16 @@ from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
-from web3.types import TxReceipt
 
 from ipor_fusion.core.logs import RawLog
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.types import TxHash, parse_tx_hash
 
 T = TypeVar("T")
 
 
 def extract_events(
-    receipt: TxReceipt,
+    receipt: RpcReceipt,
     event_signature: str,
     abi_types: list[str],
     dataclass_type: Callable[..., T],

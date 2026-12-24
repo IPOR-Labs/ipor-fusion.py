@@ -73,6 +73,7 @@ import sys
 from collections.abc import Sequence
 from typing import NamedTuple, TypedDict
 
+import requests
 from eth_abi.abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import (
@@ -81,8 +82,6 @@ from eth_utils import (
     to_checksum_address,
     to_hex,
 )
-from web3 import Web3
-from web3.types import Timestamp
 
 from ipor_fusion import (
     ERC20,
@@ -108,9 +107,10 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import ExternalStateOperationFuse
 from ipor_fusion.market_ids import IporFusionMarkets
-from ipor_fusion.types import Amount, ChainId, Period, ProposalHash, Shares
+from ipor_fusion.types import Amount, ChainId, Period, ProposalHash, Shares, Timestamp
 
 log = logging.getLogger("external_state_margin_leg_base")
 
@@ -371,19 +371,21 @@ def _assert_only_expected_failure(result: SimulationResult, label: str) -> bytes
     return bytes(failed[0].return_data)
 
 
-def _connected_web3() -> Web3:
-    """Build a Web3 client from BASE_PROVIDER_URL, or exit with a clear message."""
+def _connected_rpc() -> RpcClient:
+    """An `RpcClient` of the node in BASE_PROVIDER_URL, or exit with a clear message."""
     url = os.environ.get("BASE_PROVIDER_URL")
     if not url:
         sys.exit("BASE_PROVIDER_URL is not set -- export your Base RPC URL first.")
-    web3 = Web3(Web3.HTTPProvider(url))
-    if not web3.is_connected():
+    rpc = RpcClient(url)
+    try:
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
         sys.exit("cannot reach the RPC at BASE_PROVIDER_URL -- check the endpoint.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit(
             "the provider does not implement eth_simulateV1 -- use an archive node."
         )
-    return web3
+    return rpc
 
 
 def _logs_of(result: SimulationResult, label: str) -> list[SimulatedLog]:
@@ -835,7 +837,7 @@ def _queue_bootstrap(
 
 
 def _discovery_pass(
-    web3: Web3,
+    rpc: RpcClient,
     preview: FusionInstance,
     factory: FusionFactory,
     plasma_vault: PlasmaVault,
@@ -873,7 +875,7 @@ def _discovery_pass(
     all ``add_call`` -- contribute nothing to it.
     """
     sim = VaultSimulator(
-        web3=web3, vault=preview.plasma_vault, alpha=ALPHA, block=PINNED_BLOCK
+        rpc=rpc, vault=preview.plasma_vault, alpha=ALPHA, block=PINNED_BLOCK
     )
     # The plan this pass builds is discarded: run_simulation prints the one from
     # its own replay, and two copies would double every line.
@@ -889,7 +891,7 @@ def _discovery_pass(
     )
 
 
-def run_simulation(web3: Web3) -> SimulationResult:
+def run_simulation(rpc: RpcClient) -> SimulationResult:
     """Build the vault, park the margin, attest it, unwind it.
 
     Runs two ``eth_simulateV1`` batches: the discovery pass, then the lifecycle
@@ -899,7 +901,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
     function does (exactly one failure, with the expected revert selector), not
     with ``result.all_success``.
     """
-    ctx = Web3Context(web3=web3, chain_id=BASE_CHAIN_ID, signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc, chain_id=BASE_CHAIN_ID, signer=OWNER).at_block(
         PINNED_BLOCK
     )
 
@@ -927,7 +929,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
     # 3. Discovery pass -- see _discovery_pass for why this runs at all.
     executor_address, requested_shares, discovery = _discovery_pass(
-        web3, preview, factory, plasma_vault, access_manager, usdc
+        rpc, preview, factory, plasma_vault, access_manager, usdc
     )
     log.info(
         "discovery pass: executor=%s requested_shares=%s (gas_used=%s)",
@@ -943,7 +945,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
     # The pinned block's timestamp, the origin every *_OFFSET is measured from.
     # Read once here; two calls further down need it as an argument.
-    baseline_timestamp = int(web3.eth.get_block(PINNED_BLOCK)["timestamp"])
+    baseline_timestamp = int(rpc.get_block(PINNED_BLOCK)["timestamp"])
 
     # Each simulator primitive stands in for a production action, read as
     # "simulation -> production":
@@ -956,7 +958,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
     # they are five separate signers on separate systems, and that separation is
     # the entire security argument -- especially for the two custodians.
     sim = VaultSimulator(
-        web3=web3, vault=preview.plasma_vault, alpha=ALPHA, block=PINNED_BLOCK
+        rpc=rpc, vault=preview.plasma_vault, alpha=ALPHA, block=PINNED_BLOCK
     )
     plan: list[str] = []
 
@@ -1448,7 +1450,7 @@ def _assert_unwind(reads: _Reads) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_simulation(_connected_web3())
+    run_simulation(_connected_rpc())
 
 
 if __name__ == "__main__":

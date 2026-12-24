@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.core.context import Web3Context
@@ -19,6 +18,7 @@ from ipor_fusion.types import (
     Fee,
     MorphoBlueMarketId,
     Shares,
+    Timestamp,
     morpho_market_id_bytes,
     parse_morpho_market_id,
 )

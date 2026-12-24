@@ -11,7 +11,6 @@ from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector as selector
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import CrosschainDiscoveryError, IporFusionError, PlasmaVault
 from ipor_fusion.core.multicall import MULTICALL3_ADDRESS
@@ -52,6 +51,7 @@ from ipor_fusion.crosschain.fuses import (
     StargateCrosschainSupplyFuse,
     StargateSendParams,
 )
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId
 
 EXECUTOR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
@@ -409,7 +409,7 @@ def _ctx_answering(answers: dict[bytes, bytes], chain_id: int = 1) -> MagicMock:
     def call(to, data, block=None):
         if data[:4] in answers:
             return answers[data[:4]]
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
 
     ctx.call.side_effect = call
     return ctx
@@ -464,9 +464,7 @@ class TestDiscovery:
         ctx.call.side_effect = lambda to, data, block=None: encode(
             ["uint256"], [markets[to]]
         )
-        ctx.web3.eth.get_code.side_effect = lambda addr, block_identifier=None: codes[
-            addr
-        ]
+        ctx.rpc.get_code.side_effect = lambda addr, block=None: codes[addr]
         found = discover_lane_fuses(
             ctx,
             [REMOTE_VAULT, *codes][:4],
@@ -530,9 +528,7 @@ class TestDiscovery:
             FUSES.command: selector(StargateCrosschainCommandFuse._ENTER),
             FUSES.claim: selector("enter((address,uint256))"),
         }
-        stargate_ctx.web3.eth.get_code.side_effect = (
-            lambda addr, block_identifier=None: codes[addr]
-        )
+        stargate_ctx.rpc.get_code.side_effect = lambda addr, block=None: codes[addr]
         lane = open_lane(stargate_ctx, spoke_ctx, executor=EXECUTOR, market_id=54)
         assert isinstance(lane, StargateLane)
         assert lane.fuses == FUSES
@@ -759,10 +755,10 @@ def _deployment_ctx() -> MagicMock:
             return by_data[(to, data)]
         if (to, data[:4]) in by_selector:
             return by_selector[(to, data[:4])]
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
 
     ctx.call.side_effect = call
-    ctx.web3.eth.get_code.side_effect = lambda addr, block_identifier=None: codes[addr]
+    ctx.rpc.get_code.side_effect = lambda addr, block=None: codes[addr]
     return ctx
 
 
@@ -1024,7 +1020,7 @@ class TestContextOwnership:
         )
         hub = self._wrong_chain(1)
         hub.default_block = tag
-        hub.web3.eth.get_block.side_effect = lambda block: {
+        hub.rpc.get_block.side_effect = lambda block: {
             "latest": {"number": 100},
             "safe": {"number": 90},
             "finalized": {"number": 80},
@@ -1033,7 +1029,7 @@ class TestContextOwnership:
 
         state = _stargate_lane(hub_ctx=hub).read_hub_state()
 
-        hub.web3.eth.get_block.assert_called_once_with(tag)
+        hub.rpc.get_block.assert_called_once_with(tag)
         hub.at_block.assert_called_once_with(number)
         hub.call.assert_not_called()
         assert pinned.call.call_count == 1 + len(answers)

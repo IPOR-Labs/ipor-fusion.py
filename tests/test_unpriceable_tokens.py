@@ -87,7 +87,7 @@ def chain(monkeypatch):
     _FakeMulticall.answers = {}
     monkeypatch.setattr(unpriceable, "Multicall3", _FakeMulticall)
     ctx = MagicMock()
-    ctx.web3.eth.get_code.return_value = b"\x60\x80"
+    ctx.rpc.get_code.return_value = b"\x60\x80"
     return SimpleNamespace(ctx=ctx, answers=_FakeMulticall.answers)
 
 
@@ -231,7 +231,7 @@ class TestFetch:
         ]
         assert check.unread == []
         # a pool that answers needs no code check
-        chain.ctx.web3.eth.get_code.assert_not_called()
+        chain.ctx.rpc.get_code.assert_not_called()
 
     def test_euler_swap_pool_whose_supply_rows_were_dropped_is_still_checked(
         self, chain
@@ -257,7 +257,7 @@ class TestFetch:
         assert check.unread == [f"getAssets() of granted EulerSwap pool {POOL}"]
 
     def test_euler_swap_pool_without_code_is_not_priced(self, chain):
-        chain.ctx.web3.eth.get_code.return_value = b""
+        chain.ctx.rpc.get_code.return_value = b""
         check = _check(chain, {IporFusionMarkets.EULER_V2: [_POOL_ENTRY]})
         assert check == unpriceable.UnpriceableCheck(tokens=[], unread=[])
 
@@ -352,7 +352,7 @@ class TestFetch:
         ],
     )
     def test_aave_v3_only_the_middleware_variant(self, chain, code, flagged):
-        chain.ctx.web3.eth.get_code.return_value = code
+        chain.ctx.rpc.get_code.return_value = code
         chain.answers.update(_oracle_answers({UNPRICED: ZERO}, priced=set()))
         market = IporFusionMarkets.AAVE_V3
         result = _fetch(

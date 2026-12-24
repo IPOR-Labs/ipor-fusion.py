@@ -1,7 +1,4 @@
-"""The SDK's own JSON-RPC client: exactly the methods the SDK calls, over HTTP.
-
-Not used by `Web3Context` yet, which still reads through web3.
-"""
+"""The SDK's own JSON-RPC client: exactly the methods the SDK calls, over HTTP."""
 
 from __future__ import annotations
 
@@ -73,6 +70,10 @@ class RpcClient:
     came, and an `RpcError` when the node answered. ``slots`` is entered around
     every request, retries included: a semaphore there bounds the requests in
     flight.
+
+    Every method goes through `request`: a subclass that overrides it changes
+    the transport (other headers, a cache, a recorded chain) and keeps the
+    decoding.
     """
 
     def __init__(

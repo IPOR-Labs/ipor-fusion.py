@@ -14,7 +14,6 @@ from click.testing import CliRunner
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion import vault_data, vault_erc20
 from ipor_fusion.cache import FileContractCache, NullCache, cache_key
@@ -57,7 +56,11 @@ from ipor_fusion.core.fee_manager import HighWaterMarkPerformanceFee, RecipientF
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware
 from ipor_fusion.core.plasma_vault import BalanceFuse
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    EmptyCallResultError,
+    RpcResponseError,
+)
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3PositionBreakdown
 from ipor_fusion.readers.lending_health import (
@@ -686,7 +689,7 @@ class TestSafeCall:
 
     def test_returns_none_on_exception(self):
         def explode():
-            raise ContractLogicError("boom")
+            raise ContractRevertError("boom")
 
         assert _safe_call(explode) is None
 
@@ -703,18 +706,18 @@ class TestResolveTokenSymbol:
         ctx = MagicMock(chain_id=ChainId(1), cache=FileContractCache(tmp_path / "c"))
         ctx.cache.put({cache_key(ChainId(1), "0x" + "ab" * 20, "symbol"): "USDC"})
         assert resolve_token_symbol(ctx, "0x" + "AB" * 20) == "USDC"
-        ctx.web3.eth.get_code.assert_not_called()
+        ctx.rpc.get_code.assert_not_called()
 
     def test_returns_no_contract_for_eoa(self):
         ctx = MagicMock(chain_id=ChainId(1), cache=NullCache())
-        ctx.web3.eth.get_code.return_value = b""
+        ctx.rpc.get_code.return_value = b""
         result = resolve_token_symbol(ctx, "0x" + "ab" * 20)
         assert result == "no contract"
 
     @patch("ipor_fusion.vault_data.ERC20")
     def test_fetches_symbol_from_chain(self, mock_erc20_cls):
         ctx = MagicMock(chain_id=ChainId(1), cache=NullCache())
-        ctx.web3.eth.get_code.return_value = b"\x01"
+        ctx.rpc.get_code.return_value = b"\x01"
         mock_erc20_cls.return_value.symbol.return_value.call.return_value = "WETH"
         result = resolve_token_symbol(ctx, "0x" + "ab" * 20)
         assert result == "WETH"
@@ -722,7 +725,7 @@ class TestResolveTokenSymbol:
     @patch("ipor_fusion.vault_data.ERC20")
     def test_returns_empty_on_symbol_error(self, mock_erc20_cls):
         ctx = MagicMock(chain_id=ChainId(1), cache=NullCache())
-        ctx.web3.eth.get_code.return_value = b"\x01"
+        ctx.rpc.get_code.return_value = b"\x01"
         mock_erc20_cls.return_value.symbol.side_effect = RuntimeError("revert")
         result = resolve_token_symbol(ctx, "0x" + "ab" * 20)
         assert result == ""
@@ -895,11 +898,13 @@ class TestPrintErc20Balances:
         addr_bytes = bytes.fromhex("00" * 12 + "ab" * 20)
 
         mock_erc20 = MagicMock()
-        mock_erc20.decimals.return_value.call.side_effect = ContractLogicError("fail")
-        mock_erc20.balance_of.return_value.call.side_effect = ContractLogicError("fail")
+        mock_erc20.decimals.return_value.call.side_effect = ContractRevertError("fail")
+        mock_erc20.balance_of.return_value.call.side_effect = ContractRevertError(
+            "fail"
+        )
         mock_erc20_cls.return_value = mock_erc20
         mock_oracle_cls.return_value.get_asset_price.return_value.call.side_effect = (
-            ContractLogicError("fail")
+            ContractRevertError("fail")
         )
 
         data = VaultData(
@@ -1961,7 +1966,7 @@ class TestFetchAavePools:
         # Aave V3 Prime's fuse reverts; SparkLend's answers with no data.
         ctx = self._ctx(
             {
-                self._FUSES[IporFusionMarkets.AAVE_V3_LIDO]: ContractLogicError("x"),
+                self._FUSES[IporFusionMarkets.AAVE_V3_LIDO]: ContractRevertError("x"),
                 self._FUSES[IporFusionMarkets.SPARK_LEND]: b"",
             }
         )
@@ -2112,7 +2117,7 @@ class TestFetchMorphoPositions:
     @patch("ipor_fusion.vault_positions.MorphoReader")
     def test_a_transport_error_leaves_every_substrate_unread(self, mock_reader_cls):
         mock_reader_cls.return_value.read_position_breakdowns.side_effect = (
-            Web3RPCError("rate limited")
+            RpcResponseError("rate limited", -32000)
         )
         ctx = MagicMock()
         ctx.chain_id = 42161
@@ -2146,7 +2151,7 @@ class TestBreakdownTokenPrices:
         def handler(_to: str, data: bytes) -> bytes:
             (asset,) = decode(["address"], data[4:])
             if to_checksum_address(asset) == _TOKEN_WETH:
-                raise ContractLogicError("no source")
+                raise ContractRevertError("no source")
             return encode(["uint256", "uint256"], [123456, 2])
 
         ctx = MagicMock()
@@ -2325,7 +2330,7 @@ class TestFuseMarketIdCall:
         assert self._read(encode(["uint256"], [14])) == 14
 
     def test_returns_none_on_revert(self):
-        assert self._read(ContractLogicError("execution reverted")) is None
+        assert self._read(ContractRevertError("execution reverted")) is None
 
     def test_returns_none_on_empty_response(self):
         assert self._read(b"") is None
@@ -2628,7 +2633,7 @@ class TestFetchFeeData:
         vault.get_unrealized_management_fee.return_value.call.return_value = 0
 
         def revert(_ctx):
-            raise ContractLogicError("execution reverted")
+            raise ContractRevertError("execution reverted")
 
         with (
             patch("ipor_fusion.vault_managers.FeeAccount") as account_cls,

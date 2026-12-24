@@ -18,18 +18,11 @@ from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import (
-    BadFunctionCallOutput,
-    ContractLogicError,
-    ProviderConnectionError,
-    TimeExhausted,
-    Web3RPCError,
-)
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.errors import EmptyCallResultError, RpcError
 from ipor_fusion.fuses.euler_v2 import (
     EulerV2SwapPoolSubstrate,
     decode_euler_v2_substrate,
@@ -63,11 +56,7 @@ _logger = logging.getLogger(__name__)
 # What a lending read can fail with that is about the chain, not the code:
 # reverts, RPC and transport errors, a contract answering no or malformed data.
 _READ_ERRORS = (
-    ContractLogicError,
-    Web3RPCError,
-    TimeExhausted,
-    BadFunctionCallOutput,
-    ProviderConnectionError,
+    RpcError,
     requests.RequestException,
     EmptyCallResultError,
     DecodingError,
@@ -579,7 +568,7 @@ def undeployed(
     return {
         address
         for address in addresses
-        if not ctx.web3.eth.get_code(address, block_identifier=ctx.default_block)
+        if not ctx.rpc.get_code(address, block=ctx.default_block)
     }
 
 
@@ -986,7 +975,7 @@ def fetch_vault_lending_health(
     """Fetch lending health for all lending markets in a vault.
 
     Args:
-        ctx: Web3 context for on-chain calls.
+        ctx: context for on-chain calls.
         vault: The Plasma Vault address.
         balance_fuse_market_ids: List of market IDs from balance fuses.
         market_substrates: Map of market_id -> list of raw substrate bytes.

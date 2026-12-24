@@ -22,12 +22,10 @@ import pytest
 from _golden import FIXTURES as GOLDEN_FIXTURES
 from _golden import FrozenDatetime, assert_golden, mcp_tool_text
 from _multicall import multicall_aware
+from _wire import URL
 from click.testing import CliRunner
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion import vault_data, vault_erc20, vault_info
 from ipor_fusion.cache import (
@@ -48,7 +46,9 @@ from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import HighWaterMarkPerformanceFee, RecipientFee
 from ipor_fusion.core.oracle import price_oracle_middleware
 from ipor_fusion.core.plasma_vault import BalanceFuse, PlasmaVault
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.core.withdraw_manager import AccountRequest
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.mcp.models import VaultInfoResponse
 from ipor_fusion.readers.aave_v3 import AaveV3PositionBreakdown
@@ -79,6 +79,7 @@ from ipor_fusion.types import (
     Price,
     RoleId,
     Shares,
+    Timestamp,
     parse_hex_address,
     parse_morpho_market_id,
 )
@@ -173,13 +174,13 @@ class _Chain:
         if to == ORACLE and selector == _selector("getAssetPrice(address)"):
             (token,) = decode(["address"], args)
             if (price := self.prices.get(to_checksum_address(token))) is None:
-                raise ContractLogicError("no price")
+                raise ContractRevertError("no price")
             return encode(["uint256", "uint256"], [price, 18])
         if selector == _selector("decimals()") and to in self.decimals:
             return encode(["uint8"], [self.decimals[to]])
         if selector == _selector("balanceOf(address)") and to in self.balances:
             return encode(["uint256"], [self.balances[to]])
-        raise ContractLogicError(f"unexpected call to {to} 0x{data[:4].hex()}")
+        raise ContractRevertError(f"unexpected call to {to} 0x{data[:4].hex()}")
 
 
 def _rich_vault() -> tuple[VaultData, _Chain]:
@@ -536,7 +537,7 @@ def _term_finance_vault() -> tuple[VaultData, _Chain]:
         market: [bytes.fromhex("02" + "00" * 11 + PRICE_SOURCE[2:])]
     }
     data.lending_health = fetch_vault_lending_health(
-        Web3Context(Web3(), 1),
+        Web3Context(RpcClient(URL), ChainId(1)),
         data.vault,
         balance_fuse_market_ids=[market],
         market_substrates=data.market_substrates,
@@ -617,7 +618,7 @@ def _snapshot(
     `fetch_vault_data` uses: market balances, ERC20 holdings, withdrawal
     assets and token metadata."""
     data, chain = SCENARIOS[scenario]()
-    ctx = Web3Context(web3=MagicMock(), chain_id=ChainId(1), cache=cache)
+    ctx = Web3Context(rpc=MagicMock(), chain_id=ChainId(1), cache=cache)
     ctx.call = multicall_aware(chain.handle)
     vault = PlasmaVault(VAULT)
     data.market_balances = {

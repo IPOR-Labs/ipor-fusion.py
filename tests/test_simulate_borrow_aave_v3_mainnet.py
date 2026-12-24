@@ -41,9 +41,9 @@ PINNED_BLOCK = (
 )
 
 
-def test_simulate_borrow_aave_v3(web3_eth):
+def test_simulate_borrow_aave_v3(rpc_eth):
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(web3_eth.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(rpc_eth.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -76,7 +76,7 @@ def test_simulate_borrow_aave_v3(web3_eth):
     )
 
     sim = VaultSimulator(
-        web3=web3_eth, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_eth, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
     )
 
     # Setup: atomist grants ALPHA + WHITELIST + required market substrates.
@@ -149,7 +149,7 @@ WETH_VAULT_ATOMIST = to_checksum_address("0xf2C6a2225BE9829eD77263b032E3D92C52aE
 PINNED_BLOCK_DEPOSIT = 22687555  # mirrors anvil.reset_fork(...) in the original test
 
 
-def test_simulate_deposit_to_plasma_vault(web3_eth):
+def test_simulate_deposit_to_plasma_vault(rpc_eth):
     """Cross-vault flow: WBTC vault supplies borrowed WETH into a separate WETH vault.
 
     The original test wires up two vaults: a main vault (WBTC) borrows WETH on
@@ -158,7 +158,7 @@ def test_simulate_deposit_to_plasma_vault(web3_eth):
     deposit/withdraw delay — modelled here as `next_block(time_shift_seconds=60)`.
     """
     block_hex = hex(PINNED_BLOCK_DEPOSIT)
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(web3_eth.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(rpc_eth.chain_id())).at_block(
         PINNED_BLOCK_DEPOSIT
     )
 
@@ -183,7 +183,7 @@ def test_simulate_deposit_to_plasma_vault(web3_eth):
     erc4626 = ERC4626SupplyFuse(ERC4626_FUSE_ADDRESS)
 
     sim = VaultSimulator(
-        web3=web3_eth, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_eth, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
     )
 
     # ── Block 0: full setup + deposit + 3 executes (Aave supply, borrow, 4626 supply)

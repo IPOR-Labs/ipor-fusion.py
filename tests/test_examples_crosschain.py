@@ -73,14 +73,12 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
     def _mod(self, load_example: Loader) -> None:
         self.mod = load_example(MODULE)
 
-    def test_connected_web3_exits_without_url(
+    def test_connected_rpc_exits_without_url(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("HYPEREVM_PROVIDER_URL", raising=False)
         with pytest.raises(SystemExit):
-            self.mod._connected_web3(
-                "HYPEREVM_PROVIDER_URL", self.mod.HYPEREVM_CHAIN_ID
-            )
+            self.mod._connected_rpc("HYPEREVM_PROVIDER_URL", self.mod.HYPEREVM_CHAIN_ID)
 
     def test_assert_relay_success_raises_on_failure(self) -> None:
         results = {

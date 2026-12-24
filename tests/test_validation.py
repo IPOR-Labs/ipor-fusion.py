@@ -21,7 +21,6 @@ from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hypothesis import given
 from hypothesis import strategies as st
-from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion import (
     BalanceFuse,
@@ -39,6 +38,7 @@ from ipor_fusion import (
 )
 from ipor_fusion.cache import NullCache
 from ipor_fusion.core.oracle import price_oracle_middleware
+from ipor_fusion.errors import ContractRevertError, RpcResponseError
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import Amount, ChainId, MarketId
 from ipor_fusion.validation import GET_MARKET_SUBSTRATES, Reconciliation
@@ -497,7 +497,7 @@ class TestIncompleteReads:
                     protocol="morpho",
                     market_id=MarketId(14),
                     market_name="MORPHO",
-                    reason="oracle price read failed: Web3RPCError",
+                    reason="oracle price read failed: RpcResponseError",
                     substrate_id="0x" + "ab" * 32,
                 )
             ],
@@ -771,7 +771,7 @@ class _Chain:
         if to == ORACLE and selector == _selector("getAssetPrice(address)"):
             (token,) = decode(["address"], args)
             if (price := self.prices.get(to_checksum_address(token))) is None:
-                raise ContractLogicError("no price")
+                raise ContractRevertError("no price")
             return encode(["uint256", "uint256"], [price, 18])
         if selector == _selector("decimals()") and to in self.balances:
             return encode(["uint8"], [18])
@@ -779,20 +779,20 @@ class _Chain:
             return encode(["uint256"], [self.balances[to]])
         if selector == _selector("symbol()") and to in self.symbols:
             return encode(["string"], [self.symbols[to]])
-        raise ContractLogicError(f"unexpected call to {to}")
+        raise ContractRevertError(f"unexpected call to {to}")
 
-    def web3(self) -> MagicMock:
+    def rpc(self) -> MagicMock:
         call = multicall_aware(self.handle)
-        web3 = MagicMock()
-        web3.eth.block_number = 777
+        rpc = MagicMock()
+        rpc.block_number.return_value = 777
 
-        def eth_call(tx: dict, block_identifier: Any = None):
-            self.blocks.append(block_identifier)
+        def eth_call(tx: dict, block: Any = None):
+            self.blocks.append(block)
             return call(tx["to"], tx["data"])
 
-        web3.eth.call.side_effect = eth_call
-        web3.eth.get_code.side_effect = AssertionError("no per-token code read")
-        return web3
+        rpc.call.side_effect = eth_call
+        rpc.get_code.side_effect = AssertionError("no per-token code read")
+        return rpc
 
 
 def _erc20_state(**overrides: Any) -> State:
@@ -983,7 +983,7 @@ class TestReadErc20Holdings:
         self, state: State, symbols: dict[str, str] | None = None
     ) -> Erc20Holdings:
         chain = _Chain()
-        ctx = Web3Context(chain.web3(), ChainId(1), cache=NullCache())
+        ctx = Web3Context(chain.rpc(), ChainId(1), cache=NullCache())
         market = _read_erc20_market(
             ctx,
             VAULT,
@@ -1046,7 +1046,7 @@ class TestSnapshotTokenMetadata:
     def _fetch(self, *, metadata: bool) -> tuple[_Chain, VaultData]:
         state = _erc20_state()
         chain = _Chain()
-        ctx = Web3Context(chain.web3(), ChainId(1), cache=NullCache())
+        ctx = Web3Context(chain.rpc(), ChainId(1), cache=NullCache())
         markets = _MarketReads(
             balance_fuses=state.balance_fuses,
             dependency_graph={},
@@ -1178,7 +1178,7 @@ class TestFailedValidationInputs:
             patch.object(
                 vault_data,
                 "fetch_vault_lending_health",
-                side_effect=Web3RPCError("rate limited"),
+                side_effect=RpcResponseError("rate limited", -32000),
             ),
             ThreadPoolExecutor() as pool,
         ):

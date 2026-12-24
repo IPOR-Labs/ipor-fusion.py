@@ -4,7 +4,6 @@ manager wrappers: each method encodes its Solidity signature exactly."""
 import pytest
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion import (
     ContextManager,
@@ -23,6 +22,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     RoleId,
     Shares,
+    Timestamp,
 )
 
 ADDR = to_checksum_address("0x" + "11" * 20)

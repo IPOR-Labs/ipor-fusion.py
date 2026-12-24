@@ -7,13 +7,13 @@ from eth_abi import decode
 from eth_typing import BlockNumber, ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractPanicError
-from web3.types import LogReceipt, Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.multicall import Multicall3
-from ipor_fusion.types import Amount, Fee, Period, PlasmaVaultAddress, Shares
+from ipor_fusion.core.rpc_types import RpcLog
+from ipor_fusion.errors import PanicRevertError
+from ipor_fusion.types import Amount, Fee, Period, PlasmaVaultAddress, Shares, Timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -159,8 +159,8 @@ class WithdrawManager(ContractWrapper):
                 # any other failure surfaces as it would unbatched.
                 try:
                     req = call.call(ctx)
-                except ContractPanicError:
-                    logger.warning("ContractPanicError for account %s", account)
+                except PanicRevertError:
+                    logger.warning("PanicRevertError for account %s", account)
                     continue
             if req.end_withdraw_window_timestamp > current_timestamp:
                 results.append(
@@ -191,7 +191,7 @@ class WithdrawManager(ContractWrapper):
         self,
         ctx: Web3Context,
         from_block: BlockNumber | None = None,
-    ) -> list[LogReceipt]:
+    ) -> list[RpcLog]:
         event_signature_hash = HexBytes(
             keccak(text="WithdrawRequestUpdated(address,uint256,uint32)")
         ).to_0x_hex()

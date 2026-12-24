@@ -228,7 +228,7 @@ class TestDocument:
         ctx = _ctx()
         ctx.default_block = block
         ctx.call.side_effect = lambda to, data, *block: b""
-        ctx.web3.eth.get_code.return_value = code
+        ctx.rpc.get_code.return_value = code
         return ctx
 
     def test_a_block_before_the_whitelist_was_deployed_names_it(self):
@@ -248,7 +248,7 @@ class TestDocument:
             " not deployed yet at block 100000000: ask for a later block, or"
             " omit it for the latest."
         )
-        ctx.web3.eth.get_code.assert_called_once_with(WHITELIST.address, 100_000_000)
+        ctx.rpc.get_code.assert_called_once_with(WHITELIST.address, 100_000_000)
 
     @pytest.mark.parametrize(
         ("block", "code"), [("latest", b""), (100_000_000, b"\x60\x80")]

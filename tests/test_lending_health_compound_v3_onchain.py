@@ -39,8 +39,8 @@ class _Comet(ContractWrapper):
         return self._view("isLiquidatable(address)", account, output_types=["bool"])
 
 
-def test_borrowing_vault_reports_comet_health(web3_base):
-    ctx = Web3Context(web3=web3_base, chain_id=ChainId(8453))
+def test_borrowing_vault_reports_comet_health(rpc_base):
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(8453))
 
     data = fetch_vault_data(ctx, BASE_BORROWER, block=BASE_BLOCK)
 
@@ -61,8 +61,8 @@ def test_borrowing_vault_reports_comet_health(web3_base):
     assert _Comet(BASE_COMET).is_liquidatable(BASE_BORROWER).call(pinned) is False
 
 
-def test_balance_fuse_resolves_the_institutional_comet(web3_eth):
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(1)).at_block(ETHEREUM_BLOCK)
+def test_balance_fuse_resolves_the_institutional_comet(rpc_eth):
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(1)).at_block(ETHEREUM_BLOCK)
     fuses = {
         bf.market_id: bf.fuse
         for bf in PlasmaVault(ETHEREUM_SUPPLIER).read_balance_fuses(ctx)
@@ -77,8 +77,8 @@ def test_balance_fuse_resolves_the_institutional_comet(web3_eth):
     )
 
 
-def test_supply_only_vault_gets_no_row_and_no_warning(web3_eth):
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(1))
+def test_supply_only_vault_gets_no_row_and_no_warning(rpc_eth):
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(1))
 
     data = fetch_vault_data(ctx, ETHEREUM_SUPPLIER, block=ETHEREUM_BLOCK)
 

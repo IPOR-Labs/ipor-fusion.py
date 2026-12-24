@@ -9,11 +9,11 @@ import pytest
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector as selector
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import UnsupportedContractVersionError
 from ipor_fusion.crosschain import CcipTokenLane, ccip_token_lane
 from ipor_fusion.crosschain.ccip.chainlink import CcipRouter
+from ipor_fusion.errors import ContractRevertError
 
 ROUTER = to_checksum_address("0x80226fc0Ee2b096224EeAc085Bb9a8cba1146f7D")
 ON_RAMP = to_checksum_address("0xc3423f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f")
@@ -31,7 +31,7 @@ def _ctx(answers: dict[tuple[str, bytes], bytes]) -> MagicMock:
         key = (to, bytes(data)[:4])
         if key in answers:
             return answers[key]
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
 
     ctx.call.side_effect = call
     return ctx

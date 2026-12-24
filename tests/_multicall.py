@@ -4,7 +4,7 @@
 eth_call goes straight to ``handler(to, data)``; an `aggregate3` call to
 Multicall3 is unpacked, each sub-call dispatched to the same handler, and the
 results re-encoded the way the contract returns them. A handler raising
-`ContractLogicError` models a reverting sub-call (``success = false``).
+`ContractRevertError` models a reverting sub-call (``success = false``).
 
 `SequentialMulticall` stands in for `Multicall3` where a test mocks contract
 wrappers (MagicMock `Call`s with `.call.return_value`): it runs each call on
@@ -21,10 +21,9 @@ from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion.core.multicall import MULTICALL3_ADDRESS, Multicall3Batch
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 
 AGGREGATE3_SELECTOR = function_signature_to_4byte_selector(
     "aggregate3((address,bool,bytes)[])"
@@ -55,7 +54,7 @@ def multicall_aware(handler: Handler) -> Callable[..., HexBytes]:
         for target, calldata in decode_aggregate3(data):
             try:
                 results.append((True, handler(target, calldata)))
-            except ContractLogicError:
+            except ContractRevertError:
                 results.append((False, b""))
         return HexBytes(encode_aggregate3_result(results))
 
@@ -97,6 +96,6 @@ class SequentialMulticall:
         for call in calls:
             try:
                 results.append(call.call(self._ctx))
-            except (ContractLogicError, EmptyCallResultError, DecodingError):
+            except (ContractRevertError, EmptyCallResultError, DecodingError):
                 results.append(None)
         return results

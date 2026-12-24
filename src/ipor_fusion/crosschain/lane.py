@@ -34,13 +34,13 @@ from typing import ClassVar
 
 from eth_abi import decode
 from eth_typing import ChecksumAddress
-from web3.types import Timestamp, TxReceipt
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.logs import RawLog
 from ipor_fusion.core.multicall import Multicall3
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.crosschain.contracts import (
     BalanceObservation,
     CrosschainDispatcher,
@@ -61,6 +61,7 @@ from ipor_fusion.types import (
     Period,
     PositionSetHash,
     ProposalId,
+    Timestamp,
 )
 
 
@@ -267,7 +268,7 @@ class CrosschainLane(ABC):
         hash is used as is (and ``pending`` too, which names no block)."""
         hub = self.hub_ctx
         if hub.default_block in _MOVING_BLOCK_TAGS:
-            hub = hub.at_block(hub.web3.eth.get_block(hub.default_block)["number"])
+            hub = hub.at_block(hub.rpc.get_block(hub.default_block)["number"])
         batch = Multicall3(hub).batch()
         settled_remote_balance = batch.add(self.settled_remote_balance())
         outbound_in_flight = batch.add(self.outbound_in_flight())
@@ -381,7 +382,7 @@ class CrosschainLane(ABC):
                 return ProposalId(int(proposal_id))
         raise ValueError("no BalanceProposed log from the executor")
 
-    def proposal_id_from_receipt(self, receipt: TxReceipt) -> ProposalId:
+    def proposal_id_from_receipt(self, receipt: RpcReceipt) -> ProposalId:
         return self.proposal_id_from_logs(receipt["logs"])
 
     def _require_spoke(self, observation: BalanceObservation) -> None:

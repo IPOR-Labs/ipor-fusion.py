@@ -7,11 +7,10 @@ from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import MULTICALL3_ADDRESS, ChainId, Multicall3, Web3Context
 from ipor_fusion.core.contract import Call
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 
 TOKEN_A = to_checksum_address("0x" + "aa" * 20)
 TOKEN_B = to_checksum_address("0x" + "bb" * 20)
@@ -76,13 +75,13 @@ class TestAggregate:
     def test_failed_call_raises_its_own_revert(self):
         def handler(to: str, data: bytes) -> bytes:
             if to == TOKEN_B:
-                raise ContractLogicError("execution reverted: NotAllowed")
+                raise ContractRevertError("execution reverted: NotAllowed")
             return _echo(to, data)
 
         ctx = _ctx(handler)
         calls = [_uint_call(ctx, TOKEN_A, 1), _uint_call(ctx, TOKEN_B, 2)]
 
-        with pytest.raises(ContractLogicError, match="NotAllowed"):
+        with pytest.raises(ContractRevertError, match="NotAllowed"):
             Multicall3(ctx).aggregate(calls)
 
     def test_empty_return_raises_empty_call_result(self):
@@ -103,7 +102,7 @@ class TestTryAggregate:
         def handler(to: str, data: bytes) -> bytes:
             (arg,) = decode(["uint256"], data[4:])
             if arg == 1:
-                raise ContractLogicError("revert")
+                raise ContractRevertError("revert")
             if arg == 2:
                 return b""
             if arg == 3:
@@ -159,7 +158,7 @@ class TestWithoutMulticall3:
     def test_try_aggregate_falls_back_with_the_same_failure_semantics(self):
         def handler(to: str, data: bytes) -> bytes:
             if to == TOKEN_B:
-                raise ContractLogicError("revert")
+                raise ContractRevertError("revert")
             return _echo(to, data)
 
         ctx = self._ctx_without_multicall(handler)
@@ -175,12 +174,12 @@ class TestPinnedContext:
     BLOCK = 123
 
     def _pinned(self, *, multicall: bool, failing: str | None = None):
-        web3 = MagicMock()
+        rpc = MagicMock()
         seen: list[tuple[str, object]] = []
 
-        def eth_call(tx, block_identifier=None):
+        def eth_call(tx, block=None):
             to, data = tx["to"], tx["data"]
-            seen.append((to, block_identifier))
+            seen.append((to, block))
             if to == MULTICALL3_ADDRESS:
                 if not multicall:
                     return b""
@@ -189,11 +188,11 @@ class TestPinnedContext:
 
         def _answer(to: str, data: bytes) -> bytes:
             if to == failing:
-                raise ContractLogicError("execution reverted: NotAllowed")
+                raise ContractRevertError("execution reverted: NotAllowed")
             return _echo(to, data)
 
-        web3.eth.call.side_effect = eth_call
-        ctx = Web3Context(web3, ChainId(1)).at_block(self.BLOCK)
+        rpc.call.side_effect = eth_call
+        ctx = Web3Context(rpc, ChainId(1)).at_block(self.BLOCK)
         return ctx, seen
 
     def test_fallback_without_multicall_stays_at_the_pinned_block(self):
@@ -209,7 +208,7 @@ class TestPinnedContext:
         ctx, seen = self._pinned(multicall=True, failing=TOKEN_B)
         calls = [_uint_call(ctx, TOKEN_A, 1), _uint_call(ctx, TOKEN_B, 2)]
 
-        with pytest.raises(ContractLogicError, match="NotAllowed"):
+        with pytest.raises(ContractRevertError, match="NotAllowed"):
             Multicall3(ctx).aggregate(calls)
         assert [to for to, _ in seen] == [MULTICALL3_ADDRESS, TOKEN_B]
         assert {block for _, block in seen} == {self.BLOCK}
@@ -226,7 +225,7 @@ def _str_call(target: str, arg: int) -> Call[str]:
 
 def _reverting_b(to: str, data: bytes) -> bytes:
     if to == TOKEN_B:
-        raise ContractLogicError("execution reverted: NotAllowed")
+        raise ContractRevertError("execution reverted: NotAllowed")
     return _echo(to, data)
 
 
@@ -334,7 +333,7 @@ class TestBatch:
         batch.try_add(_uint_call(ctx, TOKEN_A, 1))
         batch.add(_uint_call(ctx, TOKEN_B, 2))
 
-        with pytest.raises(ContractLogicError, match="NotAllowed"):
+        with pytest.raises(ContractRevertError, match="NotAllowed"):
             batch.run()
 
     def test_a_failed_add_with_empty_data_raises_empty_call_result(self):
@@ -368,7 +367,7 @@ class TestBatch:
         ctx = _ctx(_reverting_b)
         batch = Multicall3(ctx).batch()
         batch.add(_uint_call(ctx, TOKEN_B, 1))
-        with pytest.raises(ContractLogicError):
+        with pytest.raises(ContractRevertError):
             batch.run()
 
         with pytest.raises(RuntimeError, match="already ran"):
@@ -410,7 +409,7 @@ class TestBatch:
         batch = Multicall3(ctx).batch()
         batch.add(_uint_call(ctx, TOKEN_B, 1))
 
-        with pytest.raises(ContractLogicError, match="NotAllowed"):
+        with pytest.raises(ContractRevertError, match="NotAllowed"):
             batch.run()
 
     def test_the_rerun_of_a_failed_add_stays_at_the_pinned_block(self):
@@ -419,7 +418,7 @@ class TestBatch:
         batch.add(_uint_call(ctx, TOKEN_A, 1))
         batch.add(_uint_call(ctx, TOKEN_B, 2))
 
-        with pytest.raises(ContractLogicError, match="NotAllowed"):
+        with pytest.raises(ContractRevertError, match="NotAllowed"):
             batch.run()
         assert [to for to, _ in seen] == [MULTICALL3_ADDRESS, TOKEN_B]
         assert {block for _, block in seen} == {TestPinnedContext.BLOCK}

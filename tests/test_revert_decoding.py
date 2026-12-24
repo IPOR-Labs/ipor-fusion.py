@@ -2,6 +2,7 @@
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _simulate import run_with_response, simulate_response
 from eth_abi import encode as abi_encode
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
@@ -10,6 +11,8 @@ from ipor_fusion import VaultSimulator
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.errors import (
+    ContractRevertError,
+    RpcResponseError,
     TransactionError,
     _decode_revert_reason,
     get_revert_reason,
@@ -136,25 +139,24 @@ def test_decode_panic_selector_malformed_payload():
 
 
 # ---------------------------------------------------------------------------
-# get_revert_reason — mocked web3
+# get_revert_reason — mocked rpc
 # ---------------------------------------------------------------------------
 
 
-def _make_web3(*, call_side_effect=None, tx_has_gas=True):
-    """Build a mock Web3 wired for get_revert_reason."""
-    web3 = MagicMock()
+def _make_rpc(*, call_side_effect=None):
+    """Build a mock RpcClient wired for get_revert_reason."""
+    rpc = MagicMock()
     tx = {
         "from": "0xaaaa",
         "to": "0xbbbb",
         "input": b"\x00",
         "value": 0,
+        "gas": 21000,
     }
-    if tx_has_gas:
-        tx["gas"] = 21000
-    web3.eth.get_transaction.return_value = tx
+    rpc.get_transaction.return_value = tx
     if call_side_effect:
-        web3.eth.call.side_effect = call_side_effect
-    return web3
+        rpc.call.side_effect = call_side_effect
+    return rpc
 
 
 def _receipt(block=100):
@@ -163,60 +165,36 @@ def _receipt(block=100):
 
 def test_get_revert_reason_replay_succeeds():
     """When eth_call replays without error, return None."""
-    web3 = _make_web3()
-    web3.eth.call.return_value = b""
-    assert get_revert_reason(web3, _TX_HASH, _receipt()) is None
+    rpc = _make_rpc()
+    rpc.call.return_value = b""
+    assert get_revert_reason(rpc, _TX_HASH, _receipt()) is None
 
 
-def test_get_revert_reason_exception_with_hex_data():
-    """Exception with .data attribute containing 0x-prefixed revert data."""
-    reason_bytes = abi_encode(["string"], ["not enough"])
-    hex_data = "0x" + (ERROR_SELECTOR + reason_bytes).hex()
-    exc = Exception("reverted")
-    exc.data = hex_data  # type: ignore[attr-defined]
-
-    web3 = _make_web3(call_side_effect=exc)
-    result = get_revert_reason(web3, _TX_HASH, _receipt())
-    assert result == 'Error("not enough")'
+def test_get_revert_reason_decodes_the_revert_data():
+    data = ERROR_SELECTOR + abi_encode(["string"], ["not enough"])
+    revert = ContractRevertError("execution reverted", "0x" + data.hex())
+    rpc = _make_rpc(call_side_effect=revert)
+    assert get_revert_reason(rpc, _TX_HASH, _receipt()) == 'Error("not enough")'
 
 
-def test_get_revert_reason_message_contains_revert():
-    """Exception message containing 'revert' is returned as-is."""
-    exc = Exception("execution reverted: some reason")
-    web3 = _make_web3(call_side_effect=exc)
-    result = get_revert_reason(web3, _TX_HASH, _receipt())
-    assert "execution reverted" in result
+def test_get_revert_reason_without_data_is_the_nodes_message():
+    revert = ContractRevertError("execution reverted: some reason")
+    rpc = _make_rpc(call_side_effect=revert)
+    reason = get_revert_reason(rpc, _TX_HASH, _receipt())
+    assert reason == "execution reverted: some reason"
 
 
-def test_get_revert_reason_message_contains_revert_case_insensitive():
-    """Case-insensitive match on 'Revert'."""
-    exc = Exception("Revert happened")
-    web3 = _make_web3(call_side_effect=exc)
-    result = get_revert_reason(web3, _TX_HASH, _receipt())
-    assert "Revert" in result
-
-
-def test_get_revert_reason_unrecognised_exception():
-    """Unrelated exception returns None."""
-    exc = Exception("network timeout")
-    web3 = _make_web3(call_side_effect=exc)
-    assert get_revert_reason(web3, _TX_HASH, _receipt()) is None
-
-
-def test_get_revert_reason_tx_without_gas():
-    """Transaction without 'gas' field still works."""
-    web3 = _make_web3(tx_has_gas=False)
-    web3.eth.call.return_value = b""
-    assert get_revert_reason(web3, _TX_HASH, _receipt()) is None
-
-
-def test_get_revert_reason_data_not_hex_prefix():
-    """Exception with .data that is a string but not 0x-prefixed."""
-    exc = Exception("something")
-    exc.data = "not-hex"  # type: ignore[attr-defined]
-    web3 = _make_web3(call_side_effect=exc)
-    # Message doesn't contain "revert", data doesn't start with "0x"
-    assert get_revert_reason(web3, _TX_HASH, _receipt()) is None
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.ConnectionError("network timeout"),
+        RpcResponseError("reverted to an older state", -32000, "0x08c379a0"),
+    ],
+)
+def test_get_revert_reason_of_a_failed_replay_is_none(error):
+    """Only a revert explains the transaction, whatever another error says."""
+    rpc = _make_rpc(call_side_effect=error)
+    assert get_revert_reason(rpc, _TX_HASH, _receipt()) is None
 
 
 # ---------------------------------------------------------------------------
@@ -441,14 +419,14 @@ def test_get_revert_reason_uses_the_registry():
     from ipor_fusion.errors import register_custom_errors
 
     register_custom_errors(["SdkTestGated(uint256)"])
-    web3 = MagicMock()
-    web3.eth.get_transaction.return_value = {
+    rpc = MagicMock()
+    rpc.get_transaction.return_value = {
         "from": "0x" + "11" * 20,
         "to": "0x" + "22" * 20,
         "input": "0x",
         "value": 0,
+        "gas": 21000,
     }
-    exc = Exception("execution reverted")
-    exc.data = "0x" + _custom("SdkTestGated(uint256)", 7).hex()  # type: ignore[attr-defined]
-    web3.eth.call.side_effect = exc
-    assert get_revert_reason(web3, _TX_HASH, {"blockNumber": 1}) == ("SdkTestGated(7)")
+    data = "0x" + _custom("SdkTestGated(uint256)", 7).hex()
+    rpc.call.side_effect = ContractRevertError("execution reverted", data)
+    assert get_revert_reason(rpc, _TX_HASH, {"blockNumber": 1}) == ("SdkTestGated(7)")

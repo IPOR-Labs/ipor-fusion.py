@@ -14,7 +14,6 @@ from constants import ANVIL_WALLET
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -26,6 +25,7 @@ from ipor_fusion import (
 )
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.fusion_factory import FusionFactory
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import (
     EulerSwapDynamicParams,
     EulerSwapInitialState,
@@ -162,7 +162,7 @@ def initial_state(reserve: int = 5 * 10**18) -> EulerSwapInitialState:
 
 
 def mine_salt(
-    web3: Web3,
+    rpc: RpcClient,
     sp: EulerSwapStaticParams,
     block: int,
     batch: int = 1000,
@@ -192,7 +192,7 @@ def mine_salt(
             for i in range(batch)
         ]
         payload = aggregate_selector + encode(["(address,bool,bytes)[]"], [calls])
-        raw = web3.eth.call({"to": MULTICALL3, "data": payload}, block_identifier=block)
+        raw = rpc.call({"to": MULTICALL3, "data": payload}, block=block)
         (results,) = decode(["(bool,bytes)[]"], raw)
         for i, (ok, ret) in enumerate(results):
             if not ok:
@@ -251,7 +251,7 @@ def queue_setup(
     factory: FusionFactory,
     vault_address: ChecksumAddress,
     access_manager_address: ChecksumAddress,
-    web3: Web3,
+    rpc: RpcClient,
     block: int,
 ) -> EulerDeployPlan:
     """Queue clone → governance → fund → wire EULER_V2 market, and return the
@@ -267,7 +267,7 @@ def queue_setup(
 
     account = euler_account(vault_address, SUB_ACCOUNT)
     sp = static_params(account)
-    salt, predicted_pool = mine_salt(web3, sp, block)
+    salt, predicted_pool = mine_salt(rpc, sp, block)
 
     deploy_action = deploy_fuse.deploy(
         static_params=sp,

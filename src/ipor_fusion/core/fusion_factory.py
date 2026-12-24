@@ -30,9 +30,9 @@ from dataclasses import dataclass, fields
 from eth_abi import decode as abi_decode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
-from web3.types import TxReceipt
 
 from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.types import (
     AccessManagerAddress,
     Decimals,
@@ -305,7 +305,7 @@ def _component_emitters(
 
 
 def _event_values(
-    receipt: TxReceipt,
+    receipt: RpcReceipt,
     event_signature: str,
     abi_types: list[str],
     *,
@@ -363,7 +363,7 @@ class FusionFactory(ContractWrapper):
 
     def decode_clone_receipt(
         self,
-        receipt: TxReceipt,
+        receipt: RpcReceipt,
         *,
         component_factories: FactoryAddresses | None = None,
     ) -> FusionInstance:
@@ -489,7 +489,7 @@ class FusionFactory(ContractWrapper):
         Returns a `Call[FusionInstance]`:
           * `.call(ctx)` previews the next CREATE addresses without changing
             state. Use this only inside an atomic simulation.
-          * `.send(ctx)` submits the real tx → `TxReceipt`. Pass that receipt
+          * `.send(ctx)` submits the real tx → `RpcReceipt`. Pass that receipt
             to `factory.decode_clone_receipt()` for the created addresses.
         """
         return self._view(

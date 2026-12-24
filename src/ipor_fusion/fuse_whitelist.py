@@ -23,7 +23,6 @@ import requests
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.core.context import Web3Context
@@ -33,6 +32,7 @@ from ipor_fusion.errors import (
     AddressNotInRegistryError,
     AddressRegistryError,
     EmptyCallResultError,
+    RpcError,
     UnsupportedChainError,
 )
 from ipor_fusion.onchain_text import sanitize_onchain_text
@@ -54,10 +54,9 @@ MAX_MARKET_ID = 2**256 - 1
 FUSE_WHITELIST_READ_ERRORS: tuple[type[Exception], ...] = (
     AddressRegistryError,
     UnsupportedChainError,
-    ContractLogicError,
+    RpcError,
     EmptyCallResultError,
     DecodingError,
-    Web3RPCError,
     requests.RequestException,
 )
 
@@ -397,7 +396,7 @@ def fetch_fuse_whitelist_json(
         entries = read_market_fuses(ctx, whitelist, [market_id])[market_id]
     except EmptyCallResultError as exc:
         block = ctx.default_block
-        if block == "latest" or ctx.web3.eth.get_code(whitelist.address, block):
+        if block == "latest" or ctx.rpc.get_code(whitelist.address, block):
             raise
         raise EmptyCallResultError(
             f"{CHAIN_NAMES.get(ctx.chain_id, ctx.chain_id)}'s"

@@ -355,18 +355,17 @@ class TestConfigSetProvider:
         saved_cfg = mock_save.call_args[0][0]
         assert saved_cfg.providers["1"] == "https://rpc.example.com"
 
-    @patch("ipor_fusion.mcp.server.Web3")
+    @patch("ipor_fusion.mcp.server.RpcClient")
     @patch("ipor_fusion.mcp.server.save_config")
     @patch(
         "ipor_fusion.mcp.server.load_config",
         autospec=True,
         return_value=_empty_config(),
     )
-    def test_auto_detect_chain_id(self, mock_load, mock_save, mock_web3):
+    def test_auto_detect_chain_id(self, mock_load, mock_save, mock_rpc):
         mock_instance = MagicMock()
-        mock_instance.eth.chain_id = 42161
-        mock_web3.return_value = mock_instance
-        mock_web3.HTTPProvider = MagicMock()
+        mock_instance.chain_id.return_value = 42161
+        mock_rpc.return_value = mock_instance
 
         result = config_set_provider(url="https://rpc.example.com")
         assert "42161" in result.message
@@ -630,7 +629,7 @@ def _oracle_mapping(block_number: int = 123) -> OracleMapping:
 def _oracle_ctx(latest_block: int = 777, block: object = "latest") -> MagicMock:
     """A context whose `at_block` returns a pinned copy, as the real one does."""
     ctx = MagicMock()
-    ctx.web3.eth.block_number = latest_block
+    ctx.rpc.block_number.return_value = latest_block
     ctx.default_block = block
     ctx.at_block.side_effect = lambda pinned: _oracle_ctx(latest_block, pinned)
     return ctx

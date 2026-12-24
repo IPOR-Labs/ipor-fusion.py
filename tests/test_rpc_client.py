@@ -120,7 +120,7 @@ def test_any_body_raises_an_rpc_error(body: bytes):
         {"jsonrpc": "2.0", "id": 1, "result": "0x1", "error": {}},
         {"jsonrpc": "2.0", "result": "0x1"},
         {"jsonrpc": "2.0", "id": None, "result": "0x1"},
-        # Another request's answer, which web3 would take for this one's.
+        # Another request's answer, which rpc would take for this one's.
         {"jsonrpc": "2.0", "id": 2, "result": "0x1"},
         {"jsonrpc": "2.0", "id": "2", "result": "0x1"},
     ],

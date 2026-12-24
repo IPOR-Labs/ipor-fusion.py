@@ -65,7 +65,7 @@ def _assert_unauthorized_custodian(revert_data: bytes, custodian: str) -> None:
 
 
 def test_create_executor_caches_grants_and_sync_refreshes_custodians(
-    web3_base, load_example
+    rpc_base, load_example
 ):
     """The executor address is predicted, not discovered: the create is the
     first contract the fresh vault deploys, and a new contract starts at nonce 1
@@ -78,7 +78,7 @@ def test_create_executor_caches_grants_and_sync_refreshes_custodians(
     """
     mod = load_example("external_state_margin_leg_base.py")
     ctx = Web3Context(
-        web3=web3_base, chain_id=mod.BASE_CHAIN_ID, signer=mod.OWNER
+        rpc=rpc_base, chain_id=mod.BASE_CHAIN_ID, signer=mod.OWNER
     ).at_block(mod.PINNED_BLOCK)
 
     factory = FusionFactory(mod.BASE_FUSION_FACTORY)
@@ -89,7 +89,7 @@ def test_create_executor_caches_grants_and_sync_refreshes_custodians(
     executor = ExternalStateExecutor(executor_address)
 
     block_time = (
-        int(web3_base.eth.get_block(mod.PINNED_BLOCK)["timestamp"]) + BLOCK_TIME_SHIFT
+        int(rpc_base.get_block(mod.PINNED_BLOCK)["timestamp"]) + BLOCK_TIME_SHIFT
     )
     first_proposal_hash = ExternalStateExecutor.proposal_hash(
         executor=executor_address,
@@ -102,7 +102,7 @@ def test_create_executor_caches_grants_and_sync_refreshes_custodians(
     )
 
     sim = VaultSimulator(
-        web3=web3_base,
+        rpc=rpc_base,
         vault=preview.plasma_vault,
         alpha=mod.ALPHA,
         block=mod.PINNED_BLOCK,

@@ -6,13 +6,12 @@ from unittest.mock import ANY, MagicMock, patch
 import pytest
 import requests
 from click.testing import CliRunner
-from web3.exceptions import Web3RPCError
 
 from ipor_fusion.cli import config_store
 from ipor_fusion.cli.config_store import FusionConfig, save_config
 from ipor_fusion.cli.main import cli
 from ipor_fusion.core.access import RoleAccount
-from ipor_fusion.errors import LogScanError, NotPlasmaVaultError
+from ipor_fusion.errors import LogScanError, NotPlasmaVaultError, RpcResponseError
 from ipor_fusion.types import Period, RoleId
 from ipor_fusion.vault_data import VaultData, _fetch_role_accounts
 from ipor_fusion.vault_info import (
@@ -163,8 +162,8 @@ class TestRoleAccounts:
 
     def test_scan_rejection_is_friendly_error(self, _ctx, mock_resolve, tmp_config):
         manager = _mock_manager([])
-        manager.read_all_role_accounts.side_effect = Web3RPCError(
-            "query returned more than 10000 results"
+        manager.read_all_role_accounts.side_effect = RpcResponseError(
+            "query returned more than 10000 results", -32000
         )
         mock_resolve.return_value = manager
 
@@ -243,7 +242,7 @@ class TestFetchRoleAccounts:
 
     def test_rpc_rejection_degrades_to_none(self):
         ctx = MagicMock()
-        ctx.get_logs.side_effect = Web3RPCError("log range too large")
+        ctx.get_logs.side_effect = RpcResponseError("log range too large", -32000)
 
         assert _fetch_role_accounts(ctx, self._vault()) is None
 

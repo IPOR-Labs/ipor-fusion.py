@@ -7,7 +7,7 @@ Two test paths:
     round-tripped through `eth_abi.decode` to confirm the on-chain
     canonical shape is what we produce.
 
-  * `test_simulate_plasma_vault_*_base` — uses the `web3_base` session
+  * `test_simulate_plasma_vault_*_base` — uses the `rpc_base` session
     fixture (set via `BASE_PROVIDER_URL`) to read live state from the
     plasmaVault deployed by scripts/smoke_base_deploy.py
     (`0xc4f086a9389c647ffa9b8f255150c3d1fc05d4fd`, immutable proxy).
@@ -139,11 +139,11 @@ def test_calldata_property_aliases_data():
 # --- live eth_call against the deployed BASE plasmaVault --------------------
 
 
-def test_simulate_plasma_vault_get_fuses_base(web3_base):
+def test_simulate_plasma_vault_get_fuses_base(rpc_base):
     """`getFuses()` on the live BASE plasmaVault — proves the PlasmaVault
     wrapper class round-trips correctly against the deployed bytecode and
     the wrapper's `_view`/`Call` path decodes the address[] result type."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453, signer=SAMPLE_OWNER)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453, signer=SAMPLE_OWNER)
     vault = PlasmaVault(BASE_PLASMA_VAULT)
     fuses = vault.get_fuses().call(ctx)
     # Returned shape: list[ChecksumAddress]. The vault may or may not have

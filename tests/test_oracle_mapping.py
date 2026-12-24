@@ -14,8 +14,8 @@ from unittest.mock import MagicMock, patch
 from _oracle_mapping_fake import FakeReader, FakeVault, addr, chainlink_asset
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError
 
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.readers import oracle_mapping as om
 from ipor_fusion.types import NodeStatus, Price
 
@@ -1141,7 +1141,7 @@ class TestOracleMappingReader:
 
         ctx.call.side_effect = _by_selector(
             {
-                "BASE_CURRENCY_DECIMALS()": ContractLogicError("execution reverted"),
+                "BASE_CURRENCY_DECIMALS()": ContractRevertError("execution reverted"),
                 "getAssetPrice(address)": encode(["uint256", "uint256"], [10**8, 8]),
             }
         )

@@ -67,12 +67,12 @@ class _ExampleOfflineChecks:
         assert args.owner == self.mod.OWNER
         assert args.dao_fee_package_index == expected["dao_fee_package_index"]
 
-    def test_connected_web3_exits_without_url(
+    def test_connected_rpc_exits_without_url(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("BASE_PROVIDER_URL", raising=False)
         with pytest.raises(SystemExit):
-            self.mod._connected_web3()
+            self.mod._connected_rpc()
 
     def test_assert_all_success_raises_on_failure(self) -> None:
         result = simulation_result([simulated_call("clone", success=False)])

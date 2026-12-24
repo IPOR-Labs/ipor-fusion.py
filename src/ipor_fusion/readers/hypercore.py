@@ -36,7 +36,6 @@ from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
@@ -74,6 +73,7 @@ from ipor_fusion.types import (
     PayloadHash,
     PlasmaVaultAddress,
     Price,
+    Timestamp,
 )
 
 T = TypeVar("T")
@@ -1104,8 +1104,8 @@ def read_hypercore_pre_hook_check(
     answers = [data if ok and data else None for ok, data in results]
     capital_flow_answer, pending_action_answer = answers
     problem = _pre_hook_marker_problem(capital_flow_answer, pending_action_answer)
-    if problem is None and not ctx.web3.eth.get_code(
-        wiring.pending_action_hook, block_identifier=ctx.default_block
+    if problem is None and not ctx.rpc.get_code(
+        wiring.pending_action_hook, block=ctx.default_block
     ):
         problem = "pending_action_hook has no code"
     if problem is not None:

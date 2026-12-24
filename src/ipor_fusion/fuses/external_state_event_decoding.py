@@ -27,12 +27,12 @@ from typing import Literal, TypeAlias, TypedDict
 
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
-from web3.types import Timestamp, TxReceipt
 
 from ipor_fusion.core.logs import RawLog
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.errors import ExternalStateEventDecodeError
 from ipor_fusion.fuses.events import decode_event_log, event_name
-from ipor_fusion.types import Amount, FuseAddress, MarketId, TxHash
+from ipor_fusion.types import Amount, FuseAddress, MarketId, Timestamp, TxHash
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,7 +340,7 @@ def external_state_event_name(topic: bytes | str) -> str | None:
 
 
 def decode_external_state_event(log: RawLog) -> ExternalStateEvent | None:
-    """Decode one log — a web3 receipt log or the raw JSON-RPC / indexer
+    """Decode one log — an `RpcReceipt` log or the raw JSON-RPC / indexer
     mapping (hex text topics, data, hashes and quantities). None when its
     topic is not an ExternalState event; once the topic is recognized, any
     malformed part (data, topic count, identity) raises
@@ -353,7 +353,7 @@ def decode_external_state_event(log: RawLog) -> ExternalStateEvent | None:
     )
 
 
-def external_state_events(receipt: TxReceipt) -> list[ExternalStateEvent]:
+def external_state_events(receipt: RpcReceipt) -> list[ExternalStateEvent]:
     """Every ExternalState event in ``receipt``, in log order."""
     return [
         event

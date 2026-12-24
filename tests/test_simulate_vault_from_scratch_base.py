@@ -114,11 +114,11 @@ def _clone_args() -> dict:
     ],
 )
 def test_simulate_vault_from_scratch_supply_aave_v3(
-    web3_base, block, supply_fuse, balance_fuse
+    rpc_base, block, supply_fuse, balance_fuse
 ):
     whale = to_checksum_address(BASE_USDC_WHALE)
 
-    ctx = Web3Context(web3=web3_base, chain_id=ChainId(8453), signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(8453), signer=OWNER).at_block(
         block
     )
     factory = FusionFactory(BASE_FUSION_FACTORY)
@@ -140,7 +140,7 @@ def test_simulate_vault_from_scratch_supply_aave_v3(
     aave = AaveV3SupplyFuse(supply_fuse)
 
     sim = VaultSimulator(
-        web3=web3_base, vault=vault_address, alpha=ANVIL_WALLET, block=hex(block)
+        rpc=rpc_base, vault=vault_address, alpha=ANVIL_WALLET, block=hex(block)
     )
 
     # ── 2. Create the vault (MUST be the first call → index matches preview) ─

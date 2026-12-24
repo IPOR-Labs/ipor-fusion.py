@@ -354,9 +354,7 @@ def _aave_v3_middleware_tokens(
         if bf.market_id not in AAVE_V3_MARKET_IDS:
             continue
         code = bytes(
-            ctx.web3.eth.get_code(
-                to_checksum_address(bf.fuse), block_identifier=ctx.default_block
-            )
+            ctx.rpc.get_code(to_checksum_address(bf.fuse), block=ctx.default_block)
         )
         if not code or _PUSH4_GET_PRICE_ORACLE in code:
             continue

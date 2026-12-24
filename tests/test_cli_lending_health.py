@@ -9,9 +9,9 @@ from _multicall import decode_aggregate3, is_aggregate3, multicall_aware, sequen
 from _validation import validate
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError, Web3RPCError, Web3ValueError
 
 from ipor_fusion.cli.vault_markets_view import _index_lending_health
+from ipor_fusion.errors import ContractRevertError, RpcResponseError
 from ipor_fusion.fuses.euler_v2 import euler_substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
@@ -538,14 +538,14 @@ class TestComputeMorphoMarketHealth:
 
     def test_position_read_failure_is_unreadable(self):
         reader, ctx = _make_morpho_reader()
-        ctx.call.side_effect = Web3RPCError("RPC error")
+        ctx.call.side_effect = RpcResponseError("RPC error", -32000)
 
         result = _compute_morpho_market_health(
             ctx, reader, MORPHO_MARKET_ID, VAULT_ADDR, 14, "MORPHO"
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
     def test_market_data_failure_is_unreadable(self):
         reader, ctx = _make_morpho_reader()
@@ -553,7 +553,7 @@ class TestComputeMorphoMarketHealth:
         ctx.call.side_effect = sequenced(
             [
                 encode(["uint256", "uint128", "uint128"], [0, 100, 1000]),
-                Web3RPCError("market read failed"),
+                RpcResponseError("market read failed", -32000),
             ]
         )
 
@@ -562,7 +562,7 @@ class TestComputeMorphoMarketHealth:
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
 
 # ── Aave V3 health computation ───────────────────────────────────────
@@ -664,12 +664,12 @@ class TestComputeAaveMarketHealth:
 
     def test_reader_failure_is_unreadable(self):
         reader, ctx = _make_aave_reader()
-        ctx.call.side_effect = Web3RPCError("RPC error")
+        ctx.call.side_effect = RpcResponseError("RPC error", -32000)
 
         result = _compute_aave_market_health(ctx, reader, VAULT_ADDR, 1, "AAVE_V3")
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
 
 class TestComputeAaveV4MarketHealth:
@@ -721,14 +721,14 @@ class TestComputeAaveV4MarketHealth:
 
     def test_read_failure_is_unreadable(self):
         ctx = MagicMock()
-        ctx.call.side_effect = Web3RPCError("RPC error")
+        ctx.call.side_effect = RpcResponseError("RPC error", -32000)
 
         result = _compute_aave_v4_market_health(
             ctx, AAVE_V4_SPOKE, VAULT_ADDR, 49, "AAVE_V4"
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
 
 # ── fetch_vault_lending_health integration ───────────────────────────
@@ -894,7 +894,7 @@ class TestFetchVaultLendingHealth:
         assert unreadable.protocol == "aave_v3"
         assert not result.is_complete
 
-    @pytest.mark.parametrize("error", [TypeError("bug"), Web3ValueError("bug")])
+    @pytest.mark.parametrize("error", [TypeError("bug"), ValueError("bug")])
     def test_a_programming_error_is_not_swallowed(self, error):
         ctx = MagicMock()
         ctx.call.side_effect = error
@@ -1290,7 +1290,7 @@ def _pool_static_params(
     if empty:
         return b""
     if borrow_vaults is None:
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
     return encode(
         ["(address,address,address,address,address,address)"],
         [
@@ -1334,7 +1334,7 @@ def _euler_ctx(
             return encode(["uint256"], [debt])
         if selector == _SELECTOR_LIQUIDITY_FULL:
             if liquidity_reverts:
-                raise ContractLogicError("E_NoLiability")
+                raise ContractRevertError("E_NoLiability")
             return encode(
                 ["address[]", "uint256[]", "uint256"],
                 [[EULER_COLLATERAL], [adjusted], liability],
@@ -1352,8 +1352,8 @@ def _euler_ctx(
     ctx = MagicMock()
     ctx.debt_reads = []
     ctx.call.side_effect = multicall_aware(recording)
-    ctx.web3.eth.get_code.return_value = pool_code
-    ctx.web3.eth.get_code.side_effect = code_error
+    ctx.rpc.get_code.return_value = pool_code
+    ctx.rpc.get_code.side_effect = code_error
     return ctx
 
 
@@ -1411,14 +1411,14 @@ class TestEulerV2Health:
 
     def test_failed_debt_read_is_unreadable(self):
         ctx = MagicMock()
-        ctx.call.side_effect = Web3RPCError("rpc down")
+        ctx.call.side_effect = RpcResponseError("rpc down", -32000)
 
         result = _compute_euler_v2_account_health(
             ctx, EULER_ACCOUNT, MarketId(11), "EULER_V2"
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert result.reason == "debt read failed: Web3RPCError"
+        assert result.reason == "debt read failed: RpcResponseError"
 
     def test_failed_liquidity_read_is_unreadable(self):
         result = _compute_euler_v2_account_health(
@@ -1467,7 +1467,7 @@ class TestEulerV2Health:
         assert result.is_complete
         assert ctx.debt_reads == [EULER_BORROW]
         assert result.unaccounted_debts == []
-        ctx.web3.eth.get_code.assert_not_called()
+        ctx.rpc.get_code.assert_not_called()
 
     @pytest.mark.parametrize(
         "rows",
@@ -1503,7 +1503,7 @@ class TestEulerV2Health:
             ):
                 debt_batches.append(data)
                 if len(debt_batches) == 1:
-                    raise Web3RPCError("debt read failed")
+                    raise RpcResponseError("debt read failed", -32000)
             return reads(to, data, block)
 
         ctx.call.side_effect = failing_first_debt_batch
@@ -1558,8 +1558,8 @@ class TestEulerV2Health:
         [
             {},
             {"pool_empty": True},
-            {"code_error": Web3RPCError("getCode failed")},
-            {"pool_error": Web3RPCError("batch failed")},
+            {"code_error": RpcResponseError("getCode failed", -32000)},
+            {"pool_error": RpcResponseError("batch failed", -32000)},
             {"pool_error": requests.ReadTimeout("batch timed out")},
         ],
         ids=[
@@ -1749,7 +1749,7 @@ def _comet_ctx(
             (raw_feed,) = decode(["address"], data[4:])
             feed = to_checksum_address(raw_feed)
             if feed == broken_feed:
-                raise ContractLogicError("BadPrice")
+                raise ContractRevertError("BadPrice")
             return encode(["uint256"], [prices[feed]])
         if selector == function_signature_to_4byte_selector("getAssetInfo(uint8)"):
             (index,) = decode(["uint8"], data[4:])

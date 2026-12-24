@@ -1,6 +1,6 @@
 """Answers given to an HTTP client at its lowest layer.
 
-`answering(reply)` replaces the socket under requests, so web3 and `RpcClient`
+`answering(reply)` replaces the socket under requests, so rpc and `RpcClient`
 both run unpatched from their own API down to the HTTP adapter, on the same bytes.
 """
 

@@ -145,7 +145,7 @@ def _mapping(nodes: list[OracleNode]) -> OracleMapping:
 def _fake_ctx(latest_block: int = 12345, block: object = "latest") -> MagicMock:
     """A context whose `at_block` returns a pinned copy, as the real one does."""
     ctx = MagicMock()
-    ctx.web3.eth.block_number = latest_block
+    ctx.rpc.block_number.return_value = latest_block
     ctx.default_block = block
     ctx.at_block.side_effect = lambda pinned: _fake_ctx(latest_block, pinned)
     return ctx

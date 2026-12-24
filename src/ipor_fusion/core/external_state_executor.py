@@ -25,13 +25,12 @@ from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
-from web3.types import BlockIdentifier, Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.logs import RawLog
-from ipor_fusion.errors import ExternalStateError
+from ipor_fusion.core.rpc_types import BlockId
+from ipor_fusion.errors import ContractRevertError, ExternalStateError
 from ipor_fusion.types import (
     ZERO_ADDRESS,
     Amount,
@@ -40,6 +39,7 @@ from ipor_fusion.types import (
     Period,
     PlasmaVaultAddress,
     ProposalHash,
+    Timestamp,
 )
 
 
@@ -132,14 +132,14 @@ _CONFIRM_COUNT_SELECTOR = function_signature_to_4byte_selector("confirmCount()")
 
 
 def _read_marker_kind(
-    ctx: Web3Context, executor: ChecksumAddress, block: BlockIdentifier
+    ctx: Web3Context, executor: ChecksumAddress, block: BlockId
 ) -> CustodianMarkerKind:
     """Decided from the executor, not guessed from a value: a released
     executor answers ``confirmCount()``, an earlier one has no such function
     and the call reverts. Any other failure raises."""
     try:
         raw = ctx.call(executor, _CONFIRM_COUNT_SELECTOR, block)
-    except ContractLogicError:
+    except ContractRevertError:
         return CustodianMarkerKind.TIMESTAMP
     if len(raw) != 32:
         raise ExternalStateError(
@@ -214,7 +214,7 @@ def _storage_word(raw: bytes) -> int:
 _SNAPSHOT_TAGS = ("latest", "safe", "finalized", "earliest")
 
 
-def _snapshot_block(ctx: Web3Context) -> tuple[BlockIdentifier, int]:
+def _snapshot_block(ctx: Web3Context) -> tuple[BlockId, int]:
     """Resolve ``ctx.default_block`` once into (the identifier the storage reads
     use, the block number it denotes), keeping its meaning: a number as is; a
     tag (latest, safe, finalized, earliest) as the number it denotes now, so
@@ -226,9 +226,9 @@ def _snapshot_block(ctx: Web3Context) -> tuple[BlockIdentifier, int]:
     if isinstance(ident, bytes | bytearray) or (
         isinstance(ident, str) and ident.startswith("0x") and len(ident) == 66
     ):
-        return ident, int(ctx.web3.eth.get_block(ident)["number"])
+        return ident, int(ctx.rpc.get_block(ident)["number"])
     if ident in _SNAPSHOT_TAGS:
-        number = int(ctx.web3.eth.get_block(ident)["number"])
+        number = int(ctx.rpc.get_block(ident)["number"])
         return number, number
     raise ValueError(
         f"the external-state snapshot needs a mined block; {ident!r} denotes none"

@@ -10,9 +10,12 @@ from eth_utils import (
     is_checksum_address,
     to_checksum_address,
 )
-from web3.exceptions import ContractLogicError
 
-from ipor_fusion.errors import MorphoMarketNotFoundError, UnsupportedChainError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    MorphoMarketNotFoundError,
+    UnsupportedChainError,
+)
 from ipor_fusion.readers.aave_v3 import (
     AaveV3FuseReader,
     AaveV3PositionBreakdown,
@@ -327,10 +330,10 @@ class TestAaveV3ReaderPositionBreakdown:
                     return self._reserve_data(
                         self.ZERO, broken_a_token, self.VARIABLE_DEBT
                     )
-                raise ContractLogicError("execution reverted")
+                raise ContractRevertError("execution reverted")
             assert data[:4] == balance_of
             if to not in balances:
-                raise ContractLogicError("execution reverted")
+                raise ContractRevertError("execution reverted")
             return encode(["uint256"], [balances[to]])
 
         ctx.call.side_effect = multicall_aware(handler)
@@ -495,7 +498,7 @@ class TestMorphoReaderPositionBreakdown:
 
         def handler(_to: str, data: bytes) -> bytes:
             if data[:4] == market_sel and data[4:36] == bytes.fromhex("b" * 64):
-                raise ContractLogicError("execution reverted")
+                raise ContractRevertError("execution reverted")
             if data[:4] == market_sel:
                 return encode(["uint128"] * 6, [2_000, 2_000 * 10**6, 0, 0, 0, 0])
             if data[:4] == function_signature_to_4byte_selector(

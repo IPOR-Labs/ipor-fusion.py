@@ -17,8 +17,6 @@ from typing import TypeVar
 
 from eth_typing import ChecksumAddress, HexAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
-from web3.types import Timestamp
 
 from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
 from ipor_fusion.chains import ensure_supported_chain
@@ -32,6 +30,7 @@ from ipor_fusion.core.plasma_vault import BalanceFuse, PlasmaVault
 from ipor_fusion.core.rewards_manager import RewardsManager
 from ipor_fusion.errors import (
     EmptyCallResultError,
+    RpcError,
     UnsupportedVaultVersionError,
 )
 from ipor_fusion.explorer import get_deployment_tx
@@ -66,6 +65,7 @@ from ipor_fusion.types import (
     MarketId,
     PlasmaVaultAddress,
     Shares,
+    Timestamp,
     parse_hex_address,
 )
 from ipor_fusion.vault_erc20 import (
@@ -271,7 +271,7 @@ def resolve_token_symbol(ctx: Web3Context, address: HexAddress) -> str:
         return cached
 
     checksum = to_checksum_address(address)
-    code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
+    code = ctx.rpc.get_code(checksum, block=ctx.default_block)
     if not code:
         return _NO_CONTRACT
 
@@ -305,7 +305,7 @@ def resolve_token_decimals(ctx: Web3Context, address: HexAddress) -> Decimals | 
         return Decimals(cached)
 
     checksum = to_checksum_address(address)
-    code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
+    code = ctx.rpc.get_code(checksum, block=ctx.default_block)
     if not code:
         return None
 
@@ -323,7 +323,7 @@ def _latest_head(ctx: Web3Context) -> tuple[int, Timestamp]:
     Reading the head number first and the block by number second can reach a
     node behind a load balancer that has not seen that block yet.
     """
-    head = ctx.web3.eth.get_block("latest")
+    head = ctx.rpc.get_block("latest")
     return head["number"], head["timestamp"]
 
 
@@ -332,7 +332,7 @@ def _block_timestamp(
 ) -> Timestamp:
     if known is not None:
         return known
-    return ctx.web3.eth.get_block(block)["timestamp"]
+    return ctx.rpc.get_block(block)["timestamp"]
 
 
 def _resolve_price_oracle(
@@ -622,7 +622,7 @@ def _pinned_default_block(ctx: Web3Context) -> int | None:
         return default
     if default in ("latest", "pending"):
         return None
-    return ctx.web3.eth.get_block(default)["number"]
+    return ctx.rpc.get_block(default)["number"]
 
 
 def fetch_vault_data(
@@ -953,9 +953,7 @@ def _fetch_hypercore_state(
     try:
         state = read_hypercore_vault_state(ctx, vault_addr, fuse)
     except (
-        ContractLogicError,
-        Web3RPCError,
-        TimeExhausted,
+        RpcError,
         ValueError,
         EmptyCallResultError,
     ) as exc:
@@ -999,9 +997,11 @@ def fetch_deployment_info(
         return None, None, error
 
     try:
-        tx = ctx.web3.eth.get_transaction(tx_hash)
-        block_number: int = tx["blockNumber"]
-        timestamp: Timestamp = ctx.web3.eth.get_block(block_number)["timestamp"]
+        tx = ctx.rpc.get_transaction(tx_hash)
+        block_number = tx["blockNumber"]
+        if block_number is None:  # reported by the explorer, pending on the node
+            return None, None, "rpc-fetch-failed"
+        timestamp = ctx.rpc.get_block(block_number)["timestamp"]
     except Exception:
         return None, None, "rpc-fetch-failed"
     cache_put(ctx.cache, {block_key: str(block_number), time_key: str(timestamp)})

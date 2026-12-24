@@ -1,11 +1,11 @@
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3.types import Timestamp, TxReceipt
 
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.fuses.base import Fuse, FuseAction
 from ipor_fusion.fuses.events import extract_events
-from ipor_fusion.types import Amount, Fee, Liquidity, Tick, TokenId
+from ipor_fusion.types import Amount, Fee, Liquidity, Tick, Timestamp, TokenId
 
 
 class RamsesV2NewPositionFuse(Fuse):
@@ -167,7 +167,7 @@ class RamsesEvents:
 
     @staticmethod
     def extract_new_position_events(
-        receipt: TxReceipt,
+        receipt: RpcReceipt,
     ) -> list[RamsesNewPositionEvent]:
         return extract_events(
             receipt,

@@ -22,7 +22,6 @@ from urllib.request import Request, urlopen
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
 from eth_utils import is_address, keccak, to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion.errors import MorphoApiError
 from ipor_fusion.types import (
@@ -30,6 +29,7 @@ from ipor_fusion.types import (
     ChainId,
     Decimals,
     MorphoBlueMarketId,
+    Timestamp,
     parse_morpho_market_id,
 )
 

@@ -8,12 +8,12 @@ from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.types import BlockIdentifier, Nonce, RPCEndpoint, Timestamp, TxParams
-from web3.utils.address import get_create_address
 
 from ipor_fusion.core.contract import Call, _encode_calldata
 from ipor_fusion.core.fuse_action import FuseAction
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.core.rpc_codec import encode_block
+from ipor_fusion.core.rpc_types import BlockId, TransactionParams
 from ipor_fusion.core.simulation_result import (
     SimulatedCallResult,
     SimulationResult,
@@ -22,10 +22,11 @@ from ipor_fusion.core.simulation_result import (
 from ipor_fusion.errors import (
     BalanceSlotNotFoundError,
     EmptyCallResultError,
+    RpcError,
     SimulationError,
     SimulationRunError,
 )
-from ipor_fusion.types import PlasmaVaultAddress
+from ipor_fusion.types import ZERO_ADDRESS, PlasmaVaultAddress, Timestamp
 
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
@@ -194,32 +195,21 @@ class SimulationObservation(Generic[T_co]):
         return self._call.decode(bytes(result.return_data))
 
 
-def is_simulate_v1_supported(web3: Web3) -> bool:
+def is_simulate_v1_supported(rpc: RpcClient) -> bool:
     """Check whether the connected RPC provider implements `eth_simulateV1`.
 
     Sends a minimal probe payload and inspects the response. Use this to gate
     simulation-based features in production code without raising; for tests,
     prefer `pytest.skip` based on this check.
     """
-    probe = web3.provider.make_request(
-        RPCEndpoint("eth_simulateV1"),
-        [
-            {
-                "blockStateCalls": [
-                    {
-                        "calls": [
-                            {
-                                "to": "0x0000000000000000000000000000000000000000",
-                                "input": "0x",
-                            }
-                        ]
-                    }
-                ]
-            },
-            "latest",
-        ],
-    )
-    return "error" not in probe
+    call = {"to": ZERO_ADDRESS, "input": "0x"}
+    try:
+        rpc.request(
+            "eth_simulateV1", [{"blockStateCalls": [{"calls": [call]}]}, "latest"]
+        )
+    except RpcError:
+        return False
+    return True
 
 
 class VaultSimulator:
@@ -240,10 +230,10 @@ class VaultSimulator:
 
         from ipor_fusion import VaultSimulator, is_simulate_v1_supported
 
-        if not is_simulate_v1_supported(web3):
+        if not is_simulate_v1_supported(rpc):
             raise RuntimeError("provider must implement eth_simulateV1")
 
-        sim = VaultSimulator(web3, vault=VAULT, alpha=ALPHA, block="latest")
+        sim = VaultSimulator(rpc, vault=VAULT, alpha=ALPHA, block="latest")
         ltv_before = sim.observe(aave_pool.get_user_account_data(vault))
         sim.execute([flash_loan_action])
         ltv_after = sim.observe(aave_pool.get_user_account_data(vault))
@@ -262,18 +252,18 @@ class VaultSimulator:
 
     def __init__(
         self,
-        web3: Web3,
+        rpc: RpcClient,
         *,
         vault: PlasmaVaultAddress | None = None,
         alpha: ChecksumAddress | None = None,
-        block: BlockIdentifier = "latest",
+        block: BlockId = "latest",
         validation: bool = False,
         trace_transfers: bool = False,
     ):
-        self._web3 = web3
+        self._rpc = rpc
         self._vault = vault
         self._alpha = alpha
-        self._block: BlockIdentifier = block
+        self._block: BlockId = block
         self._validation = validation
         self._trace_transfers = trace_transfers
         self._blocks: list[_Block] = [_Block()]
@@ -312,7 +302,7 @@ class VaultSimulator:
         """Pinned-block timestamp; cached so multi-block batches stay consistent."""
         if self._baseline_timestamp is None:
             self._baseline_timestamp = int(
-                self._web3.eth.get_block(self._block)["timestamp"]
+                self._rpc.get_block(self._block)["timestamp"]
             )
         return self._baseline_timestamp
 
@@ -485,7 +475,7 @@ class VaultSimulator:
         return self
 
     def add_transaction(
-        self, transaction: TxParams, *, label: str | None = None
+        self, transaction: TransactionParams, *, label: str | None = None
     ) -> VaultSimulator:
         """Queue a complete transaction dict exactly as a signer would receive it,
         e.g. the output of `Call.build_transaction` or `Web3Context.build_transaction`.
@@ -546,7 +536,7 @@ class VaultSimulator:
         if gas is not None and gas <= 0:
             raise ValueError(f"gas must be positive, got {gas}")
         sender = to_checksum_address(from_)
-        predicted_address = get_create_address(sender, Nonce(nonce))
+        predicted_address = _create_address(sender, nonce)
         self._current.calls.append(
             _Call(
                 to=None,
@@ -606,17 +596,15 @@ class VaultSimulator:
         }
         payload = [
             request,
-            self._block if isinstance(self._block, str) else hex(int(self._block)),
+            encode_block(self._block),
         ]
 
-        response = self._web3.provider.make_request(
-            RPCEndpoint("eth_simulateV1"), payload
-        )
-        if "error" in response:
-            err = response["error"]
-            raise SimulationRunError(f"eth_simulateV1 failed: {err}")
+        try:
+            response = self._rpc.request("eth_simulateV1", payload)
+        except RpcError as exc:
+            raise SimulationRunError(f"eth_simulateV1 failed: {exc}") from exc
 
-        result = parse_simulate_response(sources, response.get("result"))
+        result = parse_simulate_response(sources, response)
         for source, call_result in zip(sources, result.calls, strict=True):
             if source.observation is not None:
                 source.observation._result = call_result
@@ -679,8 +667,17 @@ class VaultSimulator:
         return out
 
 
-def _transaction_data(transaction: TxParams) -> bytes | bytearray | str:
-    """The calldata under ``data``, or under ``input``, which `TxParams` does
+def _create_address(sender: ChecksumAddress, nonce: int) -> ChecksumAddress:
+    """The address ``CREATE`` gives: the hash of the RLP list [sender, nonce]."""
+    digits = nonce.to_bytes((nonce.bit_length() + 7) // 8)
+    # RLP writes 1..127 as the byte itself, anything else behind its length.
+    encoded_nonce = digits if 0 < nonce < 0x80 else bytes([0x80 + len(digits)]) + digits
+    items = bytes([0x80 + 20]) + HexBytes(sender) + encoded_nonce
+    return to_checksum_address(keccak(bytes([0xC0 + len(items)]) + items)[-20:])
+
+
+def _transaction_data(transaction: TransactionParams) -> bytes | bytearray | str:
+    """The calldata under ``data``, or under ``input``, which `TransactionParams` does
     not name but a node-shaped transaction carries."""
     if "data" in transaction:
         return transaction["data"]
@@ -691,7 +688,9 @@ def _transaction_data(transaction: TxParams) -> bytes | bytearray | str:
     return data
 
 
-def _serialize_transaction(transaction: TxParams, data: HexBytes) -> _SimulatedCall:
+def _serialize_transaction(
+    transaction: TransactionParams, data: HexBytes
+) -> _SimulatedCall:
     out: _SimulatedCall = {
         "from": to_checksum_address(transaction["from"]),
         "to": to_checksum_address(transaction["to"]),
@@ -755,10 +754,10 @@ def _mapping_key(holder: str, slot: int) -> str:
 
 
 def erc20_balance_slot(
-    web3: Web3,
+    rpc: RpcClient,
     token: ChecksumAddress,
     *,
-    block: BlockIdentifier = "latest",
+    block: BlockId = "latest",
     max_slot: int = 32,
 ) -> int:
     """Find the storage slot of ``token``'s ``balances`` mapping by overriding
@@ -772,7 +771,7 @@ def erc20_balance_slot(
     if max_slot < 0:
         raise ValueError(f"max_slot must be non-negative, got {max_slot}")
 
-    sim = VaultSimulator(web3, block=block)
+    sim = VaultSimulator(rpc, block=block)
     balances: list[SimulationObservation[int]] = []
     for slot in range(max_slot + 1):
         holder = to_checksum_address(

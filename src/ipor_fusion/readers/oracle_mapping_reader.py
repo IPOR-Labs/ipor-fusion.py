@@ -10,7 +10,6 @@ from typing import TypeVar
 from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
-from web3.types import BlockIdentifier
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -20,6 +19,7 @@ from ipor_fusion.core.oracle import (
     PriceOracleMiddlewareManager,
     price_oracle_middleware,
 )
+from ipor_fusion.core.rpc_types import BlockId
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     Amount,
@@ -149,7 +149,7 @@ class OracleMappingReader:
         return self._safe(self._manager.get_configured_assets())
 
     def asset_source_events(
-        self, to_block: BlockIdentifier
+        self, to_block: BlockId
     ) -> list[tuple[int, ChecksumAddress, ChecksumAddress]]:
         """Replay ``AssetPriceSourceUpdated`` logs as ``(block, asset, source)``."""
         logs = self._ctx.get_logs(

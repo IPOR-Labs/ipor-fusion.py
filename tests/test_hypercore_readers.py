@@ -13,13 +13,13 @@ import pytest
 from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import (
     HyperCoreValuationError,
     PlasmaVault,
     UnsupportedContractVersionError,
 )
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.hypercore import (
     HyperCoreActionClass,
     HyperCoreBbo,
@@ -653,7 +653,7 @@ class TestNavIdentity:
                 native_value=XYZ_ACCOUNT_VALUE,
                 xyz_value=-XYZ_ACCOUNT_VALUE,
                 spot_total=0,
-                price=ContractLogicError("no source"),
+                price=ContractRevertError("no source"),
             )
         )
         nav = read_hypercore_nav(ctx, VAULT, MARKET)
@@ -764,7 +764,7 @@ class TestNavIdentity:
     @pytest.mark.parametrize(
         ("price", "match"),
         [
-            (ContractLogicError("no source"), f"prices no {USDC} \\(token 0\\) for"),
+            (ContractRevertError("no source"), f"prices no {USDC} \\(token 0\\) for"),
             ((0, 8), f"prices no {USDC} \\(token 0\\) for"),
             (
                 (((1 << 255) - 1) // XYZ_ACCOUNT_VALUE + 1, 8),
@@ -875,7 +875,7 @@ class TestNavIdentity:
         def failing_native_margin(to: str, data: bytes) -> bytes:
             dex = int.from_bytes(data[:32], "big")
             if to == ACCOUNT_MARGIN_SUMMARY_PRECOMPILE and dex == NATIVE_PERP_DEX:
-                raise ContractLogicError("precompile failed")
+                raise ContractRevertError("precompile failed")
             return handler(to, data)
 
         ctx = _ctx()
@@ -894,7 +894,7 @@ class TestNavIdentity:
     def test_an_unpriced_held_token_raises_like_the_library(self):
         ctx = _ctx()
         ctx.call.side_effect = multicall_aware(
-            _vault_state_handler(price=ContractLogicError("no source"))
+            _vault_state_handler(price=ContractRevertError("no source"))
         )
         with pytest.raises(HyperCoreValuationError, match="prices no"):
             read_hypercore_nav(ctx, VAULT, MARKET)
@@ -915,7 +915,7 @@ class TestNavIdentity:
 
         def failing_spot_balance(to: str, data: bytes) -> bytes:
             if to == SPOT_BALANCE_PRECOMPILE:
-                raise ContractLogicError("precompile failed")
+                raise ContractRevertError("precompile failed")
             return handler(to, data)
 
         ctx = _ctx()
