@@ -15,8 +15,7 @@ from dataclasses import dataclass
 
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.core.contract import _encode_calldata
 from ipor_fusion.core.logs import RawLog
@@ -157,7 +156,7 @@ class MessageV1:
     @property
     def sender_address(self) -> ChecksumAddress:
         (sender,) = decode(["address"], self.sender)
-        return Web3.to_checksum_address(sender)
+        return to_checksum_address(sender)
 
     @property
     def receiver_address(self) -> ChecksumAddress:
@@ -170,7 +169,7 @@ def evm_address(raw: bytes) -> ChecksumAddress:
         raw = raw[12:]
     if len(raw) != 20:
         raise ValueError(f"not an EVM address: 0x{raw.hex()}")
-    return Web3.to_checksum_address(raw)
+    return to_checksum_address(raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,7 +195,7 @@ class CcipMessageSent:
         return cls(
             message_id=MessageId(bytes(topics[3])),
             dest_chain_selector=CcipChainSelector(int.from_bytes(topics[1], "big")),
-            sender=Web3.to_checksum_address(topics[2][12:]),
+            sender=to_checksum_address(topics[2][12:]),
             message=MessageV1.decode(bytes(encoded)),
             encoded_message=bytes(encoded),
         )

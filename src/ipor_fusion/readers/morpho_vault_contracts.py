@@ -10,8 +10,8 @@ from typing import NewType, TypeVar
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress, HexStr
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import BlockNotFound
 from web3.types import BlockIdentifier, LogReceipt, Timestamp
 
@@ -32,20 +32,20 @@ from ipor_fusion.types import (
 # A Vault V2 cap key: keccak256 of the cap's id data.
 VaultV2CapId = NewType("VaultV2CapId", bytes)
 
-SET_IS_ALLOCATOR = bytes(Web3.keccak(text="SetIsAllocator(address,bool)"))
-SET_IS_SENTINEL = bytes(Web3.keccak(text="SetIsSentinel(address,bool)"))
+SET_IS_ALLOCATOR = bytes(keccak(text="SetIsAllocator(address,bool)"))
+SET_IS_SENTINEL = bytes(keccak(text="SetIsSentinel(address,bool)"))
 # Vault V2: an increase names the cap id in topic 1, a decrease (which also
 # indexes its sender) in topic 2; both carry (bytes idData, uint256 cap).
 CAP_ID_TOPIC: Mapping[bytes, int] = {
-    bytes(Web3.keccak(text="IncreaseAbsoluteCap(bytes32,bytes,uint256)")): 1,
-    bytes(Web3.keccak(text="IncreaseRelativeCap(bytes32,bytes,uint256)")): 1,
-    bytes(Web3.keccak(text="DecreaseAbsoluteCap(address,bytes32,bytes,uint256)")): 2,
-    bytes(Web3.keccak(text="DecreaseRelativeCap(address,bytes32,bytes,uint256)")): 2,
+    bytes(keccak(text="IncreaseAbsoluteCap(bytes32,bytes,uint256)")): 1,
+    bytes(keccak(text="IncreaseRelativeCap(bytes32,bytes,uint256)")): 1,
+    bytes(keccak(text="DecreaseAbsoluteCap(address,bytes32,bytes,uint256)")): 2,
+    bytes(keccak(text="DecreaseRelativeCap(address,bytes32,bytes,uint256)")): 2,
 }
 
 
 def checksum(value: str) -> ChecksumAddress:
-    return Web3.to_checksum_address(value)
+    return to_checksum_address(value)
 
 
 def optional_address(value: ChecksumAddress) -> ChecksumAddress | None:
@@ -294,7 +294,7 @@ def logged_caps(logs: Iterable[LogReceipt]) -> dict[VaultV2CapId, bytes]:
             (id_data, _cap) = decode(["bytes", "uint256"], bytes(log["data"]))
         except (DecodingError, OverflowError):
             continue
-        if bytes(Web3.keccak(id_data)) == cap_id:
+        if bytes(keccak(id_data)) == cap_id:
             caps[cap_id] = id_data
     return caps
 

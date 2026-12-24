@@ -5,8 +5,8 @@ from typing import Literal, TypedDict
 from eth_abi import decode, encode
 from eth_abi.exceptions import InsufficientDataBytes
 from eth_typing import ChecksumAddress
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.types import LogReceipt, Timestamp
 
@@ -228,7 +228,7 @@ class AccessManager(ContractWrapper):
         """The id `schedule` and `get_schedule` use for ``caller`` calling
         ``target`` with ``data``, computed offline as the manager does."""
         return ScheduleId(
-            Web3.keccak(encode(["address", "address", "bytes"], [caller, target, data]))
+            keccak(encode(["address", "address", "bytes"], [caller, target, data]))
         )
 
     def schedule(
@@ -410,7 +410,7 @@ class AccessManager(ContractWrapper):
             (raw_role,) = decode(["uint64"], event["topics"][1])
             (raw_account,) = decode(["address"], event["topics"][2])
             role_id = RoleId(raw_role)
-            account = Web3.to_checksum_address(raw_account)
+            account = to_checksum_address(raw_account)
             if predicate(role_id, account):
                 candidates[(role_id, account)] = None
 
@@ -430,7 +430,7 @@ class AccessManager(ContractWrapper):
 
     def _get_grant_role_events(self, ctx: Web3Context) -> list[LogReceipt]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="RoleGranted(uint64,address,uint32,uint48,bool)")
+            keccak(text="RoleGranted(uint64,address,uint32,uint48,bool)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])
@@ -448,7 +448,7 @@ def resolve_access_manager(ctx: Web3Context, vault: ChecksumAddress) -> AccessMa
     (InsufficientDataBytes) or a revert (ContractLogicError).
     Provider/transport errors propagate unchanged.
     """
-    checksum = Web3.to_checksum_address(vault)
+    checksum = to_checksum_address(vault)
     # Same block as the eth_call below, or a pre-deployment pin would pass
     # this guard and get misdiagnosed as "not a vault".
     code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)

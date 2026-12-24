@@ -17,8 +17,7 @@ import requests
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import (
     BadFunctionCallOutput,
     ContractLogicError,
@@ -84,16 +83,16 @@ ORACLE_PRICE_SCALE = 10**36
 # balance fuse (`AaveV3FuseReader.pool`); this map is only the fallback of
 # `fetch_vault_lending_health` for callers that pass no `aave_pools`.
 AAVE_V3_POOL: dict[ChainId, ChecksumAddress] = {
-    ChainId(1): Web3.to_checksum_address(
+    ChainId(1): to_checksum_address(
         "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"
     ),  # Ethereum
-    ChainId(42161): Web3.to_checksum_address(
+    ChainId(42161): to_checksum_address(
         "0x794a61358D6845594F94dc1DB02A252b5b4814aD"
     ),  # Arbitrum
-    ChainId(8453): Web3.to_checksum_address(
+    ChainId(8453): to_checksum_address(
         "0xA238Dd80C259a72e81d7e4664a9801593F98d1c5"
     ),  # Base
-    ChainId(10): Web3.to_checksum_address(
+    ChainId(10): to_checksum_address(
         "0x794a61358D6845594F94dc1DB02A252b5b4814aD"
     ),  # Optimism
 }
@@ -560,9 +559,7 @@ def _pool_borrow_vaults(
     """``borrowVault0`` and ``borrowVault1`` of ``IEulerV2Swap.StaticParams``,
     zero (a supply-only pool) left out."""
     _, _, vault0, vault1, _, _ = value
-    return tuple(
-        Web3.to_checksum_address(v) for v in (vault0, vault1) if int(v, 16) != 0
-    )
+    return tuple(to_checksum_address(v) for v in (vault0, vault1) if int(v, 16) != 0)
 
 
 def _static_params_call(pool: ChecksumAddress) -> Call[tuple[ChecksumAddress, ...]]:
@@ -854,7 +851,7 @@ def _aave_v4_spokes(substrates: list[bytes]) -> list[ChecksumAddress]:
     for sub in substrates:
         info = decode_substrate(sub, market_id=IporFusionMarkets.AAVE_V4)
         if info.type_label == "AAVE_V4_RESERVE" and info.address:
-            spokes[Web3.to_checksum_address(info.address)] = None
+            spokes[to_checksum_address(info.address)] = None
     return list(spokes)
 
 

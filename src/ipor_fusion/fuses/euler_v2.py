@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.fuses.base import Fuse, FuseAction, _validate_not_zero_address
 from ipor_fusion.types import Amount, EulerSubAccountId, parse_checksum_address
@@ -39,7 +39,7 @@ def _sub_account_address(
     plasma_vault: ChecksumAddress, sub_account_id: EulerSubAccountId
 ) -> ChecksumAddress:
     vault = int(parse_checksum_address(plasma_vault), 16)
-    return Web3.to_checksum_address(f"0x{vault ^ sub_account_id:040x}")
+    return to_checksum_address(f"0x{vault ^ sub_account_id:040x}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +81,7 @@ class EulerV2Substrate:
                 "either kind with decode_euler_v2_substrate"
             )
         return cls(
-            euler_vault=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            euler_vault=to_checksum_address(f"0x{word >> 96:040x}"),
             is_collateral=bool(word >> 88 & 0x01),
             can_borrow=bool(word >> 80 & 0x01),
             sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
@@ -141,7 +141,7 @@ class EulerV2SwapPoolSubstrate:
                 "with decode_euler_v2_substrate"
             )
         return cls(
-            pool=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            pool=to_checksum_address(f"0x{word >> 96:040x}"),
             sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
         )
 

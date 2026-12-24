@@ -8,7 +8,7 @@ from eth_abi import decode as abi_decode
 from eth_abi import is_encodable_type
 from eth_abi.grammar import normalize
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3 import Web3
 from web3.exceptions import TimeExhausted, Web3RPCError
 from web3.types import Nonce, RPCResponse, TxParams, TxReceipt
@@ -114,7 +114,7 @@ def _format_arg(abi_type: str, value: object) -> str:
             )
         )
     if abi_type == "address" and isinstance(value, str):
-        return Web3.to_checksum_address(value)
+        return to_checksum_address(value)
     if isinstance(value, (bytes, bytearray)):
         return f"0x{bytes(value).hex()}"
     if isinstance(value, bool):

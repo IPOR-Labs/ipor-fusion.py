@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -101,9 +101,9 @@ def _reserve_tokens_decoder(value: _ReserveData) -> AaveV3ReserveTokens:
     stable_debt_token = value[9]
     variable_debt_token = value[10]
     return AaveV3ReserveTokens(
-        a_token=Web3.to_checksum_address(a_token),
-        stable_debt_token=Web3.to_checksum_address(stable_debt_token),
-        variable_debt_token=Web3.to_checksum_address(variable_debt_token),
+        a_token=to_checksum_address(a_token),
+        stable_debt_token=to_checksum_address(stable_debt_token),
+        variable_debt_token=to_checksum_address(variable_debt_token),
     )
 
 
@@ -114,7 +114,7 @@ class AaveV3PoolAddressesProvider(ContractWrapper):
         return self._view(
             "getPool()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
 
@@ -132,7 +132,7 @@ class AaveV3FuseReader(ContractWrapper):
         return self._view(
             "AAVE_V3_POOL_ADDRESSES_PROVIDER()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def read_pool(self, ctx: Web3Context) -> ChecksumAddress:

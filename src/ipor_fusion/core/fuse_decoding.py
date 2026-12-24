@@ -7,8 +7,7 @@ from dataclasses import dataclass
 
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse import Fuse
@@ -62,7 +61,7 @@ def decode_execute_calldata(data: bytes) -> list[FuseAction]:
     except (DecodingError, OverflowError) as exc:
         raise ValueError(f"{signature} calldata does not decode: {exc}") from exc
     return [
-        FuseAction(fuse=FuseAddress(Web3.to_checksum_address(fuse)), data=bytes(call))
+        FuseAction(fuse=FuseAddress(to_checksum_address(fuse)), data=bytes(call))
         for fuse, call in actions
     ]
 

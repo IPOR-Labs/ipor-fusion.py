@@ -28,8 +28,7 @@ from enum import IntEnum
 from typing import ClassVar
 
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.fuse import Fuse, _substrate_address_bytes
@@ -102,7 +101,7 @@ class CrosschainSubstrateLib:
         return CrosschainSubstrate(
             substrate_type=CrosschainSubstrateType(raw[0]),
             chain_id=ChainId(int.from_bytes(raw[1:12], "big")),
-            substrate_address=Web3.to_checksum_address(raw[12:]),
+            substrate_address=to_checksum_address(raw[12:]),
         )
 
     @classmethod

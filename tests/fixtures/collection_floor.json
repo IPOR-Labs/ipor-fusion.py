@@ -254,11 +254,12 @@
     ]
   },
   "tests/test_sdk_layering.py": {
-    "min_items": 23,
+    "min_items": 24,
     "functions": [
       "test_core_imports_neither_fuses_nor_crosschain",
       "test_core_modules_import_without_the_cli_layer",
-      "test_mcp_server_loads_only_the_cli_config"
+      "test_mcp_server_loads_only_the_cli_config",
+      "test_web3_is_only_the_transport"
     ]
   },
   "tests/test_solidity_mirrors.py": {
