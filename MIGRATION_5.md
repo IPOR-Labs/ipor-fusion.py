@@ -1,8 +1,9 @@
 # Migrating to ipor-fusion 5.0
 
 5.0 replaces web3 with the SDK's own JSON-RPC client, `RpcClient`, and no longer
-installs web3. Code that only builds a context with `Web3Context.from_url` and runs
-wrappers on it needs no change, except in its `except` clauses.
+installs web3. `eth-account` moves to the `signer` extra. Code that only builds a
+context with `Web3Context.from_url` and runs wrappers on it needs no change, except in
+its `except` clauses and, if it passes a `private_key`, in what it installs.
 
 > **An `except` clause that names a web3 exception stops matching without an
 > error.** `except Web3RPCError` still imports where web3 is installed, and never
@@ -10,7 +11,9 @@ wrappers on it needs no change, except in its `except` clauses.
 
 ## Checklist
 
-1. If your own code imports web3, declare it in your own dependencies.
+1. If you pass a `private_key`, install `ipor-fusion[signer]`; without it the
+   `Web3Context` constructor raises `ImportError`. If your own code imports web3 or
+   `eth_account`, declare that package in your own dependencies.
 2. Replace web3 exceptions around SDK calls ([Exceptions](#exceptions)).
 3. Replace `ctx.web3` with `ctx.rpc` ([The client](#the-client)).
 4. Replace `Web3Context(web3, ...)`, `VaultSimulator(web3, ...)` and other calls that

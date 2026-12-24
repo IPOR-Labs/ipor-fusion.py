@@ -33,9 +33,10 @@ classifiers = [
 ]
 dependencies = [
     "certifi>=2026.10.19",
-    "eth-account>=0.13,<1",
     "eth-typing>=6.0.0,<7",
     "eth-abi>=5.1.0,<6",
+    # The backend of `eth_utils.keccak`, which installs none itself.
+    "eth-hash[pycryptodome]>=0.7,<1",
     "eth-utils>=6.0.0,<7",
     "hexbytes>=1.2.0,<2",
     "requests>=2.31.0,<3",
@@ -44,6 +45,7 @@ dependencies = [
 
 [project.optional-dependencies]
 cli = ["click>=8.0,<9", "requests>=2.31.0,<3", "pydantic>=2.10,<3"]
+signer = ["eth-account>=0.13,<1"]
 mcp = ["mcp[cli]>=1.0,<2", "click>=8.0,<9", "requests>=2.31.0,<3", "pydantic>=2.10,<3"]
 
 [project.urls]
@@ -64,6 +66,7 @@ dev = [
     "ruff>=0.14,<1",
     "pyright==1.1.411",
     "hypothesis==6.170.15",
+    "packaging>=24.0",
     # The reference `RpcClient` is tested against.
     "web3>=7.7.0,<8",
 ]

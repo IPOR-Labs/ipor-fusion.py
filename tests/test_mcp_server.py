@@ -215,7 +215,7 @@ class TestGuide:
         assert "fusion://invariants" in text
         assert "fusion://quickstart" in text
         assert "read-only" in text
-        assert "pip install ipor-fusion" in text
+        assert "pip install 'ipor-fusion[signer]'" in text
 
     def test_deploy_prompt_sends_the_agent_to_the_quickstart(self):
         result = asyncio.run(

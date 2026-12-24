@@ -74,7 +74,7 @@ alt="Release">
 
 > **Upgrading from 4.x?** 5.0 replaces web3 with the SDK's own `RpcClient`:
 > `ctx.web3` is `ctx.rpc`, and an `except` clause that names a web3 exception no
-> longer catches anything the SDK raises. See
+> longer catches anything the SDK raises. A `private_key` needs the `signer` extra. See
 > [MIGRATION_5.md](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/MIGRATION_5.md).
 
 > **Upgrading from 3.x?** 4.0 breaks 3.x SDK code at run time: wrappers are
@@ -90,8 +90,12 @@ alt="Release">
 ### Install
 
 ```bash
-pip install ipor-fusion
+pip install 'ipor-fusion[signer]'
 ```
+
+The `signer` extra installs `eth-account`, which signs with a private key. Reading,
+simulating and building calldata or transactions for an external signer need only
+`pip install ipor-fusion`.
 
 ### Connect and execute
 
@@ -380,6 +384,7 @@ Reverts on the deploy-and-configure path, keyed by selector so a failed transact
 | `0x9996b315` | `AddressEmptyCode(address)` | `execute()` touched a market with no balance fuse | `add_balance_fuse(market_id, balance_fuse)` before the first `execute` on that market |
 | `0x4bf4de4e` | `HandlerNotFound()` | A protocol called back into the vault during `execute()` (a flash loan) and no handler is registered for its address and selector | `update_callback_handler(handler, sender, selector)` before the first `execute` that triggers the callback |
 | `0x068ca9d8` | `AccessManagedUnauthorized(address)` | The caller lacks the role the function requires: `FUSE_MANAGER` for `add_fuses`, `grant_market_substrates`, `add_balance_fuse`, `update_callback_handler`; `ALPHA` for `execute`; `WHITELIST` for `deposit` and `mint` on a private vault | Check first with `AccessManager.can_call(caller, target, selector).call(ctx)` (a closed target or a missing role answers `immediate=False, delay=0`; a role with an execution delay answers its `delay`). `AccessManager.grant_role(role, account, Period(0))` from the role's admin (`OWNER` grants `ATOMIST`, `ATOMIST` grants the rest); for a reverting `deposit`, whitelist the depositor or convert the vault to public |
+| `ImportError: A private key requires extra dependencies.` | SDK, building a `Web3Context` | `private_key=` without the `signer` extra | `pip install 'ipor-fusion[signer]'` |
 | `ValueError: Private key required for sending transactions` | SDK, before any transaction | `.send(ctx)` on a `Web3Context` without a key | `Web3Context.from_url(url, private_key=...)` or `Web3Context(RpcClient(url), chain_id, signer=..., private_key=...)` |
 | `TransactionOutcomeUnknown`, `TransactionTimeout` | SDK, after the transaction was posted | The post or the receipt wait failed, or the node's answer to the post does not say what became of it (a timeout, "transaction not found", no JSON-RPC); the transaction may still land | Look up `exc.tx_hash` with `ctx.rpc.get_transaction_receipt` (or compare the signer's nonce) before sending again; a resend with `nonce=exc.nonce` lets at most one of them land, and while the first is pending a node typically accepts it only at higher fees |
 | `TransactionRejected` | SDK, the node's answer to the post | The node answered the post with an error, usually a refusal ("nonce too low", "insufficient funds"); also an `RpcResponseError`, with the answer in `exc.message`, `exc.code` and `exc.data`. A node without the method raises `RpcMethodUnavailableError`; an "already known" answer is no error, `send` waits for the receipt | Look up `exc.tx_hash` first: a gateway may answer with an error after forwarding the post, or "nonce too low" after its repeat landed. If it did not land, fix the cause and send again |
@@ -627,7 +632,7 @@ with an override:
 ```toml
 [project]
 dependencies = [
-    "ipor-fusion>=4.2,<5",
+    "ipor-fusion>=4.2,<6",
     "hyperliquid-python-sdk==0.24.0",
 ]
 

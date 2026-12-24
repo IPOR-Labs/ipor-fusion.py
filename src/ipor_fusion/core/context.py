@@ -5,8 +5,8 @@ import logging
 import re
 import threading
 import time
+from typing import TYPE_CHECKING
 
-from eth_account import Account
 from eth_typing import ChecksumAddress, HexStr
 from eth_utils import encode_hex, to_checksum_address
 from hexbytes import HexBytes
@@ -44,6 +44,9 @@ from ipor_fusion.errors import (
 )
 from ipor_fusion.types import ChainId, Nonce, TxHash, parse_tx_hash
 
+if TYPE_CHECKING:
+    from eth_account import Account
+
 _SEND_CONNECT_ATTEMPTS = 3
 _SEND_CONNECT_BACKOFF_S = 0.25
 _OUTCOME_UNKNOWN = "Transaction outcome unknown; look up tx_hash before sending again"
@@ -79,9 +82,25 @@ def _no_connection_made(exc: Exception) -> bool:
 _logger = logging.getLogger(__name__)
 
 
+def _load_account() -> type[Account]:
+    """eth-account's ``Account``, which only the ``signer`` extra installs."""
+    try:
+        from eth_account import Account
+    except ImportError as exc:
+        raise ImportError(
+            "A private key requires extra dependencies. "
+            "Install with: pip install 'ipor-fusion[signer]'"
+        ) from exc
+    return Account
+
+
 class Web3Context:
     """A chain read through one `RpcClient`, with signing and dispatch of
-    transactions."""
+    transactions.
+
+    ``private_key`` needs the ``signer`` extra; without it the constructor raises
+    ``ImportError``. Reads, and transactions built for an external ``signer``, do not.
+    """
 
     DEFAULT_TRANSACTION_MAX_PRIORITY_FEE = 2_000_000_000
     GAS_PRICE_MARGIN = 25
@@ -129,11 +148,14 @@ class Web3Context:
         self._default_block: BlockId = "latest"
         self._signer: ChecksumAddress | None = None
 
+        # Loaded for any key, so a missing extra fails here and not in `send`.
+        account_type = _load_account() if private_key else None
         if signer:
             self._signer = signer
-        elif private_key:
-            account = Account.from_key(private_key)
-            self._signer = to_checksum_address(account.address)
+        elif account_type is not None:
+            self._signer = to_checksum_address(
+                account_type.from_key(private_key).address
+            )
 
     @property
     def rpc(self) -> RpcClient:
@@ -312,7 +334,7 @@ class Web3Context:
         if not self._private_key or not self._signer:
             raise ValueError("Private key required for sending transactions")
         transaction = self.build_transaction(to, data, nonce=nonce)
-        signed_tx = Account.sign_transaction(transaction, self._private_key)
+        signed_tx = _load_account().sign_transaction(transaction, self._private_key)
         tx_hash = parse_tx_hash(signed_tx.hash)
         sent_nonce = transaction["nonce"]
         self._post_raw_transaction(signed_tx.raw_transaction, tx_hash, sent_nonce)

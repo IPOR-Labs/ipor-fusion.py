@@ -187,6 +187,10 @@ checkout's default profile), the pending reader included.
   (`tests/test_sdk_layering.py`), which is a dev dependency the tests compare it
   with. A node method the SDK starts to need is added to `RpcClient`, with its
   answer in `tests/test_rpc_differential.py`.
+- The library runs on `[project] dependencies` alone. `eth-account` is the `signer`
+  extra, imported only when a context gets a private key, and
+  `tests/test_runtime_dependencies.py` imports and uses the package with everything
+  outside its declared dependencies blocked.
 - Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
   resolution from a package index in the project (`uv lock`, `uv add`, the build
   requirements of `uv build`) take only artifacts uploaded at least 14 days earlier, and refuse an
