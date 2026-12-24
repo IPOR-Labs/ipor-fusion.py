@@ -61,6 +61,7 @@ class RpcBlock(TypedDict):
     gasLimit: int
     gasUsed: int
     miner: ChecksumAddress
+    extraData: NotRequired[HexBytes]
     transactions: list[HexBytes]
     baseFeePerGas: NotRequired[int]
 
