@@ -4,14 +4,14 @@ before the delay, and runs through the manager after it. Skipped without an
 archive ``BASE_PROVIDER_URL`` that serves ``eth_simulateV1``."""
 
 from _live import archive_context
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import AccessManager, PlasmaVault, Shares, VaultSimulator
 from ipor_fusion.types import parse_plasma_vault_address
 
 VAULT = parse_plasma_vault_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
 # Holds the vault's ATOMIST role with a three-day execution delay.
-ATOMIST = Web3.to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
+ATOMIST = to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
 BLOCK = 52973779
 NEW_CAP = Shares(10**30)
 

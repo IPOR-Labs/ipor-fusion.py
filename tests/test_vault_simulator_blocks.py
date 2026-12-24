@@ -11,15 +11,14 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address, to_hex
 
 from ipor_fusion import FuseAction, SimulationRunError, VaultSimulator
 from ipor_fusion.core.contract import Call
 
-VAULT = Web3.to_checksum_address("0x" + "11" * 20)
-ALPHA = Web3.to_checksum_address("0x" + "22" * 20)
-PAYER = Web3.to_checksum_address("0x" + "33" * 20)
+VAULT = to_checksum_address("0x" + "11" * 20)
+ALPHA = to_checksum_address("0x" + "22" * 20)
+PAYER = to_checksum_address("0x" + "33" * 20)
 BASELINE = 1_790_000_000
 
 
@@ -256,9 +255,7 @@ def test_deploy_contract_serializes_creation_and_predicts_address():
     )
     result = sim.run()
 
-    assert deployed == Web3.to_checksum_address(
-        "0x729683F8328f2FEA0d38FDCd26fad9fD8A07c876"
-    )
+    assert deployed == to_checksum_address("0x729683F8328f2FEA0d38FDCd26fad9fD8A07c876")
     (entry,) = _sent_blocks(provider)
     (call,) = entry["calls"]
     assert call == {
@@ -313,7 +310,7 @@ def test_deploy_contract_rejects_invalid_input(kwargs, message):
         sim.deploy_contract(**params)
 
 
-TOKEN = Web3.to_checksum_address("0x" + "aa" * 20)
+TOKEN = to_checksum_address("0x" + "aa" * 20)
 PROBE = 0x1234_5678_9ABC
 
 
@@ -334,7 +331,7 @@ class FiatTokenProvider(RecordingProvider):
         for block in params[0]["blockStateCalls"]:
             diff = block.get("stateOverrides", {}).get(TOKEN, {}).get("stateDiff", {})
             for call in block["calls"]:
-                holder = Web3.to_checksum_address("0x" + call["input"][-40:])
+                holder = to_checksum_address("0x" + call["input"][-40:])
                 value = int(diff.get(_mapping_key(holder, 9), "0x0"), 16)
                 results.append(
                     {
@@ -558,7 +555,7 @@ def test_add_transaction_failure_marks_the_run_unsuccessful():
     assert not result.all_success
 
 
-_NOPE = Web3.to_hex(
+_NOPE = to_hex(
     function_signature_to_4byte_selector("Error(string)") + encode(["string"], ["nope"])
 )
 
@@ -659,7 +656,7 @@ _REQUEST_FIXTURE = Path(__file__).parent / "fixtures" / "simulate_v1_request.jso
 def test_a_rich_run_sends_the_pinned_request_bytes():
     """Every queuing and override path, serialized: the eth_simulateV1 request
     is pinned byte for byte, key order included."""
-    token = Web3.to_checksum_address("0x" + "44" * 20)
+    token = to_checksum_address("0x" + "44" * 20)
     slot_1, slot_2, word = "0x" + "01" * 32, "0x" + "02" * 32, "0x" + "ff" * 32
     web3 = MagicMock()
     web3.provider = RecordingProvider()

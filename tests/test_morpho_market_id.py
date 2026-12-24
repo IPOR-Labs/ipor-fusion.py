@@ -1,7 +1,7 @@
 import pytest
+from eth_utils import to_checksum_address
 from hypothesis import example, given
 from hypothesis import strategies as st
-from web3 import Web3
 
 from ipor_fusion.fuses.morpho import (
     MorphoBorrowFuse,
@@ -15,7 +15,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
 )
 from ipor_fusion.types import Amount, MorphoBlueMarketId, parse_morpho_market_id
 
-_ADDRESS = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
+_ADDRESS = to_checksum_address("0x1111111111111111111111111111111111111111")
 _SUPPLY = MorphoSupplyFuse(_ADDRESS)
 _BORROW = MorphoBorrowFuse(_ADDRESS)
 _COLLATERAL = MorphoCollateralFuse(_ADDRESS)

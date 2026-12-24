@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 from eth_abi import decode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import decode_substrate
 from ipor_fusion.hypercore import (
@@ -25,7 +24,7 @@ OFFICIAL = json.loads(
     (Path(__file__).parent / "fixtures" / "hypercore_official.json").read_text()
 )
 VAULT = PlasmaVaultAddress(
-    Web3.to_checksum_address("0x532960128293Ed8d724938119E9Cda95732af3a0")
+    to_checksum_address("0x532960128293Ed8d724938119E9Cda95732af3a0")
 )
 SEND_ASSET = "enterSendAsset((address,uint32,uint32,uint64,uint64))"
 ORDER = "enter((uint32,bool,uint64,uint64,bool,uint8,uint128))"
@@ -63,7 +62,7 @@ def test_clone_calldata_names_the_simulation_owner(load_example):
         ["string", "string", "address", "uint256", "address", "uint256"], data[4:]
     )
     assert (asset, delay, package) == (mod.HYPEREVM_USDC.lower(), 0, 0)
-    assert Web3.to_checksum_address(owner) == mod.OWNER
+    assert to_checksum_address(owner) == mod.OWNER
     assert symbol == "ipUSDChc" and "HyperCore" in name
 
 
@@ -177,7 +176,7 @@ def test_core_to_evm_amount_keeps_the_reserve_and_evm_precision(
 
 
 def _usdc_info(extra_decimals: int) -> HyperCoreTokenInfo:
-    zero = Web3.to_checksum_address("0x" + "00" * 20)
+    zero = to_checksum_address("0x" + "00" * 20)
     return HyperCoreTokenInfo("USDC", (), 0, zero, zero, 8, 8, extra_decimals)
 
 

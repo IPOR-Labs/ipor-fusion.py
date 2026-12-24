@@ -15,6 +15,7 @@ from types import ModuleType
 import pytest
 from _simulation_fakes import simulated_call, simulation_result
 from eth_abi.abi import decode
+from eth_utils import keccak, to_checksum_address
 from test_examples_vaults import Loader
 from test_simulate_crosschain_hyperevm import (
     ARBITRUM_FUSION_FACTORY,
@@ -31,7 +32,6 @@ from test_simulate_crosschain_hyperevm import (
     TOKEN_GAS_LIMIT,
     USDC,
 )
-from web3 import Web3
 
 from ipor_fusion.core import FusionFactory
 from ipor_fusion.crosschain import CrosschainSubstrateLib, CrosschainSubstrateType
@@ -62,8 +62,8 @@ REGISTRY_LIBRARIES = {
     "CrosschainVaultActionLib": "0x385Aa46Dd127b6976B5803CFB448662647E3B6fC",
     "CcipDispatcherLib": "0x75E4311Bf1fe29673F690df34Db0e5f29FDf2566",
 }
-EXECUTOR = Web3.to_checksum_address("0x85Be2f2d0a0b4491b66FE132aeAA683BE691acD1")
-SPOKE_VAULT = Web3.to_checksum_address("0x532960128293Ed8d724938119E9Cda95732af3a0")
+EXECUTOR = to_checksum_address("0x85Be2f2d0a0b4491b66FE132aeAA683BE691acD1")
+SPOKE_VAULT = to_checksum_address("0x532960128293Ed8d724938119E9Cda95732af3a0")
 
 
 class TestCrosschainCcipUsdcArbitrumHyperevm:
@@ -104,9 +104,9 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
 
     def test_addresses_match_the_registry(self) -> None:
         for name, address in REGISTRY.items():
-            assert getattr(self.mod, name) == Web3.to_checksum_address(address), name
+            assert getattr(self.mod, name) == to_checksum_address(address), name
         assert {name: address for _, name, address in self.mod.RELEASE_LIBRARIES} == {
-            name: Web3.to_checksum_address(address)
+            name: to_checksum_address(address)
             for name, address in REGISTRY_LIBRARIES.items()
         }
         assert self.mod.ARBITRUM_FUSION_FACTORY == ARBITRUM_FUSION_FACTORY
@@ -182,7 +182,7 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
         assert flags[0::2] == ["--libraries"] * len(CORE_LIBRARIES)
         assert flags[1::2] == [
             f"{contract.source}:{contract.name}:"
-            + Web3.to_checksum_address(REGISTRY_LIBRARIES[contract.name])
+            + to_checksum_address(REGISTRY_LIBRARIES[contract.name])
             for contract in CORE_LIBRARIES
         ]
 
@@ -223,7 +223,7 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
     def test_routes(self) -> None:
         route = self.mod.factory_route(self.mod.HYPEREVM_CCIP_SELECTOR, 7)
         assert route.peer == self.mod.CCIP_FACTORY
-        assert route.fee_token == Web3.to_checksum_address("0x" + "00" * 20)
+        assert route.fee_token == to_checksum_address("0x" + "00" * 20)
         assert (route.message_gas_limit, route.token_gas_limit, route.max_fee) == (
             self.mod.MESSAGE_GAS_LIMIT,
             self.mod.TOKEN_GAS_LIMIT,
@@ -258,7 +258,7 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
         assert bytes.fromhex("6e553f65") in selectors
         assert bytes.fromhex("ba087652") in selectors
         update_markets_balances = bytes(
-            Web3.keccak(text="updateMarketsBalances(uint256[])")[:4]
+            keccak(text="updateMarketsBalances(uint256[])")[:4]
         )
         assert update_markets_balances not in selectors
 
@@ -268,7 +268,7 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
         vault, amount_sd, min_shares = decode(
             ["address", "uint256", "uint256"], deposit.action_data
         )
-        assert (Web3.to_checksum_address(vault), amount_sd, min_shares) == (
+        assert (to_checksum_address(vault), amount_sd, min_shares) == (
             SPOKE_VAULT,
             1_000_000,
             0,
@@ -278,7 +278,7 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
         vault, shares, min_assets = decode(
             ["address", "uint256", "uint256"], redeem.action_data
         )
-        assert (Web3.to_checksum_address(vault), shares, min_assets) == (
+        assert (to_checksum_address(vault), shares, min_assets) == (
             SPOKE_VAULT,
             42,
             0,

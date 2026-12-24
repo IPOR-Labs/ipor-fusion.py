@@ -3,7 +3,7 @@ import logging
 from _simulate import assert_all_success
 from addresses import ETHEREUM_USDC
 from constants import ETHEREUM_MORPHO_SUPPLY_FUSE
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -17,8 +17,8 @@ from ipor_fusion.types import Amount, ChainId, MorphoBlueMarketId
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-VAULT = Web3.to_checksum_address("0x43Ee0243eA8CF02f7087d8B16C8D2007CC9c7cA2")
-ALPHA = Web3.to_checksum_address("0x6d3BE3f86FB1139d0c9668BD552f05fcB643E6e6")
+VAULT = to_checksum_address("0x43Ee0243eA8CF02f7087d8B16C8D2007CC9c7cA2")
+ALPHA = to_checksum_address("0x6d3BE3f86FB1139d0c9668BD552f05fcB643E6e6")
 MARKET_ID = MorphoBlueMarketId(
     "3a85e619751152991742810df6ec69ce473daef99e28a64ab2340d7b7ccfee49"
 )
@@ -68,7 +68,7 @@ def test_simulate_revert_surfaces_reason(web3_eth):
     morpho = MorphoSupplyFuse(ETHEREUM_MORPHO_SUPPLY_FUSE)
     supply_action = morpho.supply(market_id=MARKET_ID, amount=SUPPLY_AMOUNT)
 
-    not_alpha = Web3.to_checksum_address("0x000000000000000000000000000000000000dEaD")
+    not_alpha = to_checksum_address("0x000000000000000000000000000000000000dEaD")
     sim = VaultSimulator(
         web3=web3_eth, vault=VAULT, alpha=not_alpha, block=hex(PINNED_BLOCK)
     )

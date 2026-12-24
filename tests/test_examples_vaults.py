@@ -15,8 +15,12 @@ from types import ModuleType
 import pytest
 from _simulation_fakes import simulated_call, simulation_result
 from eth_abi.abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    keccak,
+    to_checksum_address,
+    to_hex,
+)
 
 from ipor_fusion import CUSTOM_ERRORS
 from ipor_fusion.core import FusionFactory
@@ -89,7 +93,7 @@ class _ExampleOfflineChecks:
         # silent drift away from the canonical deployments fails here, not only
         # at simulation time (where add_fuses accepts any address).
         for name, address in self.canonical_addresses.items():
-            assert getattr(self.mod, name) == Web3.to_checksum_address(address)
+            assert getattr(self.mod, name) == to_checksum_address(address)
 
 
 class TestSimpleAaveV3SupplyBase(_ExampleOfflineChecks):
@@ -111,7 +115,7 @@ class TestSimpleAaveV3SupplyBase(_ExampleOfflineChecks):
         asset, amount, e_mode = decode(
             ["address", "uint256", "uint256"], action.data[4:]
         )
-        assert Web3.to_checksum_address(asset) == self.mod.BASE_USDC
+        assert to_checksum_address(asset) == self.mod.BASE_USDC
         assert amount == 999_000_000
         assert e_mode == 256
 
@@ -146,7 +150,7 @@ class TestAdvancedEulerV2CreditMarketBase(_ExampleOfflineChecks):
         for s in substrates:
             assert len(s) == 32
             val = int.from_bytes(s, "big")
-            vault = Web3.to_checksum_address(f"0x{(val >> 96) & ((1 << 160) - 1):040x}")
+            vault = to_checksum_address(f"0x{(val >> 96) & ((1 << 160) - 1):040x}")
             decoded[vault] = {
                 "is_collateral": (val >> 88) & 0xFF,
                 "can_borrow": (val >> 80) & 0xFF,
@@ -231,7 +235,7 @@ class TestAdvancedEulerV2CreditMarketBase(_ExampleOfflineChecks):
             assert action.data[:4] == function_signature_to_4byte_selector(signature)
             tuple_type = signature[signature.index("(") + 1 : -1]
             (decoded_tuple,) = decode([tuple_type], action.data[4:])
-            assert Web3.to_checksum_address(decoded_tuple[0]) == vault
+            assert to_checksum_address(decoded_tuple[0]) == vault
             assert decoded_tuple[1:] == tail
 
 
@@ -256,8 +260,8 @@ def test_euler_account_is_vault_xor_sub_account(
     load_example: Loader, filename: str
 ) -> None:
     mod = load_example(filename)
-    clear = Web3.to_checksum_address("0x000000000000000000000000000000000000ff00")
-    flipped = Web3.to_checksum_address("0x000000000000000000000000000000000000ff01")
+    clear = to_checksum_address("0x000000000000000000000000000000000000ff00")
+    flipped = to_checksum_address("0x000000000000000000000000000000000000ff01")
     # XOR with SUB_ACCOUNT (0x01) flips the low bit both ways; OR, AND-NOT,
     # + 1 and - 1 each fail one of the two directions.
     assert mod._euler_account(clear) == flipped
@@ -296,7 +300,7 @@ def test_euler_account_refuses_substrates_off_the_actions_sub_account(
             ),
         ]
     monkeypatch.setattr(mod, builder, lambda: substrates)
-    vault = Web3.to_checksum_address("0x000000000000000000000000000000000000ff00")
+    vault = to_checksum_address("0x000000000000000000000000000000000000ff00")
     with pytest.raises(
         AssertionError, match=rf"sub-accounts {named}, the actions use 1"
     ):
@@ -305,7 +309,7 @@ def test_euler_account_refuses_substrates_off_the_actions_sub_account(
 
 def _substrate_address(substrate: bytes) -> str:
     """Checksummed address out of a market-50 address substrate's low 20 bytes."""
-    return Web3.to_checksum_address(substrate[12:])
+    return to_checksum_address(substrate[12:])
 
 
 # The operation fuse's enter/exit payload, decoded once for every test that
@@ -425,21 +429,19 @@ class TestExternalStateMarginLegBase(_ExampleOfflineChecks):
         signature = f"enter({_OPERATION_TUPLE})"
         assert action.data[:4] == function_signature_to_4byte_selector(signature)
         (asset, amount, balance_account, actions) = _decode_operation(action)
-        assert Web3.to_checksum_address(asset) == self.mod.BASE_USDC
+        assert to_checksum_address(asset) == self.mod.BASE_USDC
         assert amount == _TEST_AMOUNT
-        assert (
-            Web3.to_checksum_address(balance_account) == self.mod.VENUE_BALANCE_ACCOUNT
-        )
+        assert to_checksum_address(balance_account) == self.mod.VENUE_BALANCE_ACCOUNT
         # Exactly one action, and it must move the *whole* amount off the
         # executor: anything left behind fails the custodians' dust check.
         assert len(actions) == 1
         (target, data) = actions[0]
-        assert Web3.to_checksum_address(target) == self.mod.BASE_USDC
+        assert to_checksum_address(target) == self.mod.BASE_USDC
         assert data[:4] == function_signature_to_4byte_selector(
             "transfer(address,uint256)"
         )
         (to, forwarded) = decode(["address", "uint256"], data[4:])
-        assert Web3.to_checksum_address(to) == self.mod.VENUE_DEPOSIT_ADDRESS
+        assert to_checksum_address(to) == self.mod.VENUE_DEPOSIT_ADDRESS
         assert forwarded == amount
 
     def test_exit_action_pulls_back_with_no_actions(self) -> None:
@@ -450,11 +452,9 @@ class TestExternalStateMarginLegBase(_ExampleOfflineChecks):
         signature = f"exit({_OPERATION_TUPLE})"
         assert action.data[:4] == function_signature_to_4byte_selector(signature)
         (asset, amount, balance_account, actions) = _decode_operation(action)
-        assert Web3.to_checksum_address(asset) == self.mod.BASE_USDC
+        assert to_checksum_address(asset) == self.mod.BASE_USDC
         assert amount == _TEST_AMOUNT
-        assert (
-            Web3.to_checksum_address(balance_account) == self.mod.VENUE_BALANCE_ACCOUNT
-        )
+        assert to_checksum_address(balance_account) == self.mod.VENUE_BALANCE_ACCOUNT
         assert actions == ()
 
     def test_balance_account_is_not_the_deposit_address(self) -> None:
@@ -477,12 +477,12 @@ class TestExternalStateMarginLegBase(_ExampleOfflineChecks):
     # RPC-gated sim is the only other thing that runs it -- so a typo would go
     # unnoticed in a checkout with no provider. The tests below feed synthetic
     # logs whose topic is derived independently, from the literal signature.
-    EXECUTOR = Web3.to_checksum_address("0x000000000000000000000000000000000000c0de")
-    VAULT = Web3.to_checksum_address("0x000000000000000000000000000000000000fa17")
-    IMPOSTOR = Web3.to_checksum_address("0x000000000000000000000000000000000000dead")
-    DEPLOYED_TOPIC = Web3.keccak(
-        text="ExternalStateExecutorDeployed(address,uint256)"
-    ).to_0x_hex()
+    EXECUTOR = to_checksum_address("0x000000000000000000000000000000000000c0de")
+    VAULT = to_checksum_address("0x000000000000000000000000000000000000fa17")
+    IMPOSTOR = to_checksum_address("0x000000000000000000000000000000000000dead")
+    DEPLOYED_TOPIC = to_hex(
+        keccak(text="ExternalStateExecutorDeployed(address,uint256)")
+    )
 
     @classmethod
     def _deployed_log(cls, emitter: str, executor: str) -> dict:

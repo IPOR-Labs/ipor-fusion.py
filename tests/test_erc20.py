@@ -1,15 +1,15 @@
 from unittest.mock import MagicMock
 
 from eth_abi import encode
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.types import Amount
 
-USDC_ADDRESS = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
-ALICE = Web3.to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
-BOB = Web3.to_checksum_address("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC")
+USDC_ADDRESS = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+ALICE = to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
+BOB = to_checksum_address("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC")
 
 
 def _make_erc20() -> tuple[ERC20, MagicMock]:

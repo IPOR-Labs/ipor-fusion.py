@@ -5,15 +5,14 @@ from __future__ import annotations
 import pytest
 from _simulation_fakes import simulated_call, simulation_result
 from eth_abi import decode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.fuses import UniversalTokenSwapperSubstrates
 
 
 def _decode_euler_substrate(substrate: bytes) -> tuple[str, int, int, int]:
     value = int.from_bytes(substrate, "big")
-    vault = Web3.to_checksum_address(f"0x{(value >> 96) & ((1 << 160) - 1):040x}")
+    vault = to_checksum_address(f"0x{(value >> 96) & ((1 << 160) - 1):040x}")
     return vault, (value >> 88) & 0xFF, (value >> 80) & 0xFF, (value >> 72) & 0xFF
 
 
@@ -49,7 +48,7 @@ def test_euler_looping_enable_actions_encode_collateral_then_controller(load_exa
     for action, vault in zip(actions, expected, strict=True):
         assert action.data[:4] == selector
         ((decoded_vault, sub_account),) = decode(["(address,bytes1)"], action.data[4:])
-        assert Web3.to_checksum_address(decoded_vault) == vault
+        assert to_checksum_address(decoded_vault) == vault
         assert sub_account == bytes([mod.SUB_ACCOUNT])
 
 
@@ -64,11 +63,11 @@ def test_euler_looping_flash_action_contains_supply_borrow_swap(load_example):
     ((asset, amount, encoded_actions),) = decode(
         ["(address,uint256,bytes)"], action.data[4:]
     )
-    assert Web3.to_checksum_address(asset) == mod.ARBITRUM_WBTC
+    assert to_checksum_address(asset) == mod.ARBITRUM_WBTC
     assert amount == mod.FLASH_WBTC
 
     (inner_actions,) = decode(["(address,bytes)[]"], encoded_actions)
-    assert [Web3.to_checksum_address(fuse) for fuse, _ in inner_actions] == [
+    assert [to_checksum_address(fuse) for fuse, _ in inner_actions] == [
         mod.EULER_SUPPLY_FUSE,
         mod.EULER_BORROW_FUSE,
         mod.UNIVERSAL_SWAPPER_FUSE_V2,
@@ -78,7 +77,7 @@ def test_euler_looping_flash_action_contains_supply_borrow_swap(load_example):
     ((supply_vault, supply_amount, supply_sub_account),) = decode(
         ["(address,uint256,bytes1)"], supply[4:]
     )
-    assert Web3.to_checksum_address(supply_vault) == mod.EVAULT_WBTC
+    assert to_checksum_address(supply_vault) == mod.EVAULT_WBTC
     assert supply_amount == mod.SUPPLY_WBTC
     assert supply_sub_account == bytes([mod.SUB_ACCOUNT])
 
@@ -86,7 +85,7 @@ def test_euler_looping_flash_action_contains_supply_borrow_swap(load_example):
     ((borrow_vault, borrow_amount, borrow_sub_account),) = decode(
         ["(address,uint256,bytes1)"], borrow[4:]
     )
-    assert Web3.to_checksum_address(borrow_vault) == mod.EVAULT_USDC
+    assert to_checksum_address(borrow_vault) == mod.EVAULT_USDC
     assert borrow_amount == mod.BORROW_USDC
     assert borrow_sub_account == bytes([mod.SUB_ACCOUNT])
 
@@ -100,11 +99,11 @@ def test_euler_looping_swap_uses_deployed_min_amount_out_abi(load_example):
     ((token_in, token_out, amount_in, min_out, calls),) = decode(
         ["(address,address,uint256,uint256,(address[],bytes[]))"], action.data[4:]
     )
-    assert Web3.to_checksum_address(token_in) == mod.ARBITRUM_USDC
-    assert Web3.to_checksum_address(token_out) == mod.ARBITRUM_WBTC
+    assert to_checksum_address(token_in) == mod.ARBITRUM_USDC
+    assert to_checksum_address(token_out) == mod.ARBITRUM_WBTC
     assert amount_in == mod.BORROW_USDC
     assert min_out == mod.FLASH_WBTC
-    assert [Web3.to_checksum_address(target) for target in calls[0]] == [
+    assert [to_checksum_address(target) for target in calls[0]] == [
         mod.ARBITRUM_USDC,
         mod.UNISWAP_UNIVERSAL_ROUTER,
     ]

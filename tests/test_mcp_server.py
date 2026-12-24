@@ -7,9 +7,9 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from _addresses import miscased
+from eth_utils import to_checksum_address
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import TextContent
-from web3 import Web3
 
 from ipor_fusion import (
     DOCS,
@@ -331,7 +331,7 @@ class TestConfigShow:
     def test_config_with_vault(self, _):
         result = config_show()
         assert len(result.vaults) == 1
-        assert result.vaults[0].address == Web3.to_checksum_address(_SAVED_VAULT)
+        assert result.vaults[0].address == to_checksum_address(_SAVED_VAULT)
 
     @patch(
         "ipor_fusion.mcp.server.load_config",
@@ -406,7 +406,7 @@ class TestVaultList:
     def test_with_vault(self, _):
         result = vault_list()
         assert len(result) == 1
-        assert result[0].address == Web3.to_checksum_address(_SAVED_VAULT)
+        assert result[0].address == to_checksum_address(_SAVED_VAULT)
         assert result[0].label == "Test"
         assert result[0].chain_id == 1
 
@@ -423,7 +423,7 @@ class TestVaultAdd:
         assert "added" in result.message.lower()
         saved_cfg = mock_save.call_args[0][0]
         assert any(
-            v.address == Web3.to_checksum_address(lowercase) for v in saved_cfg.vaults
+            v.address == to_checksum_address(lowercase) for v in saved_cfg.vaults
         )
 
     @patch("ipor_fusion.mcp.server.save_config")
@@ -780,7 +780,7 @@ class TestVaultInfoGuards:
             vault_info(vault_address=VAULT_ADDR, chain_id=1)
         # The probe receives the checksummed address.
         mock_resolve.assert_called_once()
-        assert mock_resolve.call_args.args[1] == Web3.to_checksum_address(VAULT_ADDR)
+        assert mock_resolve.call_args.args[1] == to_checksum_address(VAULT_ADDR)
 
     @patch(
         "ipor_fusion.mcp.server.resolve_access_manager",
@@ -851,7 +851,7 @@ _LOAN = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 _COLLAT = "0xD2af830E8CBdFed6CC11Bab697bB25496ed6FA62"
 _ORACLE = "0x7C65985C35181D51eF7571FA40211B57659B7d80"
 _IRM = "0x870Ac11D48B15db9a138Cf899d20F13F79Ba00BC"
-_VAULT = Web3.to_checksum_address("0xf9bddd4a9b3a45f980e11fdde96e16364ddbec49")
+_VAULT = to_checksum_address("0xf9bddd4a9b3a45f980e11fdde96e16364ddbec49")
 
 
 def _stub_reader_instance():
@@ -1244,12 +1244,12 @@ class TestVaultAddressArgument:
             VAULT[2:],
             VAULT[2:].upper(),
             f"  {VAULT}  ",
-            Web3.to_checksum_address(VAULT),
-            Web3.to_checksum_address(VAULT)[2:],
+            to_checksum_address(VAULT),
+            to_checksum_address(VAULT)[2:],
         ],
     )
     def test_accepts_padded_bare_or_single_case_spellings(self, raw: str):
-        assert _vault_arg(raw) == Web3.to_checksum_address(self.VAULT)
+        assert _vault_arg(raw) == to_checksum_address(self.VAULT)
 
     @pytest.mark.parametrize("raw", ["", "0x1234", "not an address", "0x" + "g" * 40])
     def test_rejects_non_addresses(self, raw: str):

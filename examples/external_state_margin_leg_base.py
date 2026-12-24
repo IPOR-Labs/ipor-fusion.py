@@ -75,7 +75,12 @@ from typing import NamedTuple, TypedDict
 
 from eth_abi.abi import decode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    keccak,
+    to_checksum_address,
+    to_hex,
+)
 from web3 import Web3
 from web3.types import Timestamp
 
@@ -326,9 +331,9 @@ PROPOSAL_HASH_MISMATCH_SELECTOR = function_signature_to_4byte_selector(
 )
 # topic0 of ExternalStateExecutorDeployed(address executor, uint256 marketId),
 # emitted in the vault's context when the first enter creates the executor.
-EXECUTOR_DEPLOYED_TOPIC = Web3.keccak(
-    text="ExternalStateExecutorDeployed(address,uint256)"
-).to_0x_hex()
+EXECUTOR_DEPLOYED_TOPIC = to_hex(
+    keccak(text="ExternalStateExecutorDeployed(address,uint256)")
+)
 
 
 # ── Inlined helpers (kept local so this file is self-contained) ──────────────
@@ -424,13 +429,13 @@ def _executor_from_logs(
         if topics[0] != EXECUTOR_DEPLOYED_TOPIC:
             continue
         emitter = entry.get("address")
-        if not isinstance(emitter, str) or Web3.to_checksum_address(emitter) != vault:
+        if not isinstance(emitter, str) or to_checksum_address(emitter) != vault:
             continue
         data = entry.get("data")
         if not isinstance(data, str):
             continue
         executor, _market_id = decode(["address", "uint256"], bytes.fromhex(data[2:]))
-        return Web3.to_checksum_address(executor)
+        return to_checksum_address(executor)
     raise AssertionError(
         f"no ExternalStateExecutorDeployed log from vault {vault} in the enter"
     )

@@ -6,17 +6,17 @@ import pytest
 from _multicall import decode_aggregate3, multicall_aware
 from eth_abi import encode
 from eth_typing import BlockNumber, ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError, ContractPanicError
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.withdraw_manager import WithdrawManager, WithdrawRequestInfo
 from ipor_fusion.types import Amount, ChainId, Fee, Period, Shares
 
-FAKE_ADDRESS: ChecksumAddress = Web3.to_checksum_address(
+FAKE_ADDRESS: ChecksumAddress = to_checksum_address(
     "0x0000000000000000000000000000000000000001"
 )
-FAKE_ACCOUNT: ChecksumAddress = Web3.to_checksum_address(
+FAKE_ACCOUNT: ChecksumAddress = to_checksum_address(
     "0x0000000000000000000000000000000000000002"
 )
 
@@ -73,7 +73,7 @@ def test_update_withdraw_window(wm, ctx):
 
 def test_update_plasma_vault_address(wm, ctx):
     ctx.send.return_value = {"status": 1}
-    new_vault = Web3.to_checksum_address("0x0000000000000000000000000000000000000099")
+    new_vault = to_checksum_address("0x0000000000000000000000000000000000000099")
     receipt = wm.update_plasma_vault_address(new_vault).send(ctx)
     ctx.send.assert_called_once()
     assert receipt == {"status": 1}
@@ -270,7 +270,7 @@ def test_pending_requests_passes_from_block(wm, ctx):
 
 def test_pending_requests_reads_every_account_in_one_batch(wm, ctx):
     current_ts = 5000
-    other = Web3.to_checksum_address("0x" + "ab" * 20)
+    other = to_checksum_address("0x" + "ab" * 20)
     ctx.get_block.return_value = {"timestamp": current_ts}
     ctx.get_logs.return_value = [
         _event(FAKE_ACCOUNT, 100, current_ts + 1000),

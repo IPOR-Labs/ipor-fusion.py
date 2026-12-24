@@ -6,15 +6,15 @@ import pytest
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import MULTICALL3_ADDRESS, ChainId, Multicall3, Web3Context
 from ipor_fusion.core.contract import Call
 from ipor_fusion.errors import EmptyCallResultError
 
-TOKEN_A = Web3.to_checksum_address("0x" + "aa" * 20)
-TOKEN_B = Web3.to_checksum_address("0x" + "bb" * 20)
+TOKEN_A = to_checksum_address("0x" + "aa" * 20)
+TOKEN_B = to_checksum_address("0x" + "bb" * 20)
 SELECTOR = bytes.fromhex("70a08231")
 
 
@@ -48,7 +48,7 @@ class TestAggregate3Encoding:
         assert raw.to == MULTICALL3_ADDRESS
         (packed,) = decode(["(address,bool,bytes)[]"], raw.data[4:])
         assert [
-            (Web3.to_checksum_address(t), allow, bytes(d)) for t, allow, d in packed
+            (to_checksum_address(t), allow, bytes(d)) for t, allow, d in packed
         ] == [(call.to, True, call.data) for call in calls]
 
 
@@ -430,7 +430,7 @@ class TestNamedDecodeErrors:
     dispatcher's six-word observation): required reads raise the named error,
     optional reads are None, with Multicall3 and without it."""
 
-    DISPATCHER = Web3.to_checksum_address("0x" + "cc" * 20)
+    DISPATCHER = to_checksum_address("0x" + "cc" * 20)
     SIX_WORDS = encode(["uint256"] * 6, [1, 2, 3, 4, 5, 6])
 
     def _observation(self) -> Call[object]:

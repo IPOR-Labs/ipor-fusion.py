@@ -6,8 +6,7 @@ import warnings
 import pytest
 from eth_abi import decode
 from eth_abi.packed import encode_packed
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
@@ -103,11 +102,11 @@ from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import MAX_UINT256, ZERO_ADDRESS
 
 # Deterministic test addresses
-FUSE_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-FUSE_ADDR_2 = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
-TOKEN_A = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-TOKEN_B = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
-VAULT_ADDR = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+FUSE_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+FUSE_ADDR_2 = to_checksum_address("0x2222222222222222222222222222222222222222")
+TOKEN_A = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+TOKEN_B = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+VAULT_ADDR = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
 
 # Lowercase versions for comparing against eth_abi.decode output
 TOKEN_A_LOW = str(TOKEN_A).lower()
@@ -898,10 +897,8 @@ class TestRamsesClaimFuse:
 
 # ── Gearbox V3 ─────────────────────────────────────────────────────────
 
-STAKING_FUSE = Web3.to_checksum_address("0x3333333333333333333333333333333333333333")
-STAKING_CONTRACT = Web3.to_checksum_address(
-    "0x4444444444444444444444444444444444444444"
-)
+STAKING_FUSE = to_checksum_address("0x3333333333333333333333333333333333333333")
+STAKING_CONTRACT = to_checksum_address("0x4444444444444444444444444444444444444444")
 STAKING_FUSE_LOW = str(STAKING_FUSE).lower()
 STAKING_CONTRACT_LOW = str(STAKING_CONTRACT).lower()
 
@@ -1330,7 +1327,7 @@ class TestFuseEquality:
 
 # ── Input Validation ──────────────────────────────────────────────────
 
-ZERO_ADDR = Web3.to_checksum_address(ZERO_ADDRESS)
+ZERO_ADDR = to_checksum_address(ZERO_ADDRESS)
 
 
 class TestAmountValidation:
@@ -1711,11 +1708,9 @@ class TestEulerSubstrate:
 
 # Live Base addresses: the TESS cbETH Loop Vault, its sub-account 0x01 and the
 # eWETH-36 vault it borrows from.
-EULER_VAULT = Web3.to_checksum_address("0x3e212F136244465d8E524Fb658E6Daa1fb0593bF")
-EULER_SUB_ACCOUNT = Web3.to_checksum_address(
-    "0x3e212f136244465d8e524fb658e6daa1fb0593be"
-)
-EULER_BORROW = Web3.to_checksum_address("0xdc4efb20ce286b421f6361734a2a006a1f24af8d")
+EULER_VAULT = to_checksum_address("0x3e212F136244465d8E524Fb658E6Daa1fb0593bF")
+EULER_SUB_ACCOUNT = to_checksum_address("0x3e212f136244465d8e524fb658e6daa1fb0593be")
+EULER_BORROW = to_checksum_address("0xdc4efb20ce286b421f6361734a2a006a1f24af8d")
 
 
 class TestEulerV2Substrate:
@@ -1943,7 +1938,7 @@ def _static_params() -> EulerSwapStaticParams:
         borrow_vault0=TOKEN_A,
         borrow_vault1=TOKEN_B,
         euler_account=VAULT_ADDR,
-        fee_recipient=Web3.to_checksum_address(ZERO_ADDRESS),
+        fee_recipient=to_checksum_address(ZERO_ADDRESS),
     )
 
 
@@ -1961,7 +1956,7 @@ def _dynamic_params() -> EulerSwapDynamicParams:
         fee1=4,
         expiration=0,
         swap_hooked_operations=0,
-        swap_hook=Web3.to_checksum_address(ZERO_ADDRESS),
+        swap_hook=to_checksum_address(ZERO_ADDRESS),
     )
 
 
@@ -2920,7 +2915,7 @@ class TestHyperCoreFuses:
 
     def test_substrates_mirror_the_library(self):
         # Words granted on the live vault (tests/fixtures/hypercore_hip3_flow.json).
-        usdc = Web3.to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
+        usdc = to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
         assert HyperCoreSubstrates.spot_token(0, usdc).hex() == (
             "010000000000000000000000b88339cb7199b77e23db6e890353e22632ba630f"
         )
@@ -2947,7 +2942,7 @@ class TestHyperCoreFuses:
         with pytest.raises(ValueError, match="max_position_notional_usd6"):
             HyperCoreSubstrates.perp_position_cap(1, 1 << 88)
         assert HyperCoreSubstrates.builder(
-            Web3.to_checksum_address("0xcee5c4272e246a424aede992c987966736e0f63b"), 1
+            to_checksum_address("0xcee5c4272e246a424aede992c987966736e0f63b"), 1
         ).hex() == ("040000000000000000000001cee5c4272e246a424aede992c987966736e0f63b")
         with pytest.raises(ValueError):
             HyperCoreSubstrates.config(0, 1)

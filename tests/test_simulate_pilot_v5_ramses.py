@@ -29,8 +29,8 @@ from constants import (
     MONTH,
 )
 from eth_abi import decode as abi_decode
+from eth_utils import keccak
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -67,7 +67,7 @@ def _setup_alpha(sim, access_manager, owner):
 def _extract_ramses_new_position(execute_logs):
     """Decode RamsesV2NewPositionFuseEnter event. Returns (token_id, liquidity)."""
     target_topic = HexBytes(
-        Web3.keccak(
+        keccak(
             text=(
                 "RamsesV2NewPositionFuseEnter(address,uint256,uint128,uint256,"
                 "uint256,address,address,uint24,int24,int24)"

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 from web3.exceptions import ContractLogicError
 
 # Top-level imports on purpose — they also exercise the __init__ exports.
@@ -25,10 +25,10 @@ from ipor_fusion import (
 )
 from ipor_fusion.types import Period, RoleId
 
-MANAGER_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-VAULT_ADDR = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
-ALICE = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-BOB = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+MANAGER_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+VAULT_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")
+ALICE = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+BOB = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
 
 
 def _grant_event(role_id: int, account: str) -> dict:
@@ -116,7 +116,7 @@ class TestGetAllRoleAccounts:
 
         def has_role(_to: str, data: bytes) -> bytes:
             (_role, account) = decode(["uint64", "address"], data[4:])
-            is_member = Web3.to_checksum_address(account) == BOB
+            is_member = to_checksum_address(account) == BOB
             return encode(["bool", "uint32"], [is_member, 0])
 
         ctx.call.side_effect = multicall_aware(has_role)
@@ -271,7 +271,7 @@ class TestPermissionReads:
     def test_can_call_encodes_and_decodes(self):
         call = self.manager.can_call(ALICE, VAULT_ADDR, SELECTOR)
 
-        selector = Web3.keccak(text="canCall(address,address,bytes4)")[:4]
+        selector = keccak(text="canCall(address,address,bytes4)")[:4]
         assert call.calldata == selector + encode(
             ["address", "address", "bytes4"], [ALICE, VAULT_ADDR, SELECTOR]
         )
@@ -294,23 +294,23 @@ class TestPermissionReads:
     def test_is_target_closed(self):
         call = self.manager.is_target_closed(VAULT_ADDR)
 
-        assert call.calldata[:4] == Web3.keccak(text="isTargetClosed(address)")[:4]
+        assert call.calldata[:4] == keccak(text="isTargetClosed(address)")[:4]
         assert call.decode(encode(["bool"], [True])) is True
 
     def test_get_account_lock_time(self):
         call = self.manager.get_account_lock_time(ALICE)
 
-        assert call.calldata == Web3.keccak(text="getAccountLockTime(address)")[
-            :4
-        ] + encode(["address"], [ALICE])
+        assert call.calldata == keccak(text="getAccountLockTime(address)")[:4] + encode(
+            ["address"], [ALICE]
+        )
         assert call.decode(encode(["uint256"], [1_700_000_000])) == 1_700_000_000
 
 
 def test_hash_operation_matches_the_deployed_manager():
     # hashOperation(caller, vault, execute([]) ++ 0x0102) as the Base manager of
     # vault 0xc4c00d8b... answered it, read with eth_call on 2026-10-23.
-    vault = Web3.to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
-    caller = Web3.to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
+    vault = to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
+    caller = to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
     data = bytes.fromhex(
         "baae8abf"  # execute((address,bytes)[])
         "0000000000000000000000000000000000000000000000000000000000000020"
@@ -330,9 +330,9 @@ class TestCallPlan:
     def _ctx(self, *, immediate: bool, delay: int, scheduled: int = 0):
         def handler(_to: str, data: bytes) -> bytes:
             selector = bytes(data[:4])
-            if selector == Web3.keccak(text="canCall(address,address,bytes4)")[:4]:
+            if selector == keccak(text="canCall(address,address,bytes4)")[:4]:
                 return encode(["bool", "uint32"], [immediate, delay])
-            assert selector == Web3.keccak(text="getSchedule(bytes32)")[:4]
+            assert selector == keccak(text="getSchedule(bytes32)")[:4]
             return encode(["uint48"], [scheduled])
 
         ctx = MagicMock()
@@ -370,9 +370,9 @@ class TestCallPlan:
         plan = self._plan(immediate=False, delay=3600)
         assert plan.kind == "schedule"
         assert plan.next_call is not None
-        assert plan.next_call.data == Web3.keccak(
-            text="schedule(address,bytes,uint48)"
-        )[:4] + encode(
+        assert plan.next_call.data == keccak(text="schedule(address,bytes,uint48)")[
+            :4
+        ] + encode(
             ["address", "bytes", "uint48"],
             [self.target_call.to, self.target_call.data, 0],
         )
@@ -401,7 +401,7 @@ class TestCallPlan:
         )
         assert relayed.next_call is not None
         assert relayed.next_call.to == MANAGER_ADDR
-        assert relayed.next_call.data == Web3.keccak(text="execute(address,bytes)")[
+        assert relayed.next_call.data == keccak(text="execute(address,bytes)")[
             :4
         ] + encode(["address", "bytes"], [self.target_call.to, self.target_call.data])
 
@@ -412,6 +412,6 @@ class TestCallPlan:
 
     def test_cancel_encodes_caller_target_and_data(self):
         call = self.manager.cancel(ALICE, VAULT_ADDR, b"\x01")
-        assert call.data == Web3.keccak(text="cancel(address,address,bytes)")[
-            :4
-        ] + encode(["address", "address", "bytes"], [ALICE, VAULT_ADDR, b"\x01"])
+        assert call.data == keccak(text="cancel(address,address,bytes)")[:4] + encode(
+            ["address", "address", "bytes"], [ALICE, VAULT_ADDR, b"\x01"]
+        )
