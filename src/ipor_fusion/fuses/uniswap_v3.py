@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_abi.packed import encode_packed
@@ -26,8 +27,39 @@ class UniswapV3SwapFuse(Fuse):
         self._validate_address(token_in, "token_in")
         self._validate_address(token_out, "token_out")
         self._validate_amount(amount_in, "amount_in")
-        path = encode_packed(
-            ["address", "uint24", "address"], [token_in, fee, token_out]
+        return self.swap_path(
+            tokens=[token_in, token_out],
+            fees=[fee],
+            amount_in=amount_in,
+            min_amount_out=min_amount_out,
+        )
+
+    def swap_path(
+        self,
+        *,
+        tokens: Sequence[ChecksumAddress],
+        fees: Sequence[Fee],
+        amount_in: Amount,
+        min_amount_out: Amount,
+    ) -> FuseAction:
+        """Swap through one or more pools, ``tokens[0]`` in and ``tokens[-1]`` out.
+
+        ``fees[i]`` is the fee tier of the pool between ``tokens[i]`` and
+        ``tokens[i + 1]``. The fuse requires every token of the path,
+        intermediate ones included, to be a granted substrate of its market.
+        """
+        self._validate_non_empty_list(fees, "fees")
+        if len(tokens) != len(fees) + 1:
+            raise ValueError(
+                f"tokens must have one more entry than fees, "
+                f"got {len(tokens)} and {len(fees)}"
+            )
+        for index, token in enumerate(tokens):
+            self._validate_address(token, f"tokens[{index}]")
+        self._validate_amount(amount_in, "amount_in")
+        path = encode_packed(["address"], [tokens[0]]) + b"".join(
+            encode_packed(["uint24", "address"], [fee, token])
+            for fee, token in zip(fees, tokens[1:], strict=True)
         )
         return self._action_raw(
             "enter((uint256,uint256,bytes))",
