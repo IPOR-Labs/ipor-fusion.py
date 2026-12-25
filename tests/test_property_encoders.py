@@ -6,7 +6,7 @@ import math
 from fractions import Fraction
 
 import pytest
-from eth_abi import encode
+from eth_abi import decode, encode
 from eth_abi.tools import get_abi_strategy
 from eth_utils import function_signature_to_4byte_selector
 from hypothesis import example, given, settings
@@ -18,6 +18,7 @@ from ipor_fusion import (
     EulerV2SwapPoolSubstrate,
     FuseAction,
     IporFusionMarkets,
+    UniswapV3SwapFuse,
     decode_euler_v2_substrate,
     decode_execute_calldata,
     decode_fuse_action,
@@ -108,6 +109,34 @@ def test_untrusted_calldata_decodes_or_raises_value_error(calldata):
     except ValueError:
         return
     assert all(isinstance(action, FuseAction) for action in actions)
+
+
+# ── Uniswap V3 swap path ─────────────────────────────────────────────────────
+
+
+@given(
+    first=nonzero_addresses,
+    hops=st.lists(
+        st.tuples(st.integers(min_value=0, max_value=(1 << 24) - 1), nonzero_addresses),
+        min_size=1,
+        max_size=6,
+    ),
+)
+def test_swap_path_reads_back_as_the_fuse_reads_it(first, hops):
+    """`UniswapV3SwapFuse.sol` counts ``(length - 20) / 23 + 1`` tokens and
+    steps 23 bytes (a token and its fee) from one to the next."""
+    tokens = [first, *(token for _, token in hops)]
+    fees = [fee for fee, _ in hops]
+    action = UniswapV3SwapFuse(FuseAddress(first)).swap_path(
+        tokens=tokens, fees=fees, amount_in=1, min_amount_out=0
+    )
+    ((_, _, path),) = decode(["(uint256,uint256,bytes)"], action.data[4:])
+    assert (len(path) - 20) % 23 == 0
+    starts = range(0, ((len(path) - 20) // 23 + 1) * 23, 23)
+    assert [path[i : i + 20].hex() for i in starts] == [
+        token.removeprefix("0x").lower() for token in tokens
+    ]
+    assert [int.from_bytes(path[i + 20 : i + 23]) for i in starts[:-1]] == fees
 
 
 # ── decoder dispatch over every declared fuse signature ──────────────────────

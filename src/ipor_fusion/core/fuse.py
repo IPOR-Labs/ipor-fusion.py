@@ -73,6 +73,19 @@ class Fuse(ABC):  # noqa: B024  # ABC marks intent; no shared abstract method
         if value < 0:
             raise ValueError(f"{name} must not be negative, got {value}")
 
+    @staticmethod
+    def _validate_desired_amounts(
+        amount0_desired: Amount, amount1_desired: Amount
+    ) -> None:
+        """A concentrated liquidity position whose range excludes the current
+        price takes one token only, so either amount may be zero, not both."""
+        Fuse._validate_non_negative(amount0_desired, "amount0_desired")
+        Fuse._validate_non_negative(amount1_desired, "amount1_desired")
+        if amount0_desired == 0 and amount1_desired == 0:
+            raise ValueError(
+                "amount0_desired and amount1_desired must not both be zero"
+            )
+
     def _value_state(self) -> tuple[tuple[str, object], ...]:
         """Every attribute the instance stores, in its ``__dict__`` or in a
         subclass's ``__slots__``, sorted by name."""
