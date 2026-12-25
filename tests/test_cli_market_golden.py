@@ -92,7 +92,9 @@ def _morpho_blue(to: str, data: bytes) -> bytes:
         "(uint128,uint128,uint128,uint128,uint128,uint128))"
     ):
         return encode(["uint256"], [BORROW_RATE_PER_SECOND_WAD])
-    raise ContractLogicError(f"unexpected call to {to} 0x{selector.hex()}")
+    raise ContractLogicError(
+        f"execution reverted: unexpected call to {to} 0x{selector.hex()}"
+    )
 
 
 @dataclass(frozen=True)

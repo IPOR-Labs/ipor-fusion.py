@@ -547,6 +547,7 @@ def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
             " precompiled contract execution: 21500'}"
         ),
         Web3RPCError("Out of gas"),
+        ContractLogicError("out of gas", data=None),
         HexBytes(b"\x01" * 5),
         HexBytes(b"\xff" * 32),
         HexBytes(encode(["uint64"], [123]) + b"\x00" * 32),
@@ -556,6 +557,7 @@ def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
         "reverted",
         "out-of-gas",
         "out-of-gas-capitalized",
+        "out-of-gas-as-a-revert",
         "short",
         "not-a-uint64",
         "trailing-bytes",
@@ -574,12 +576,20 @@ def test_a_precompile_revert_is_critical_when_the_probe_gets_no_answer(
     ("probe", "error"),
     [
         (Web3RPCError("rate limited, https://rpc.example/?key=secret"), "Web3RPCError"),
+        (ContractLogicError("rate limited", data=None), "Web3RPCError"),
         (requests.ConnectionError("connection reset"), "ConnectionError"),
         (ProviderConnectionError("provider down"), "ProviderConnectionError"),
         (BadResponseFormat("not JSON-RPC"), "BadResponseFormat"),
         (OSError("socket closed"), "OSError"),
     ],
-    ids=["rpc-error", "transport", "provider", "bad-response", "os-error"],
+    ids=[
+        "rpc-error",
+        "refusal-as-a-revert",
+        "transport",
+        "provider",
+        "bad-response",
+        "os-error",
+    ],
 )
 def test_a_precompile_revert_is_critical_when_the_probe_cannot_run(
     monkeypatch, probe, error
