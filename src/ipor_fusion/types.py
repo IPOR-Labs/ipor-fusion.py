@@ -101,6 +101,7 @@ Check: TypeAlias = Literal[
     "dependency_without_balance_fuse",
     "untracked_erc20_asset",
     "malformed_substrate",
+    "free_recipient",
     "unpriceable_token",
     "lending_health",
     "euler_pool_debt_not_accounted",
