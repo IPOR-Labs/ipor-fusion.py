@@ -498,12 +498,12 @@ def _stored_call(monkeypatch, tmp_path) -> Path:
 def test_the_cache_lives_under_xdg_cache_home(monkeypatch, tmp_path):
     entry = _stored_call(monkeypatch, tmp_path)
 
-    assert entry.is_relative_to(tmp_path / "ipor-fusion" / "tests" / "rpc" / "v1" / "1")
+    assert entry.is_relative_to(tmp_path / "ipor-fusion" / "tests" / "rpc" / "v2" / "1")
 
 
 def test_a_new_format_ignores_the_old_entries(monkeypatch, tmp_path):
     _stored_call(monkeypatch, tmp_path)
-    monkeypatch.setattr(_rpc_cache, "_FORMAT_VERSION", "v2")
+    monkeypatch.setattr(_rpc_cache, "_FORMAT_VERSION", "v3")
     network = _Network()
 
     with_cache(network, URL).request("eth_call", CALL)

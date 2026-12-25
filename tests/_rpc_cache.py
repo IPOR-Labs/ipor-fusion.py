@@ -90,7 +90,7 @@ _FAILED = object()
 #: (`CachingRpcClient._entry`), the path layout (`_chain_cache_dir`,
 #: `endpoint_key`) or the stored JSON (`_read_entry`). `--rpc-cache-clear`
 #: removes every format's directory.
-_FORMAT_VERSION = "v1"
+_FORMAT_VERSION = "v2"
 
 
 def with_cache(client: RpcClient, url: str) -> RpcClient:
