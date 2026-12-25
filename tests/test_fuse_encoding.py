@@ -2,6 +2,7 @@
 
 import linecache
 import warnings
+from functools import partial
 
 import pytest
 from eth_abi import decode
@@ -725,6 +726,47 @@ class TestUniswapV3SwapFuse:
         )
         assert path == expected_path
 
+    def test_swap_path_matches_a_production_swap(self):
+        """USDC -> WETH -> POL, the swap action of Ethereum transaction
+        0xb8c3593bf821c3a10f13973fad286c5c982d3b9da04792860c12e44a23f45c5f."""
+        action = UniswapV3SwapFuse(FUSE_ADDR).swap_path(
+            tokens=[
+                Web3.to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"),
+                Web3.to_checksum_address("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"),
+                Web3.to_checksum_address("0x455e53cbb86018ac2b8092fdcd39d8444affc3f6"),
+            ],
+            fees=[500, 3000],
+            amount_in=0x130D25,
+            min_amount_out=0xED12B166BD1D037D,
+        )
+        assert action.data == bytes.fromhex(
+            "1826189b"
+            "0000000000000000000000000000000000000000000000000000000000000020"
+            "0000000000000000000000000000000000000000000000000000000000130d25"
+            "000000000000000000000000000000000000000000000000ed12b166bd1d037d"
+            "0000000000000000000000000000000000000000000000000000000000000060"
+            "0000000000000000000000000000000000000000000000000000000000000042"
+            "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480001f4c02aaa39b223fe8d0a"
+            "0e5c4f27ead9083c756cc2000bb8455e53cbb86018ac2b8092fdcd39d8444aff"
+            "c3f6000000000000000000000000000000000000000000000000000000000000"
+        )
+
+    @pytest.mark.parametrize(
+        ("tokens", "fees", "message"),
+        [
+            ([TOKEN_A], [], "fees must not be empty"),
+            ([], [500], "one more entry than fees, got 0 and 1"),
+            ([TOKEN_A, TOKEN_B], [500, 500], "one more entry than fees, got 2 and 2"),
+            ([TOKEN_A, TOKEN_B, TOKEN_A], [500], "got 3 and 1"),
+            ([TOKEN_A, ZERO_ADDRESS, TOKEN_B], [500, 500], r"tokens\[1\]"),
+        ],
+    )
+    def test_swap_path_rejects_a_malformed_path(self, tokens, fees, message):
+        with pytest.raises(ValueError, match=message):
+            UniswapV3SwapFuse(FUSE_ADDR).swap_path(
+                tokens=tokens, fees=fees, amount_in=1, min_amount_out=0
+            )
+
 
 class TestUniswapV3NewPositionFuse:
     def test_new_position(self):
@@ -1399,6 +1441,80 @@ class TestAmountValidation:
                 claimable=bad_amount,
                 proof=[],
             )
+
+
+LIQUIDITY_ENCODERS = [
+    pytest.param(
+        partial(
+            UniswapV3NewPositionFuse(FUSE_ADDR).new_position,
+            fee=500,
+            tick_lower=100,
+            tick_upper=200,
+        ),
+        5,
+        id="uniswap-new",
+    ),
+    pytest.param(
+        partial(UniswapV3ModifyPositionFuse(FUSE_ADDR).increase_liquidity, token_id=7),
+        3,
+        id="uniswap-increase",
+    ),
+    pytest.param(
+        partial(
+            RamsesV2NewPositionFuse(FUSE_ADDR).new_position,
+            fee=500,
+            tick_lower=100,
+            tick_upper=200,
+            ve_ram_token_id=0,
+        ),
+        5,
+        id="ramses-new",
+    ),
+    pytest.param(
+        partial(RamsesV2ModifyPositionFuse(FUSE_ADDR).increase_liquidity, token_id=7),
+        3,
+        id="ramses-increase",
+    ),
+]
+
+
+@pytest.mark.parametrize(("encode_liquidity", "amount0_word"), LIQUIDITY_ENCODERS)
+class TestDesiredAmounts:
+    """A range that excludes the current price takes one token only."""
+
+    @staticmethod
+    def _encode(encode_liquidity, amount0, amount1):
+        return encode_liquidity(
+            token0=TOKEN_A,
+            token1=TOKEN_B,
+            amount0_desired=amount0,
+            amount1_desired=amount1,
+            amount0_min=0,
+            amount1_min=0,
+            deadline=99999,
+        )
+
+    @pytest.mark.parametrize(("amount0", "amount1"), [(1000, 0), (0, 2000)])
+    def test_one_amount_may_be_zero(
+        self, encode_liquidity, amount0_word, amount0, amount1
+    ):
+        data = self._encode(encode_liquidity, amount0, amount1).data[4:]
+        words = [int.from_bytes(data[i : i + 32]) for i in range(0, len(data), 32)]
+        assert words[amount0_word : amount0_word + 2] == [amount0, amount1]
+
+    @pytest.mark.parametrize(
+        ("amount0", "amount1", "message"),
+        [
+            (0, 0, "must not both be zero"),
+            (-1, 1000, "amount0_desired must not be negative"),
+            (1000, -1, "amount1_desired must not be negative"),
+        ],
+    )
+    def test_no_liquidity_and_negative_amounts_are_rejected(
+        self, encode_liquidity, amount0_word, amount0, amount1, message
+    ):
+        with pytest.raises(ValueError, match=message):
+            self._encode(encode_liquidity, amount0, amount1)
 
 
 class TestAddressValidation:

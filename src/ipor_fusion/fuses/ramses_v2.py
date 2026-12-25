@@ -33,8 +33,7 @@ class RamsesV2NewPositionFuse(Fuse):
     ) -> FuseAction:
         self._validate_address(token0, "token0")
         self._validate_address(token1, "token1")
-        self._validate_amount(amount0_desired, "amount0_desired")
-        self._validate_amount(amount1_desired, "amount1_desired")
+        self._validate_desired_amounts(amount0_desired, amount1_desired)
         return self._action_raw(
             "enter((address,address,uint24,int24,int24,uint256,uint256,uint256,uint256,uint256,uint256))",
             [
@@ -82,8 +81,7 @@ class RamsesV2ModifyPositionFuse(Fuse):
         self._validate_address(token0, "token0")
         self._validate_address(token1, "token1")
         self._validate_non_negative(token_id, "token_id")
-        self._validate_amount(amount0_desired, "amount0_desired")
-        self._validate_amount(amount1_desired, "amount1_desired")
+        self._validate_desired_amounts(amount0_desired, amount1_desired)
         return self._action_raw(
             "enter((address,address,uint256,uint256,uint256,uint256,uint256,uint256))",
             [
