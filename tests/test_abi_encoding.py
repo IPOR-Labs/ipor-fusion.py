@@ -19,7 +19,7 @@ from ipor_fusion import (
     FuseAction,
     UniswapV3SwapFuse,
 )
-from ipor_fusion.abi_encoding import encode, encode_packed
+from ipor_fusion.abi_encoding import address_bytes, encode, encode_packed
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.crosschain.stargate.layerzero import address_to_bytes32
 
@@ -43,9 +43,10 @@ def _eip55(payload: bytes) -> str:
     payload=st.binary(min_size=20, max_size=20),
     casing=st.lists(st.booleans(), min_size=40, max_size=40),
     spelling=st.sampled_from(["checksum", "lower", "upper", "random"]),
+    prefix=st.sampled_from(["0x", "0X", ""]),
 )
 def test_an_address_is_encoded_exactly_when_its_casing_is_valid(
-    payload: bytes, casing: list[bool], spelling: str
+    payload: bytes, casing: list[bool], spelling: str, prefix: str
 ) -> None:
     checksummed = _eip55(payload)
     digits = payload.hex()
@@ -55,12 +56,14 @@ def test_an_address_is_encoded_exactly_when_its_casing_is_valid(
         "upper": "0x" + digits.upper(),
         "random": "0x"
         + "".join(c.upper() if up else c for c, up in zip(digits, casing, strict=True)),
-    }[spelling]
-    valid = text[2:] in (digits, digits.upper(), checksummed[2:])
+    }[spelling][2:]
+    valid = text in (digits, digits.upper(), checksummed[2:])
+    text = prefix + text
 
     if valid:
         assert encode(["address"], [text]) == bytes(12) + payload
         assert encode_packed(["address"], [text]) == payload
+        assert address_bytes(text) == payload
     else:
         for encoder in (encode, encode_packed):
             with pytest.raises(ValueError, match="invalid address checksum"):
@@ -112,6 +115,19 @@ def test_no_encoder_accepts_a_mistyped_address(build) -> None:
     build(GOOD)
     with pytest.raises(ValueError, match="invalid address checksum"):
         build(MISTYPED)
+
+
+@pytest.mark.parametrize(
+    "spelled",
+    [MISTYPED + " ", " " + GOOD, GOOD[:10] + " " + GOOD[10:], GOOD + "\n", GOOD[:-2]],
+)
+def test_hand_packed_addresses_reject_what_fromhex_would_skip(spelled: str) -> None:
+    for pack in (
+        address_to_bytes32,
+        lambda a: AsyncActionSubstrates.target(a, b"\x01\x02\x03\x04"),
+    ):
+        with pytest.raises(ValueError, match="not a 20-byte address"):
+            pack(spelled)
 
 
 def test_only_the_strict_encoder_is_used_in_the_package() -> None:

@@ -27,7 +27,7 @@ from eth_typing import ChecksumAddress
 from eth_utils import keccak
 from web3 import Web3
 
-from ipor_fusion.abi_encoding import encode, validate_address_checksum
+from ipor_fusion.abi_encoding import address_bytes, encode
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.contract import _encode_calldata
 from ipor_fusion.core.logs import RawLog
@@ -60,8 +60,7 @@ def _uint(value: int, bits: int, name: str) -> bytes:
 
 def address_to_bytes32(address: ChecksumAddress) -> bytes:
     """``AddressCast.toBytes32``: left-pad a 20-byte address to 32 bytes."""
-    validate_address_checksum(address)
-    return bytes(12) + bytes.fromhex(address.removeprefix("0x"))
+    return bytes(12) + address_bytes(address)
 
 
 def bytes32_to_address(value: bytes) -> ChecksumAddress:
