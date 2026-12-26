@@ -7,8 +7,7 @@ from typing import Generic, TypeVar, cast
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.types import BlockIdentifier, TxParams, TxReceipt
 
 from ipor_fusion.abi_signature import split_param_types
@@ -185,7 +184,7 @@ class ContractWrapper:
     """
 
     def __init__(self, address: ChecksumAddress):
-        self._address = Web3.to_checksum_address(address)
+        self._address = to_checksum_address(address)
 
     @property
     def address(self) -> ChecksumAddress:

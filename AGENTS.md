@@ -183,6 +183,10 @@ checkout's default profile), the pending reader included.
 - Dependencies: `>=x,<next-major` ranges in `pyproject.toml`, resolved by
   `uv.lock`; `pyright` is pinned exactly. `certifi` is the deliberate exception: it
   is calendar-versioned, and its floor only forces a CA bundle with recent revocations.
+- web3 is the JSON-RPC transport only. Hashing, checksums and address checks come
+  from `eth_utils`, never from `Web3.*`; `tests/test_sdk_layering.py` lists every
+  module that touches the web3 client and every web3 type and exception in use.
+  Remove an entry with the use it names; do not add one for a helper.
 - Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
   resolution from a package index in the project (`uv lock`, `uv add`, the build
   requirements of `uv build`) take only artifacts uploaded at least 14 days earlier, and refuse an

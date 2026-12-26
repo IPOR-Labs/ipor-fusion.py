@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.types import Timestamp
 
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -37,9 +37,7 @@ def _recipient_fee_list_decoder(
     value: tuple[tuple[str, int], ...],
 ) -> list[RecipientFee]:
     return [
-        RecipientFee(
-            recipient=Web3.to_checksum_address(recipient), fee_value=Fee(fee_value)
-        )
+        RecipientFee(recipient=to_checksum_address(recipient), fee_value=Fee(fee_value))
         for recipient, fee_value in value
     ]
 
@@ -67,7 +65,7 @@ class FeeAccount(ContractWrapper):
         return self._view(
             "FEE_MANAGER()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
 
@@ -173,7 +171,7 @@ class FeeManager(ContractWrapper):
         return self._view(
             "getIporDaoFeeRecipientAddress()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_plasma_vault_high_water_mark_performance_fee(

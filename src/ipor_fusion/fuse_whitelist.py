@@ -22,7 +22,7 @@ from typing import Literal, TypedDict
 import requests
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion.chains import CHAIN_NAMES
@@ -118,7 +118,7 @@ class FuseWhitelist(ContractWrapper):
             market_id,
             output_types=["address[]"],
             decoder=lambda fuses: tuple(
-                FuseAddress(Web3.to_checksum_address(f)) for f in fuses
+                FuseAddress(to_checksum_address(f)) for f in fuses
             ),
         )
 

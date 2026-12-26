@@ -7,9 +7,8 @@ from typing import TypeVar, cast
 
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.types import LogReceipt, Timestamp
 
@@ -38,11 +37,9 @@ T = TypeVar("T")
 
 WAD = Wad(10**18)
 
-_BALANCE_FUSE_ADDED_TOPIC = HexBytes(
-    Web3.keccak(text="BalanceFuseAdded(uint256,address)")
-)
+_BALANCE_FUSE_ADDED_TOPIC = HexBytes(keccak(text="BalanceFuseAdded(uint256,address)"))
 _BALANCE_FUSE_REMOVED_TOPIC = HexBytes(
-    Web3.keccak(text="BalanceFuseRemoved(uint256,address)")
+    keccak(text="BalanceFuseRemoved(uint256,address)")
 )
 
 # ERC-7201 slots in PlasmaVaultStorageLib. BalanceFuses.fuseAddresses is the
@@ -127,25 +124,25 @@ def _universal_read_decoder(
 
 
 def _address_in_word(word: bytes) -> ChecksumAddress:
-    return Web3.to_checksum_address(bytes(word)[-20:])
+    return to_checksum_address(bytes(word)[-20:])
 
 
 def _address_list_decoder(value: tuple[str, ...]) -> list[ChecksumAddress]:
-    return [Web3.to_checksum_address(item) for item in value]
+    return [to_checksum_address(item) for item in value]
 
 
 def _fuse_list_decoder(value: tuple[str, ...]) -> list[FuseAddress]:
-    return [FuseAddress(Web3.to_checksum_address(item)) for item in value]
+    return [FuseAddress(to_checksum_address(item)) for item in value]
 
 
 def _access_manager_decoder(value: str) -> AccessManagerAddress:
-    return AccessManagerAddress(Web3.to_checksum_address(value))
+    return AccessManagerAddress(to_checksum_address(value))
 
 
 def _performance_fee_data_decoder(value: tuple[str, int]) -> PerformanceFeeData:
     fee_account, fee_in_percentage = value
     return PerformanceFeeData(
-        fee_account=Web3.to_checksum_address(fee_account),
+        fee_account=to_checksum_address(fee_account),
         fee_in_percentage=Fee(fee_in_percentage),
     )
 
@@ -155,7 +152,7 @@ def _management_fee_data_decoder(
 ) -> ManagementFeeData:
     fee_account, fee_in_percentage, last_update_timestamp = value
     return ManagementFeeData(
-        fee_account=Web3.to_checksum_address(fee_account),
+        fee_account=to_checksum_address(fee_account),
         fee_in_percentage=Fee(fee_in_percentage),
         last_update_timestamp=Timestamp(last_update_timestamp),
     )
@@ -328,7 +325,7 @@ class PlasmaVault(ContractWrapper):
             "getPreHookImplementation(bytes4)",
             selector,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def update_dependency_balance_graphs(
@@ -622,7 +619,7 @@ class PlasmaVault(ContractWrapper):
 
     def underlying_asset_address(self) -> Call[ChecksumAddress]:
         return self._view(
-            "asset()", output_types=["address"], decoder=Web3.to_checksum_address
+            "asset()", output_types=["address"], decoder=to_checksum_address
         )
 
     def get_access_manager_address(self) -> Call[AccessManagerAddress]:
@@ -636,7 +633,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getRewardsClaimManagerAddress()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_rewards_manager_address(self) -> Call[ChecksumAddress]:
@@ -645,7 +642,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getRewardsManagerAddress()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_performance_fee_data(self) -> Call[PerformanceFeeData]:
@@ -672,7 +669,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getPriceOracleMiddleware()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_price_oracle_address(self) -> Call[ChecksumAddress]:
@@ -681,7 +678,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getPriceOracle()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def read_price_oracle_address(self, ctx: Web3Context) -> ChecksumAddress:
@@ -795,7 +792,7 @@ class PlasmaVault(ContractWrapper):
             to=candidate,
             data=_GET_PLASMA_VAULT_ADDRESS,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
         try:
             return call.call(ctx) == self._address
@@ -805,9 +802,7 @@ class PlasmaVault(ContractWrapper):
     def _balance_fuse_in_storage(
         self, ctx: Web3Context, market_id: MarketId
     ) -> FuseAddress:
-        slot = Web3.keccak(
-            encode(["uint256", "uint256"], [market_id, _BALANCE_FUSES_SLOT])
-        )
+        slot = keccak(encode(["uint256", "uint256"], [market_id, _BALANCE_FUSES_SLOT]))
         return FuseAddress(self._address_at(ctx, int.from_bytes(slot)))
 
     def _replay_balance_fuses(self, ctx: Web3Context) -> list[BalanceFuse]:
@@ -822,7 +817,7 @@ class PlasmaVault(ContractWrapper):
         state: dict[MarketId, BalanceFuse] = {}
         for event in events:
             (market_id, fuse) = decode(["uint256", "address"], event["data"])
-            checksum = FuseAddress(Web3.to_checksum_address(fuse))
+            checksum = FuseAddress(to_checksum_address(fuse))
             if HexBytes(event["topics"][0]) == _BALANCE_FUSE_ADDED_TOPIC:
                 state[market_id] = BalanceFuse(market_id=market_id, fuse=checksum)
             else:
@@ -858,14 +853,14 @@ class PlasmaVault(ContractWrapper):
         if not sorted_events:
             return None
         (decoded_address,) = decode(["address"], sorted_events[0]["data"])
-        checksum = Web3.to_checksum_address(decoded_address)
+        checksum = to_checksum_address(decoded_address)
         return None if checksum == ZERO_ADDRESS else checksum
 
     def _get_withdraw_manager_changed_events(
         self, ctx: Web3Context
     ) -> list[LogReceipt]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="WithdrawManagerChanged(address)")
+            keccak(text="WithdrawManagerChanged(address)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])
