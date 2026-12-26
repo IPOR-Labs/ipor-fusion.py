@@ -84,9 +84,9 @@ class MerklClaimWrapperFuse(_MerklFuse):
     unwraps into the rebasing Aave aToken. Unlike `MerklClaimFuse`, the balance
     delta is measured on the caller-supplied `received_tokens` (the final
     tokens that actually land on the vault), and every positive delta is
-    forwarded to the RewardsClaimManager, so unwrapped tokens never linger on
-    the PlasmaVault (which would inflate share price when the token is a
-    market substrate). `MerklClaimFuse` has the same `claim` selector and reads
+    forwarded to the RewardsClaimManager. List every token the wrapper pays out:
+    one left out stays on the PlasmaVault, which inflates share price when the
+    token is a market substrate. `MerklClaimFuse` has the same `claim` selector and reads
     the last list as the tokens to leave on the vault, so pick the class that
     matches the deployed fuse.
 
