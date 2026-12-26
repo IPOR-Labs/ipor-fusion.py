@@ -119,9 +119,11 @@ def _decode_universal_token_swapper(hex_str: str) -> SubstrateInfo:
     selector<<224 | target. The second leaves bytes 4..11 zero.
 
     A selector may start with a type byte (``0x022c0d9f``), so a non-zero byte
-    1..3 selects the second layout too: neither an address word of the first
-    nor a slippage up to 100% has one there. A selector of zero grants a token
-    and stays a plain address."""
+    1..3 selects the second layout too: no word the first library encodes has
+    one there, slippages up to 100% included. The word alone cannot prove it: a
+    typed fuse handed such a word takes the first byte as the type and ignores
+    the rest, so there a Token or Target is granted without a selector. A
+    selector of zero grants a token and stays a plain address."""
     is_type = int(hex_str[0:2], 16) in _SWAPPER_TYPES and hex_str[2:8] == "0" * 6
     if hex_str[8:24] == "0" * 16 and not is_type:
         return SubstrateInfo(

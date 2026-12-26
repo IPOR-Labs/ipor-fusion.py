@@ -5,10 +5,15 @@ that reads them.
 """
 
 import pytest
+from eth_utils import to_checksum_address
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from ipor_fusion import SubstrateInfo, decode_substrate
+from ipor_fusion import (
+    SubstrateInfo,
+    UniversalTokenSwapperSubstrates,
+    decode_substrate,
+)
 from ipor_fusion.types import MarketId, parse_hex_address
 
 SWAPPERS = (12, 1202)
@@ -77,6 +82,27 @@ def test_every_swapper_selector_word_keeps_both_fields(
     assert info.extra == {"selector": f"0x{selector:08x}"}
     assert info.address is not None
     assert int(info.address, 16) == target
+
+
+@pytest.mark.parametrize("market", SWAPPERS)
+@example(value=1, wad=0)
+@example(value=(1 << 160) - 1, wad=10**18)
+@given(value=st.integers(1, (1 << 160) - 1), wad=st.integers(0, 10**18))
+def test_encoded_typed_words_are_never_read_as_selectors(
+    market: int, value: int, wad: int
+) -> None:
+    address = to_checksum_address(f"0x{value:040x}")
+    encode = UniversalTokenSwapperSubstrates
+    for word, label in (
+        (encode.token(address), "Token"),
+        (encode.target(address), "Target"),
+    ):
+        assert decode_substrate(word, MarketId(market)) == SubstrateInfo(
+            address=parse_hex_address(address), type_label=label
+        )
+    slippage = decode_substrate(encode.slippage(wad), MarketId(market))
+    assert slippage.type_label == "Slippage"
+    assert slippage.extra == {"slippage": str(wad)}
 
 
 @pytest.mark.parametrize("market", SWAPPERS)
