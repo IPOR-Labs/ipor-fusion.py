@@ -517,6 +517,18 @@ class TestMorphoFlashLoanFuse:
         assert len(decoded_actions) == 0
 
 
+# The encoder would pad a short node with zeros into another node.
+BAD_PROOF_NODES = [
+    ("", "must be 32 bytes, got 0"),
+    ("0x", "must be 32 bytes, got 0"),
+    ("0x1234", "must be 32 bytes, got 2"),
+    ("0x" + "ab" * 31, "must be 32 bytes, got 31"),
+    ("0x" + "ab" * 33, "must be 32 bytes, got 33"),
+    ("0x" + "ab" * 31 + "a", "is not hex"),
+    ("0x" + "zz" * 32, "is not hex"),
+]
+
+
 class TestMorphoClaimFuse:
     def test_claim_with_proofs(self):
         proof = [
@@ -553,11 +565,31 @@ class TestMorphoClaimFuse:
         )
         assert proofs[0] == bytes.fromhex("ab" * 32)
 
+    @pytest.mark.parametrize(("node", "reason"), BAD_PROOF_NODES)
+    def test_claim_rejects_a_malformed_proof_node(self, node, reason):
+        with pytest.raises(ValueError, match=rf"^proof\[1\] {reason}"):
+            MorphoClaimFuse(FUSE_ADDR).claim(
+                universal_rewards_distributor=TOKEN_A,
+                rewards_token=TOKEN_B,
+                claimable=1,
+                proof=["ab" * 32, node],
+            )
+
 
 # ── Merkl ───────────────────────────────────────────────────────────────
 
 
 class TestMerklClaimWrapperFuse:
+    @pytest.mark.parametrize(("node", "reason"), BAD_PROOF_NODES)
+    def test_claim_rejects_a_malformed_proof_node(self, node, reason):
+        with pytest.raises(ValueError, match=rf"^proofs\[0\]\[1\] {reason}"):
+            MerklClaimWrapperFuse(FUSE_ADDR).claim(
+                tokens=[TOKEN_A],
+                amounts=[1],
+                proofs=[["ab" * 32, node]],
+                received_tokens=[TOKEN_B],
+            )
+
     def test_claim_encodes_all_arrays(self):
         proof = ["0x" + "ab" * 32, "cd" * 32]  # with and without 0x prefix
         action = MerklClaimWrapperFuse(FUSE_ADDR).claim(
@@ -2582,6 +2614,19 @@ class TestAsyncActionFuse:
         with pytest.raises(ValueError, match="transfers"):
             AsyncActionFuse(FUSE_ADDR).transfer_out_many(
                 token_out=TOKEN_A, transfers=[]
+            )
+
+    def test_transfer_out_many_accepts_a_sum_of_max_uint256(self):
+        action = AsyncActionFuse(FUSE_ADDR).transfer_out_many(
+            token_out=TOKEN_A, transfers=[(VAULT_ADDR, MAX_UINT256 - 1), (TOKEN_B, 1)]
+        )
+        ((_, amount, *_),) = decode([self._ENTER], action.data[4:])
+        assert amount == MAX_UINT256
+
+    def test_transfer_out_many_rejects_a_sum_past_uint256(self):
+        with pytest.raises(ValueError, match="sum of transfers does not fit uint256"):
+            AsyncActionFuse(FUSE_ADDR).transfer_out_many(
+                token_out=TOKEN_A, transfers=[(VAULT_ADDR, MAX_UINT256), (TOKEN_B, 1)]
             )
 
     def test_transfer_out_many_rejects_zero_amount(self):

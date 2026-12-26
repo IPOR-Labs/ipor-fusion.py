@@ -52,8 +52,8 @@ class MerklClaimWrapperFuse(Fuse):
         for index, token in enumerate(received_tokens):
             self._validate_address(token, f"received_tokens[{index}]")
         proofs_bytes = [
-            [bytes.fromhex(node.removeprefix("0x")) for node in proof]
-            for proof in proofs
+            self._merkle_proof(proof, f"proofs[{index}]")
+            for index, proof in enumerate(proofs)
         ]
         return self._action_raw(
             "claim(address[],uint256[],bytes32[][],address[])",

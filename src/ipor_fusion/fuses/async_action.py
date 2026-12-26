@@ -29,7 +29,7 @@ from ipor_fusion.fuses.base import (
     _substrate_address_bytes,
     _validate_selector,
 )
-from ipor_fusion.types import Amount
+from ipor_fusion.types import MAX_UINT256, Amount
 
 
 class AsyncActionFuse(Fuse):
@@ -132,6 +132,8 @@ class AsyncActionFuse(Fuse):
             targets.append(token_out)
             call_datas.append(self._erc20_transfer(destination, amount))
             total += amount
+        if total > MAX_UINT256:
+            raise ValueError(f"the sum of transfers does not fit uint256: {total}")
         return self.enter(
             token_out=token_out,
             amount_out=Amount(total),
