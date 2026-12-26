@@ -168,6 +168,9 @@ ETHEREUM_MORPHO_FLASH_LOAN_FUSE = Web3.to_checksum_address(
 ETHEREUM_MORPHO_CLAIM_FUSE = Web3.to_checksum_address(
     "0x6820df665ba09fbbd3240aa303421928ef4c71a1"
 )
+ETHEREUM_MERKL_CLAIM_FUSE = Web3.to_checksum_address(
+    "0x47aca48086036d213f2a5faa6764a62777b4bbcc"
+)
 
 # Compound V3 Institutional USDC (market 57), ipor-abi names
 # SupplyFuseCompoundV3InstitutionalUsdc and so on
