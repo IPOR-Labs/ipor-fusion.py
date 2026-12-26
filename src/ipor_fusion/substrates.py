@@ -109,6 +109,36 @@ def _decode_strict_type_lshift160(hex_str: str, types: dict[int, str]) -> Substr
     return _decode_type_lshift160(hex_str, types)
 
 
+_SWAPPER_TYPES = {0: "Unknown", 1: "Token", 2: "Target", 3: "Slippage"}
+
+
+def _decode_universal_token_swapper(hex_str: str) -> SubstrateInfo:
+    """Two layouts share these markets, and the deployed fuse decides which one
+    applies: UniversalTokenSwapperSubstrateLib.sol packs type<<248 | payload,
+    UniversalTokenSwapperWithVerificationFuse.toBytes32 packs
+    selector<<224 | target. The second leaves bytes 4..11 zero.
+
+    A selector may start with a type byte (``0x022c0d9f``), so a non-zero byte
+    1..3 selects the second layout too: neither an address word of the first
+    nor a slippage up to 100% has one there. A selector of zero grants a token
+    and stays a plain address."""
+    is_type = int(hex_str[0:2], 16) in _SWAPPER_TYPES and hex_str[2:8] == "0" * 6
+    if hex_str[8:24] == "0" * 16 and not is_type:
+        return SubstrateInfo(
+            address=_address(hex_str[24:]),
+            type_label="Target",
+            extra={"selector": f"0x{hex_str[:8]}"},
+        )
+    return _decode_type_lshift248(hex_str, _SWAPPER_TYPES)
+
+
+def _decode_tac_validator(hex_str: str) -> SubstrateInfo:
+    """TacValidatorAddressConverter.sol: a validator address is text split over
+    two words (length byte + 31 characters, then the rest), each granted on its
+    own. One word names no validator and never holds an EVM address."""
+    return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="TAC_VALIDATOR_WORD")
+
+
 def _decode_term_finance(hex_str: str) -> SubstrateInfo:
     """TermFinanceSubstrateLib.sol: a SERVICER is the TermRepoServicer address
     in the plain zero-padded form (the whole upper 96 bits zero, as the fuses'
@@ -595,10 +625,6 @@ _register_markets(
         25,
         26,
         27,
-        28,
-        29,
-        30,
-        33,
         34,
         35,
         37,
@@ -612,13 +638,15 @@ _register_markets(
 # Substrate-as-asset markets registered from their grant checks, decoded
 # strictly (a word with dirty upper bits grants nothing):
 # META_MORPHO_0001 is deployed as Erc4626SupplyFuse (the MetaMorpho vault),
-# MERKL as MerklClaimWrapperFuse (the reward tokens it forwards) and
-# ASSETS_BALANCE_VALIDATION as PlasmaVaultBalanceAssetsValidationFuse.
+# MERKL as MerklClaimWrapperFuse (the reward tokens it forwards),
+# ASSETS_BALANCE_VALIDATION as PlasmaVaultBalanceAssetsValidationFuse and
+# MORPHO_REWARDS as MorphoClaimFuse (the UniversalRewardsDistributor).
 _register_markets(
     [
         200_001,
         IporFusionMarkets.MERKL,
         IporFusionMarkets.ASSETS_BALANCE_VALIDATION,
+        IporFusionMarkets.MORPHO_REWARDS,
     ],
     _decode_strict_plain_address,
 )
@@ -626,7 +654,16 @@ _register_markets(
 # MorphoFlashLoanFuse gates the loan token via isSubstrateAsAssetGranted, and
 # every live market-19 substrate is the zero-padded address form (registry
 # census 2026-09-03: 111 of 111 rows on Ethereum, Base and Arbitrum)
-_register_markets([14, 22, 41], _decode_morpho)
+_register_markets([14, 41], _decode_morpho)
+# Liquity V2: LiquityBalanceFuse and LiquityStabilityPoolFuse read a plain
+# registry address, but Ebisu fuses are deployed with this market id as well
+# (Ethereum) and grant type<<160 words; a type byte of zero is the plain address
+_register_markets(
+    [29],
+    lambda h: _decode_strict_type_lshift160(h, {0: "", 1: "ZAPPER", 2: "REGISTRY"}),
+)
+# TAC staking
+_register_markets([28], _decode_tac_validator)
 # Ebisu
 _register_markets(
     [39],
@@ -667,6 +704,12 @@ _register_markets(
     [31],
     lambda h: _decode_strict_type_lshift160(h, {0: "UNDEFINED", 1: "Gauge", 2: "Pool"}),
 )
+# Aerodrome (AreodromeLib.sol) and Aerodrome Slipstream
+# (AreodromeSlipstreamLib.sol): the same type<<160 Gauge / Pool layout
+_register_markets(
+    [30, 33],
+    lambda h: _decode_strict_type_lshift160(h, {0: "UNDEFINED", 1: "Gauge", 2: "Pool"}),
+)
 # Agua Global Carry (AguaSubstrateLib.sol): type<<160 | address
 _register_markets(
     [51],
@@ -690,16 +733,9 @@ _register_markets(
     [43],
     lambda h: _decode_type_lshift248(h, {0: "Unknown", 1: "Token", 2: "Slippage"}),
 )
-# Universal Token Swapper — UniversalTokenSwapperSubstrateLib.sol, shared by
-# UNIVERSAL_TOKEN_SWAPPER (12) and UNIVERSAL_TOKEN_SWAPPER_V2 (1202): the V2
-# market granted exactly this layout live (weETH Enhanced Yield, Ethereum
-# 0x2775e695…, 10 rows) and decoded as no_decoder while only 12 was registered
-_register_markets(
-    [12, 1202],
-    lambda h: _decode_type_lshift248(
-        h, {0: "Unknown", 1: "Token", 2: "Target", 3: "Slippage"}
-    ),
-)
+# Universal Token Swapper: UNIVERSAL_TOKEN_SWAPPER (12) and
+# UNIVERSAL_TOKEN_SWAPPER_V2 (1202) carry the same two layouts
+_register_markets([12, 1202], _decode_universal_token_swapper)
 # Enso
 _register_markets([38], _decode_enso)
 # Dolomite (id 47 per IporFusionMarkets.sol)
