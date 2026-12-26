@@ -22,11 +22,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
 from web3 import Web3
 
+from ipor_fusion.abi_encoding import encode, validate_address_checksum
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.contract import _encode_calldata
 from ipor_fusion.core.logs import RawLog
@@ -59,6 +60,7 @@ def _uint(value: int, bits: int, name: str) -> bytes:
 
 def address_to_bytes32(address: ChecksumAddress) -> bytes:
     """``AddressCast.toBytes32``: left-pad a 20-byte address to 32 bytes."""
+    validate_address_checksum(address)
     return bytes(12) + bytes.fromhex(address.removeprefix("0x"))
 
 

@@ -246,6 +246,10 @@ checkout's default profile), the pending reader included.
 - `abi_signature.py` — `split_param_types`, the one splitter of a signature's
   parameter types (tuples stay whole); a leaf, so that the modules `core`
   imports, `errors` among them, can use it too
+- `abi_encoding.py` — `encode` and `encode_packed`, `eth_abi` with an address
+  encoder that refuses a wrong EIP-55 checksum. The package never imports them from
+  `eth_abi` (`tests/test_abi_encoding.py` enforces it); an address packed by hand
+  goes through its `validate_address_checksum`. A leaf
 - `chains.py` chain registry; `market_ids.py` `IporFusionMarkets`; `types.py`; `errors.py`
   defines every SDK exception class (`tests/test_error_hierarchy.py` pins it)
 - `fusion_errors.py` — `FUSION_ERROR_SIGNATURES`, every custom error of the

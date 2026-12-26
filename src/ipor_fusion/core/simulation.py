@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Final, Generic, NotRequired, TypedDict, TypeVar, Unpack
 
-from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
 from hexbytes import HexBytes
@@ -12,6 +11,7 @@ from web3 import Web3
 from web3.types import BlockIdentifier, Nonce, RPCEndpoint, Timestamp, TxParams
 from web3.utils.address import get_create_address
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.contract import Call, _encode_calldata
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.simulation_result import (
