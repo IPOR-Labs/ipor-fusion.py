@@ -37,7 +37,7 @@ from ipor_fusion.types import (
     parse_hex_address,
     parse_morpho_market_id,
 )
-from ipor_fusion.vault_reads import _safe_call
+from ipor_fusion.vault_reads import _reported_call, _safe_call
 
 
 def _collect_morpho_substrates(
@@ -185,6 +185,7 @@ def _fetch_aave_positions(
     vault_addr: ChecksumAddress,
     aave_pools: dict[MarketId, ChecksumAddress],
     market_substrates: dict[MarketId, list[bytes]],
+    failed: list[str],
 ) -> dict[MarketId, list[AaveV3PositionBreakdown]] | None:
     """Fetch supply / variable / stable debt per Aave V3 asset substrate.
 
@@ -192,7 +193,7 @@ def _fetch_aave_positions(
     base-currency total — this helper exposes the per-asset decomposition.
     Each market is read from its own Pool (`aave_pools`), its assets in two
     batches; markets without one are skipped. Empty positions (vault allows the asset but holds none of it)
-    are dropped.
+    are dropped; a market whose read fails is left out and added to ``failed``.
     """
     per_market_assets = {
         mid: assets
@@ -204,13 +205,15 @@ def _fetch_aave_positions(
 
     futures: dict[MarketId, Future[list[AaveV3PositionBreakdown | None] | None]] = {
         mid: pool.submit(
-            _safe_call,
+            _reported_call,
             partial(
                 AaveV3Reader(aave_pools[mid]).read_position_breakdowns,
                 ctx,
                 assets,
                 vault_addr,
             ),
+            f"aave_positions: market {mid}",
+            failed,
         )
         for mid, assets in per_market_assets.items()
     }

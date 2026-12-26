@@ -178,7 +178,8 @@ class VaultState(Protocol):
     @property
     def failed_reads(self) -> Sequence[str]:
         """Validation inputs whose read failed (``lending_health``,
-        ``unpriceable_priced_tokens``): their checks did not run."""
+        ``unpriceable_priced_tokens``), so their checks did not run, and optional
+        data the node did not answer (``stored_markets_total``, ...)."""
         ...
 
     @property
@@ -858,6 +859,10 @@ _FAILED_READ_IMPACT = {
     "lending_health": "the liquidation risk of the lending positions is unknown",
     "unpriceable_priced_tokens": "tokens the price oracle cannot price were not "
     "looked for",
+    "stored_markets_total": "whether totalAssets leaves out the unrealized "
+    "management fee is unknown, so the reconciliation does not net it",
+    "fee_manager": "the FeeManager's fees and recipients are missing",
+    "aave_positions": "its positions are missing from the breakdown",
     "hypercore": "the HyperCore NAV was not valued or compared with its balance fuse",
     "hypercore_balance_fuse": "the HyperCore NAV was not compared with what its "
     "balance fuse reports",

@@ -95,6 +95,7 @@ from ipor_fusion.vault_positions import (
 )
 from ipor_fusion.vault_reads import (
     _ROLE_SCAN_ERRORS,
+    _reported_call,
     _safe_call,
     _unless_unimplemented,
 )
@@ -108,6 +109,7 @@ GET_TOTAL_SUPPLY_CAP = "getTotalSupplyCap()"
 # Validation inputs `VaultData.failed_reads` names.
 _LENDING_HEALTH = "lending_health"
 _UNPRICEABLE_PRICED_TOKENS = "unpriceable_priced_tokens"
+_STORED_MARKETS_TOTAL = "stored_markets_total"
 _HYPERCORE = "hypercore"
 _HYPERCORE_BALANCE_FUSE = "hypercore_balance_fuse"
 _HYPERCORE_PENDING = "hypercore_pending"
@@ -210,7 +212,9 @@ class VaultData:
     unimplemented_getters: list[str] = field(default_factory=list)
     # Validation inputs whose read failed ("lending_health",
     # "unpriceable_priced_tokens", or "unpriceable_priced_tokens: <what>" for one
-    # substrate the check could not cover); validation warns on each.
+    # substrate the check could not cover) and optional data the node did not
+    # answer, so its None is not "absent" ("stored_markets_total", "fee_manager",
+    # "aave_positions: market <id>"); validation warns on each.
     failed_reads: list[str] = field(default_factory=list)
     # totalAssetsInMarket of every balance-fuse market, once per market, in
     # balance-fuse order.
@@ -595,6 +599,7 @@ def _fetch_lending_reads(
         ),
     )
     morpho_unread: list[str] = []
+    aave_failed: list[str] = []
     f_morpho = pool.submit(
         _fetch_morpho_positions,
         ctx,
@@ -603,13 +608,18 @@ def _fetch_lending_reads(
         morpho_unread,
     )
     aave_positions = _fetch_aave_positions(
-        ctx, pool, vault_addr, markets.aave_pools, markets.market_substrates
+        ctx,
+        pool,
+        vault_addr,
+        markets.aave_pools,
+        markets.market_substrates,
+        aave_failed,
     )
     morpho_positions = f_morpho.result()
     lending_health = f_health.result()
     return _LendingReads(
         lending_health=lending_health,
-        failed=[_LENDING_HEALTH] if lending_health is None else [],
+        failed=[*([_LENDING_HEALTH] if lending_health is None else []), *aave_failed],
         morpho_positions=morpho_positions,
         aave_positions=aave_positions,
         morpho_unread=morpho_unread,
@@ -670,11 +680,15 @@ def fetch_vault_data(
         # them waits on a pool future, so they cannot starve the pool.
         f_timestamp = pool.submit(_block_timestamp, ctx, resolved_block, head_timestamp)
         f_vault = pool.submit(_fetch_vault_reads, ctx, plasma_vault)
-        f_fees = pool.submit(_fetch_fee_data, ctx, plasma_vault)
+        failed: list[str] = []
+        f_fees = pool.submit(_fetch_fee_data, ctx, plasma_vault, failed)
         f_withdraw = pool.submit(_fetch_withdraw_manager, ctx, plasma_vault)
         f_roles = pool.submit(_fetch_role_accounts, ctx, plasma_vault)
         f_stored_total = pool.submit(
-            _safe_call, partial(plasma_vault.read_stored_markets_total, ctx)
+            _reported_call,
+            partial(plasma_vault.read_stored_markets_total, ctx),
+            _STORED_MARKETS_TOTAL,
+            failed,
         )
         f_markets = pool.submit(
             _fetch_market_reads, ctx, plasma_vault, with_lending_venues=lending
@@ -712,6 +726,7 @@ def fetch_vault_data(
             role_accounts=f_roles.result(),
             hypercore=f_hypercore.result(),
             stored_markets_total=f_stored_total.result(),
+            failed=sorted(failed),
         )
 
 
@@ -736,6 +751,7 @@ def _snapshot(
     role_accounts: list[RoleAccount] | None,
     hypercore: tuple[HyperCoreVaultState | None, list[str]],
     stored_markets_total: Amount | None,
+    failed: list[str],
 ) -> VaultData:
     """`VaultData` from the pipelines' results."""
     return VaultData(
@@ -763,7 +779,7 @@ def _snapshot(
         asset_price_usd=reads.asset_price_usd,
         fuse_markets=reads.fuse_markets,
         unimplemented_getters=reads.unimplemented_getters,
-        failed_reads=[*lending.failed, *derived.failed, *hypercore[1]],
+        failed_reads=[*failed, *lending.failed, *derived.failed, *hypercore[1]],
         withdraw_manager=withdraw[0],
         withdraw_manager_data=withdraw[1],
         fee_data=fee_data,
