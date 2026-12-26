@@ -350,8 +350,8 @@ def _vault_fuses(state: VaultState) -> dict[FuseAddress, MarketId]:
 
 
 def _fuses_without_market(state: VaultState) -> list[FuseAddress]:
-    """Fuses whose ``MARKET_ID()`` could not be read: the whitelist check, which
-    works per market, cannot cover them."""
+    """Fuses whose ``MARKET_ID()`` could not be read: the whitelist and orphan
+    fuse checks, which work per market, cannot cover them."""
     known = {*(state.fuse_markets or {}), *(bf.fuse for bf in state.balance_fuses)}
     return [fuse for fuse in state.fuses if fuse not in known]
 
@@ -385,6 +385,7 @@ def validate_vault_state(
         *_lending_health_findings(state),
         *_euler_pool_debt_findings(state),
         *_failed_read_findings(state),
+        *_unvalued_pending_withdrawals_findings(state),
         *_reconciliation_findings(state, reconciliation),
         *_erc20_findings(state, state.erc20),
         *_fuse_whitelist_findings(state, fuse_whitelist),
@@ -599,13 +600,13 @@ def _hypercore_perp_findings(nav: HyperCoreNav) -> list[Finding]:
 def _fuse_whitelist_findings(
     state: VaultState, check: FuseWhitelistCheck | None
 ) -> list[Finding]:
+    unread = _unread_fuse_market_findings(state)
     if check is None:
-        return []
+        return unread
     issues = fuse_whitelist_issues(
         check, _vault_fuses(state), (bf.fuse for bf in state.balance_fuses)
     )
-    unchecked = _fuses_without_market(state)
-    if not issues and not unchecked:
+    if not issues and not unread:
         return [
             Finding(
                 "fuse_whitelist", "ok", "Every fuse is active in the Fuse Whitelist"
@@ -615,16 +616,21 @@ def _fuse_whitelist_findings(
         Finding("fuse_whitelist", "warning", f"WARNING — {issue.message}")
         for issue in issues
     ]
-    if unchecked:
-        findings.append(
-            Finding(
-                "incomplete_read",
-                "warning",
-                f"WARNING — MARKET_ID() of {', '.join(unchecked)} could not be"
-                " read: not checked against the Fuse Whitelist",
-            )
+    return [*findings, *unread]
+
+
+def _unread_fuse_market_findings(state: VaultState) -> list[Finding]:
+    unchecked = _fuses_without_market(state)
+    if not unchecked:
+        return []
+    return [
+        Finding(
+            "incomplete_read",
+            "warning",
+            f"WARNING — MARKET_ID() of {', '.join(unchecked)} could not be read:"
+            " not checked for a missing balance fuse or against the Fuse Whitelist",
         )
-    return findings
+    ]
 
 
 def _orphan_fuse_findings(state: VaultState) -> list[Finding]:
@@ -1012,6 +1018,24 @@ def _reconciliation_findings(
     return findings
 
 
+def _unvalued_pending_withdrawals_findings(state: VaultState) -> list[Finding]:
+    queue = state.withdraw_manager_data
+    if (
+        queue is None
+        or queue.shares_to_release <= 0
+        or queue.shares_to_release_assets is not None
+    ):
+        return []
+    return [
+        Finding(
+            "incomplete_read",
+            "warning",
+            "WARNING — the value of sharesToRelease could not be read: pending "
+            "withdrawals count as 0 in the reconciliation",
+        )
+    ]
+
+
 def _substrate_addresses(state: VaultState) -> set[str]:
     """Lowercase addresses among the substrates of every balance-fuse market."""
     substrates = state.market_substrates or {}
@@ -1052,6 +1076,21 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
     findings.extend(
         Finding("missing_price_feed", "warning", f"No price feed for {token}")
         for token in erc20.unpriced_tokens
+    )
+    # Once per token: a market can grant one twice.
+    unread = dict.fromkeys(
+        f"{token.address} ({token.symbol})"
+        for token in erc20.tokens
+        if token.balance is None or token.decimals is None
+    )
+    findings.extend(
+        Finding(
+            "incomplete_read",
+            "warning",
+            f"WARNING — the balance or decimals of token {token} could not be read: "
+            "it is left out of the ERC20 holdings and their checks",
+        )
+        for token in unread
     )
     return findings
 

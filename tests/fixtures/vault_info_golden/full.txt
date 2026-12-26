@@ -153,3 +153,4 @@ Health Check:
 [33m      STALE            10.0 ($20.00) — ($20.00) not reflected in totalAssets (stale cache)[0m
 [33m  updateMarketsBalances needed — ERC20_VAULT_BALANCE cache stale[0m
 [33m  No price feed for 0x00000000000000000000000000000000000000b2 (NOPRICE)[0m
+[33m  WARNING — the balance or decimals of token 0x00000000000000000000000000000000000000b4 (BROKEN) could not be read: it is left out of the ERC20 holdings and their checks[0m

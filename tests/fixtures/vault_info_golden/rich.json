@@ -382,7 +382,8 @@
       "ERC20 holdings not covered by balance fuses:",
       "    STALE            10.0 ($20.00) \u2014 ($20.00) not reflected in totalAssets (stale cache)",
       "updateMarketsBalances needed \u2014 ERC20_VAULT_BALANCE cache stale",
-      "No price feed for 0x00000000000000000000000000000000000000b2 (NOPRICE)"
+      "No price feed for 0x00000000000000000000000000000000000000b2 (NOPRICE)",
+      "WARNING \u2014 the balance or decimals of token 0x00000000000000000000000000000000000000b4 (BROKEN) could not be read: it is left out of the ERC20 holdings and their checks"
     ],
     "criticals": [
       "CRITICAL \u2014 action fuse(s) registered for market COMPOUND_V3_USDC (2) but no balance fuse \u2014 positions via these fuses will not contribute to totalAssets: 0x00000000000000000000000000000000000000F5",
