@@ -357,6 +357,8 @@ _HYPERCORE_TYPES = {
     5: "CONFIG",
     6: "SEND_CAP",
     7: "PERP_POSITION_CAP",
+    8: "SPOT_MARKET",
+    9: "SPOT_BALANCE_CAP",
 }
 # HyperCoreSubstrateLib.ConfigKey member names, by enum value.
 _HYPERCORE_CONFIG_KEYS = {
@@ -400,8 +402,14 @@ def _decode_hypercore(hex_str: str) -> SubstrateInfo:
     - SendCap (6): ``tokenIndex << 128 | maxWei`` (Core wei).
     - PerpPositionCap (7): ``asset << 216 | maxPositionNotionalUsd6 << 128``,
       the low 128 bits zero.
-    Words the library's decoders revert on come back raw with ``is_error``
-    (a tag outside 1..7, an unknown config key, reserved bits set, a
+    HyperCoreSpotSubstrateLib.sol adds two types that only the spot order fuse
+    reads:
+    - SpotMarket (8): ``spotIndex << 216 | maxNotionalUsd6 << 128 |
+      maxDeviationBps << 112 | windowSeconds << 80``, the low 80 bits zero. Any
+      deviation decodes; the fuse refuses 0 and values above 500 bps.
+    - SpotBalanceCap (9): ``tokenIndex << 128 | capUsd6``, bits 247..192 zero.
+    Words the libraries' decoders revert on come back raw with ``is_error``
+    (a tag outside 1..9, an unknown config key, reserved bits set, a
     reduce-only flag other than 0/1): the fuses would reject them, so no
     field of theirs may look granted.
     """
@@ -477,7 +485,31 @@ def _hypercore_perp_position_cap(hex_str: str, label: str) -> SubstrateInfo:
     )
 
 
-# Reserved bits the library requires to be zero, as hex spans of the word.
+def _hypercore_spot_market(hex_str: str, label: str) -> SubstrateInfo:
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}",
+        type_label=label,
+        extra={
+            "spot_index": str(int(hex_str[2:10], 16)),
+            "max_notional_usd6": str(int(hex_str[10:32], 16)),
+            "max_deviation_bps": str(int(hex_str[32:36], 16)),
+            "window_seconds": str(int(hex_str[36:44], 16)),
+        },
+    )
+
+
+def _hypercore_spot_balance_cap(hex_str: str, label: str) -> SubstrateInfo:
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}",
+        type_label=label,
+        extra={
+            "token_index": str(int(hex_str[16:32], 16)),
+            "cap_usd6": str(int(hex_str[32:], 16)),
+        },
+    )
+
+
+# Reserved bits the libraries require to be zero, as hex spans of the word.
 _HYPERCORE_RESERVED_SPANS = {
     1: (2, 8),
     2: (34, 64),
@@ -485,6 +517,8 @@ _HYPERCORE_RESERVED_SPANS = {
     4: (2, 8),
     6: (2, 16),
     7: (32, 64),
+    8: (44, 64),
+    9: (2, 16),
 }
 _HYPERCORE_FIELD_DECODERS: dict[int, Callable[[str, str], SubstrateInfo]] = {
     1: _hypercore_spot_token,
@@ -493,6 +527,8 @@ _HYPERCORE_FIELD_DECODERS: dict[int, Callable[[str, str], SubstrateInfo]] = {
     4: _hypercore_builder,
     6: _hypercore_send_cap,
     7: _hypercore_perp_position_cap,
+    8: _hypercore_spot_market,
+    9: _hypercore_spot_balance_cap,
 }
 
 
@@ -509,13 +545,29 @@ def _decode_hypercore_config(hex_str: str) -> SubstrateInfo:
 
 
 def _hypercore_invalid(hex_str: str, label: str) -> SubstrateInfo:
-    """A word HyperCoreSubstrateLib would revert on: raw, flagged, no fields."""
+    """A word the HyperCore libraries revert on: raw, flagged, no fields."""
     return SubstrateInfo(
         raw_hex=f"0x{hex_str}",
         type_label=label,
         is_error=True,
         extra={"error": "invalid HyperCore substrate"},
     )
+
+
+def _decode_lista_lending(hex_str: str) -> SubstrateInfo:
+    """ListaLendingSubstrateLib.sol: tag 0x01 (collateral token) or 0x02
+    (collateral provider) over 88 zero bits and an address; every other word,
+    including one with a tag and dirty bits, is a raw Lista market id."""
+    label = _LISTA_LENDING_PREFIXES.get(hex_str[:24])
+    if label is None:
+        return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="LISTA_MARKET_ID")
+    return SubstrateInfo(address=_address(hex_str[24:]), type_label=label)
+
+
+_LISTA_LENDING_PREFIXES = {
+    "01" + "0" * 22: "COLLATERAL",
+    "02" + "0" * 22: "PROVIDER",
+}
 
 
 def _decode_hyperlend(hex_str: str) -> SubstrateInfo:
@@ -718,11 +770,33 @@ _register_markets([53], _decode_uniswap_v4)
 # CrosschainSubstrateLib.sol.
 _register_markets([54], _decode_crosschain)
 # HyperCore (55): typed substrates per HyperCoreSubstrateLib.sol at the
-# release the official deployment was built from.
+# release the official deployment was built from, and HyperCoreSpotSubstrateLib.sol.
 _register_markets([55], _decode_hypercore)
 # Hyperlend (63): Asset and MaxLtv substrates per HyperlendSubstrateLib.sol
 # (contracts/fuses/hyperlend/lib/).
 _register_markets([IporFusionMarkets.HYPERLEND], _decode_hyperlend)
+# Lista Lending (65): market ids and typed words per ListaLendingSubstrateLib.sol.
+_register_markets([IporFusionMarkets.LISTA_LENDING], _decode_lista_lending)
+# Address lists the contracts read with bytes32ToAddress, which drops the upper
+# bits: the settled reserve vaults (ReserveVaultSettlementLib) and the Venus
+# vTokens (the Moonwell fuses, as MOONWELL).
+_register_markets(
+    [IporFusionMarkets.RESERVE_VAULT_BOOST, IporFusionMarkets.VENUS_CORE],
+    _decode_plain_address,
+)
+# Address lists behind isSubstrateAsAssetGranted, which grants only the
+# zero-padded word: ReserveVaultSupplyFuse, ListaLendingFlashLoanFuse,
+# ValdoraSupplyFuse and, for the two Lotus ERC4626 markets, Erc4626SupplyFuse.
+_register_markets(
+    [
+        IporFusionMarkets.RESERVE_VAULT,
+        IporFusionMarkets.LISTA_LENDING_FLASH_LOAN,
+        IporFusionMarkets.VALDORA,
+        IporFusionMarkets.LOTUS_ERC4626_WRAP,
+        IporFusionMarkets.LOTUS_ERC4626_YIELD,
+    ],
+    _decode_strict_plain_address,
+)
 
 
 # Markets left without a decoder on purpose, each with the reason; they decode
@@ -733,6 +807,9 @@ _UNREGISTERED_ON_PURPOSE: dict[MarketId, str] = {
     "(a ZeroBalanceFuse market)",
     IporFusionMarkets.SPOL_UNSTAKE: "SPOLUnstakeFuse is not in the public contracts "
     "repository, so its grant check cannot be verified",
+    IporFusionMarkets.LOTUS: "live grants differ from the two-word layout "
+    "IporFusionMarkets.sol describes, and the Lotus fuses are not in the public "
+    "contracts repository",
     **{
         MarketId(mid): "no deployment or layout verified in the address registry; "
         "META_MORPHO_0001 is an Erc4626SupplyFuse, but a later one is not assumed"
