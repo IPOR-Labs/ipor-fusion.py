@@ -53,6 +53,8 @@ from ipor_fusion.fuses.hypercore import (
     NATIVE_PERP_DEX,
     SUPPORTED_HIP3_DEXES,
     USDC_TOKEN_INDEX,
+    is_hip3_asset,
+    is_native_perp_asset,
     perp_dex_of,
     precompile_index_of,
 )
@@ -987,7 +989,9 @@ class HyperCorePerpMarket:
 class HyperCoreVaultState:
     """Everything ``vault info`` shows for a HyperCore market: the NAV legs,
     the balance fuse's own figure, the pending-action state and the granted
-    perp markets."""
+    perp markets. ``unsupported_perp_assets`` are the granted ``PerpMarket``
+    assets that are neither native nor HIP-3: the contracts accept the grant,
+    but it authorizes no order."""
 
     market_id: MarketId
     balance_fuse: FuseAddress
@@ -995,12 +999,31 @@ class HyperCoreVaultState:
     balance_fuse_value_wad: int | None
     pending: HyperCorePendingState | None
     perp_markets: tuple[HyperCorePerpMarket, ...]
+    unsupported_perp_assets: tuple[HyperCoreAsset, ...] = ()
+
+    @property
+    def expected_balance_fuse_value_wad(self) -> int | None:
+        """What the balance fuse's ``balanceOf()`` should return: the value
+        cached at enqueue while an action is pending, the live NAV otherwise.
+        ``None`` when the pending state is unknown."""
+        if self.pending is None:
+            return None
+        if self.pending.pending:
+            return self.pending.cached_value_wad
+        return self.nav.value_wad
 
     @property
     def nav_matches_balance_fuse(self) -> bool | None:
+        """Whether the balance fuse returns `expected_balance_fuse_value_wad`.
+        ``None`` when the fuse value is unavailable. With the pending state
+        unknown, ``True`` when the fuse returns the live NAV and ``None`` when
+        it does not: the difference may be a pending action's cached value."""
         if self.balance_fuse_value_wad is None:
             return None
-        return self.nav.value_wad == self.balance_fuse_value_wad
+        expected = self.expected_balance_fuse_value_wad
+        if expected is None:
+            return True if self.balance_fuse_value_wad == self.nav.value_wad else None
+        return self.balance_fuse_value_wad == expected
 
 
 def _granted_perp_markets(
@@ -1021,6 +1044,10 @@ def _granted_perp_markets(
     return markets
 
 
+def _is_perp_asset(asset: HyperCoreAsset) -> bool:
+    return is_native_perp_asset(asset) or is_hip3_asset(asset)
+
+
 def read_hypercore_vault_state(
     ctx: Web3Context,
     vault: PlasmaVaultAddress,
@@ -1033,12 +1060,14 @@ def read_hypercore_vault_state(
     the vault's context, the pending state (when a reader is known for the
     chain or given, and its answer decodes; ``None`` otherwise, without
     affecting the rest) and the granted perp markets with their coin names, all
-    at ``ctx.default_block``."""
+    at ``ctx.default_block``. A granted asset outside both perp families goes
+    in ``unsupported_perp_assets``."""
     nav = read_hypercore_nav(ctx, vault, market_id)
     pv = PlasmaVault(vault)
     reader = HyperCoreReader()
     pending_reader = pending_reader or HYPERCORE_PENDING_READERS.get(ctx.chain_id)
-    granted = _granted_perp_markets(pv.get_market_substrates(market_id).call(ctx))
+    grants = _granted_perp_markets(pv.get_market_substrates(market_id).call(ctx))
+    granted = [grant for grant in grants if _is_perp_asset(grant[0])]
     batch = Multicall3(ctx).batch()
     fuse_value = batch.try_add(pv.balance_fuse_value(balance_fuse))
     pending = (
@@ -1071,6 +1100,9 @@ def read_hypercore_vault_state(
         balance_fuse_value_wad=fuse_value.value,
         pending=pending.value if pending is not None else None,
         perp_markets=perp_markets,
+        unsupported_perp_assets=tuple(
+            asset for asset, _, _ in grants if not _is_perp_asset(asset)
+        ),
     )
 
 

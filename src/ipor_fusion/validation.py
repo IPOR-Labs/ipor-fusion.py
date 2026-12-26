@@ -544,6 +544,7 @@ def _hypercore_findings(state: VaultState) -> list[Finding]:
     return [
         *_hypercore_nav_findings(state.hypercore),
         *_hypercore_perp_findings(state.hypercore.nav),
+        *_hypercore_perp_asset_findings(state.hypercore),
     ]
 
 
@@ -553,12 +554,10 @@ def _hypercore_nav_findings(hypercore: HyperCoreVaultState) -> list[Finding]:
     otherwise, so the expected figure depends on the pending state; with any
     of the three unread there is nothing to compare (an incomplete read)."""
     fuse_value, pending = hypercore.balance_fuse_value_wad, hypercore.pending
-    if fuse_value is None or pending is None:
+    expected = hypercore.expected_balance_fuse_value_wad
+    if fuse_value is None or pending is None or expected is None:
         return []
-    if pending.pending:
-        expected, source = pending.cached_value_wad, "the value cached at enqueue"
-    else:
-        expected, source = hypercore.nav.value_wad, "the live NAV"
+    source = "the value cached at enqueue" if pending.pending else "the live NAV"
     line = (
         f"HyperCore balance fuse {format_fixed(fuse_value, WAD_DECIMALS)} USD "
         f"vs {source} {format_fixed(expected, WAD_DECIMALS)} USD"
@@ -593,6 +592,18 @@ def _hypercore_perp_findings(nav: HyperCoreNav) -> list[Finding]:
             "USDC is left out of the HyperCore NAV and totalAssets: the vault "
             "has no SpotToken(0) grant to price it",
         )
+    ]
+
+
+def _hypercore_perp_asset_findings(hypercore: HyperCoreVaultState) -> list[Finding]:
+    return [
+        Finding(
+            "hypercore_perp_unsupported",
+            "warning",
+            f"WARNING — PerpMarket grant of asset {asset}: neither a native nor a "
+            "HIP-3 perp asset, so the grant authorizes no order",
+        )
+        for asset in hypercore.unsupported_perp_assets
     ]
 
 

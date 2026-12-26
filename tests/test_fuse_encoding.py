@@ -2967,6 +2967,24 @@ class TestExternalStateSubstrates:
             encoder("0x1234")
 
 
+# The edges of the two perp asset families, per HyperCoreAssetIdLib.
+_HYPERCORE_PERP_ASSETS = [0, 9_999, 110_000, 99_999_999]
+_HYPERCORE_NOT_PERP_ASSETS = [10_000, 109_999, 100_000_000, (1 << 32) - 1]
+_HYPERCORE_ASSET_ENCODERS = {
+    "enter": lambda asset: HyperCoreOrderFuse(FUSE_ADDR).enter(
+        asset=asset, is_buy=True, limit_px=1, sz=1, tif=TimeInForce.GTC, cloid=1
+    ),
+    "cancel_by_oid": lambda asset: HyperCoreCancelFuse(FUSE_ADDR).cancel_by_oid(
+        asset=asset, oid=1
+    ),
+    "cancel_by_cloid": lambda asset: HyperCoreCancelFuse(FUSE_ADDR).cancel_by_cloid(
+        asset=asset, cloid=1
+    ),
+    "perp_market": lambda asset: HyperCoreSubstrates.perp_market(asset, 1),
+    "perp_position_cap": lambda asset: HyperCoreSubstrates.perp_position_cap(asset, 1),
+}
+
+
 _UINT64_MAX = (1 << 64) - 1
 # (key, lowest accepted, highest accepted), per HyperCoreSubstrates.config: a
 # second copy, taken from the contracts' checks (contracts/fuses/hypercore/),
@@ -3001,6 +3019,26 @@ def _config_word(key: HyperCoreConfigKey, value: int) -> bytes:
 class TestHyperCoreFuses:
     """Selectors match the live HyperEVM run (see test_hypercore_flow.py for
     the byte-level parity); here each method round-trips and validates."""
+
+    @pytest.mark.parametrize("encoder", _HYPERCORE_ASSET_ENCODERS)
+    def test_only_an_asset_of_a_perp_family_encodes(self, encoder):
+        encode_asset = _HYPERCORE_ASSET_ENCODERS[encoder]
+        for asset in _HYPERCORE_PERP_ASSETS:
+            encode_asset(asset)
+        for asset in _HYPERCORE_NOT_PERP_ASSETS:
+            with pytest.raises(ValueError, match="neither a native nor a HIP-3"):
+                encode_asset(asset)
+        for asset in (-1, 1 << 32):
+            with pytest.raises(ValueError, match="asset must fit uint32"):
+                encode_asset(asset)
+
+    @pytest.mark.parametrize("cloid", [0, -1])
+    def test_an_order_without_a_client_id_is_rejected(self, cloid):
+        # HyperCoreOrderFuse reverts HyperCoreOrderFuseCloidRequired.
+        with pytest.raises(ValueError, match="cloid must be greater than zero"):
+            HyperCoreOrderFuse(FUSE_ADDR).enter(
+                asset=1, is_buy=True, limit_px=1, sz=1, tif=TimeInForce.GTC, cloid=cloid
+            )
 
     def test_deposit(self):
         action = HyperCoreDepositFuse(FUSE_ADDR).enter(token_index=0, amount=15_000_000)
