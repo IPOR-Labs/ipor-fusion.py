@@ -625,8 +625,11 @@ def run_simulation(
     #
     # Each grant uses Period(0), no execution delay. Production vaults put
     # delays on their governance roles, which the simulation skips to stay
-    # legible. A delayed holder must schedule each restricted call, wait out the
-    # delay and execute it: see timelocked_governance_arbitrum.py.
+    # legible. timelocked_bootstrap_base.py grants the roles with their delays
+    # on a fresh vault. Each grantor there makes its grants before its own delay
+    # goes up, since the delay then applies to every further grant it makes.
+    # A delayed holder must schedule each restricted call, wait out the delay
+    # and execute it: see timelocked_governance_arbitrum.py.
     for role, account in (
         (Roles.ATOMIST_ROLE, OWNER),
         (Roles.FUSE_MANAGER_ROLE, OWNER),

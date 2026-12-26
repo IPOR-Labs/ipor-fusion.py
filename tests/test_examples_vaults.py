@@ -9,8 +9,9 @@ separately by the RPC-gated test_simulate_* suite.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import ModuleType
+from typing import Any
 
 import pytest
 from _simulation_fakes import simulated_call, simulation_result
@@ -18,7 +19,7 @@ from eth_abi.abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 
-from ipor_fusion import CUSTOM_ERRORS
+from ipor_fusion import CUSTOM_ERRORS, AccessManager, PlasmaVault, Roles
 from ipor_fusion.core import FusionFactory
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.fuses import euler_substrate
@@ -83,6 +84,10 @@ class _ExampleOfflineChecks:
         self.mod._check(True, "must not raise")
         with pytest.raises(AssertionError, match="boom"):
             self.mod._check(False, "boom")
+
+    def _assert_actors_distinct(self, names: tuple[str, ...]) -> None:
+        actors = {name: getattr(self.mod, name) for name in names}
+        assert len(set(actors.values())) == len(actors), f"actors collide: {actors}"
 
     def test_addresses_are_canonical(self) -> None:
         # Pin every address to its mainnet-base-fusion registry value, so a
@@ -403,9 +408,8 @@ class TestExternalStateMarginLegBase(_ExampleOfflineChecks):
         # paragraphs warning against -- would otherwise pass every other check,
         # offline and simulated alike. Same for the two custodians, whose
         # separation is the market's whole security argument.
-        actors = {
-            name: getattr(self.mod, name)
-            for name in (
+        self._assert_actors_distinct(
+            (
                 "OWNER",
                 "ALPHA",
                 "DEPOSITOR",
@@ -415,8 +419,7 @@ class TestExternalStateMarginLegBase(_ExampleOfflineChecks):
                 "VENUE_BALANCE_ACCOUNT",
                 "BASE_USDC_WHALE",
             )
-        }
-        assert len(set(actors.values())) == len(actors), f"actors collide: {actors}"
+        )
 
     def test_enter_action_forwards_the_full_amount_to_the_venue(self) -> None:
         action = self.mod.build_enter_action(_TEST_AMOUNT)
@@ -608,3 +611,143 @@ class TestExternalStateMarginLegBase(_ExampleOfflineChecks):
         result = simulation_result([simulated_call("clone", success=False)])
         with pytest.raises(AssertionError, match="expected exactly one failed call"):
             self.mod._assert_only_expected_failure(result, "demo_confirm")
+
+
+# The role that administers each role a fresh clone's bootstrap grants
+# (IporFusionAccessManagerInitializerLibV1.sol, adminRoles_).
+_ROLE_ADMINS = {
+    Roles.OWNER_ROLE: Roles.OWNER_ROLE,
+    Roles.ATOMIST_ROLE: Roles.OWNER_ROLE,
+    Roles.GUARDIAN_ROLE: Roles.OWNER_ROLE,
+    Roles.ALPHA_ROLE: Roles.ATOMIST_ROLE,
+    Roles.FUSE_MANAGER_ROLE: Roles.ATOMIST_ROLE,
+    Roles.UPDATE_MARKETS_BALANCES_ROLE: Roles.ATOMIST_ROLE,
+}
+
+
+class TestTimelockedBootstrapBase(_ExampleOfflineChecks):
+    module_filename = "timelocked_bootstrap_base.py"
+    underlying_attr = "BASE_USDC"
+    canonical_addresses = {
+        "BASE_FUSION_FACTORY": "0x1455717668fA96534f675856347A973fA907e922",
+        "BASE_USDC": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    }
+
+    def _assert_final_delays_match(self, expected: Mapping[Roles, int]) -> None:
+        final = self.mod.final_delays()
+        # Every role in the mapping has a holder.
+        assert set(expected) <= {role for role, _ in final}
+        for (role, _), delay in final.items():
+            if role in expected:
+                assert delay == expected[role], role.name
+
+    def test_grants_encode_grant_role(self) -> None:
+        manager = AccessManager(self.mod.ATOMIST)  # any address: offline encoding
+        selector = function_signature_to_4byte_selector(
+            "grantRole(uint64,address,uint32)"
+        )
+        for grant in self.mod.bootstrap_grants():
+            call = grant.call(manager)
+            assert call.data[:4] == selector
+            role, account, delay = decode(
+                ["uint64", "address", "uint32"], call.data[4:]
+            )
+            assert (role, Web3.to_checksum_address(account), delay) == (
+                grant.role,
+                grant.account,
+                grant.delay,
+            )
+
+    def test_every_grant_goes_out_without_a_delay(self) -> None:
+        # Replay the grants over the clone's initial state: each sender must
+        # hold the role's admin role with no delay when it sends the grant, or
+        # the grant has to be scheduled and the bootstrap stalls. A re-grant
+        # applies at once only when it raises the delay (a lowered one waits
+        # out the difference), so the replay allows only raises. The floors go
+        # in between the two parts, and the access manager then refuses a grant
+        # below its role's floor.
+        delays = {(Roles.OWNER_ROLE, self.mod.OWNER): 0}
+
+        def replay(grants: list[Any], floors: Mapping[Roles, int]) -> None:
+            for grant in grants:
+                admin = (_ROLE_ADMINS[grant.role], grant.sender)
+                assert delays.get(admin) == 0, grant.describe()
+                held = (grant.role, grant.account)
+                assert grant.delay >= delays.get(held, 0), grant.describe()
+                assert grant.delay >= floors.get(grant.role, 0), grant.describe()
+                delays[held] = grant.delay
+
+        replay(self.mod.initial_grants(), {})
+        # OWNER sends the floors call directly too.
+        assert delays[(Roles.OWNER_ROLE, self.mod.OWNER)] == 0
+        replay(self.mod.delay_regrants(), self.mod.floors())
+
+    def test_floors_equal_the_final_delays(self) -> None:
+        self._assert_final_delays_match(self.mod.floors())
+
+    def test_floors_call_sets_every_floor(self) -> None:
+        vault = PlasmaVault(self.mod.OWNER)  # any address: offline encoding
+        call = self.mod.floors_call(vault)
+        assert call.data[:4] == function_signature_to_4byte_selector(
+            "setMinimalExecutionDelaysForRoles(uint64[],uint256[])"
+        )
+        roles, delays = decode(["uint64[]", "uint256[]"], call.data[4:])
+        assert list(zip(roles, delays, strict=True)) == list(self.mod.floors().items())
+
+    def test_minimal_delay_call_reads_one_role(self) -> None:
+        manager = self.mod.ATOMIST  # any address: offline encoding
+        call = self.mod.minimal_delay_call(manager, Roles.FUSE_MANAGER_ROLE)
+        assert call.to == manager
+        assert call.data[:4] == function_signature_to_4byte_selector(
+            "getMinimalExecutionDelayForRole(uint64)"
+        )
+        assert decode(["uint64"], call.data[4:]) == (Roles.FUSE_MANAGER_ROLE,)
+        assert call.decode(encode(["uint256"], [259_200])) == 259_200
+
+    def test_final_delays_follow_the_docs(self) -> None:
+        self._assert_final_delays_match(self.mod.DOCS_RECOMMENDED_DELAYS)
+
+    def test_each_role_goes_to_its_actor(self) -> None:
+        mod = self.mod
+        assert set(mod.final_delays()) == {
+            (Roles.OWNER_ROLE, mod.OWNER),
+            (Roles.ATOMIST_ROLE, mod.ATOMIST),
+            (Roles.GUARDIAN_ROLE, mod.GUARDIAN),
+            (Roles.ALPHA_ROLE, mod.ALPHA),
+            (Roles.FUSE_MANAGER_ROLE, mod.ATOMIST),
+            (Roles.UPDATE_MARKETS_BALANCES_ROLE, mod.ALPHA),
+        }
+
+    def test_owner_is_checked_for_admin_and_every_other_accounts_role(
+        self,
+    ) -> None:
+        assert self.mod.roles_owner_must_not_hold() == [
+            Roles.ADMIN_ROLE,
+            Roles.GUARDIAN_ROLE,
+            Roles.ATOMIST_ROLE,
+            Roles.ALPHA_ROLE,
+            Roles.FUSE_MANAGER_ROLE,
+            Roles.UPDATE_MARKETS_BALANCES_ROLE,
+        ]
+
+    def test_docs_delays_match_the_governance_example(
+        self, load_example: Loader
+    ) -> None:
+        # Both timelock examples quote the docs' recommendations: a change
+        # applied to one must reach the other.
+        ours = self.mod.DOCS_RECOMMENDED_DELAYS
+        theirs = load_example(
+            "timelocked_governance_arbitrum.py"
+        ).DOCS_RECOMMENDED_DELAYS
+        shared = ours.keys() & theirs.keys()
+        assert {Roles.OWNER_ROLE, Roles.ATOMIST_ROLE, Roles.GUARDIAN_ROLE} <= shared
+        assert {role: ours[role] for role in shared} == {
+            role: theirs[role] for role in shared
+        }
+
+    def test_actor_addresses_are_pairwise_distinct(self) -> None:
+        # The example's point is that no two of these roles share a key.
+        # _ACTOR_NAMES is keyed by address, so a collision also drops a name.
+        names = ("OWNER", "ATOMIST", "GUARDIAN", "ALPHA")
+        self._assert_actors_distinct(names)
+        assert set(self.mod._ACTOR_NAMES.values()) == set(names)
