@@ -1,16 +1,18 @@
 from eth_typing import ChecksumAddress
 
 from ipor_fusion.fuses.base import StakeFuse
-from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse
+from ipor_fusion.fuses.erc4626 import _SUPPLY_SIGNATURES, _Erc4626SupplyFuse
 from ipor_fusion.types import FuseAddress
 
 
-class GearboxSupplyFuse(ERC4626SupplyFuse):
+class GearboxSupplyFuse(_Erc4626SupplyFuse):
     """Fuse for supplying and withdrawing assets on Gearbox V3 passive pools.
 
     The deployed contract is an Erc4626SupplyFuse, so ``abi`` and the slippage
     bounds are those of `ERC4626SupplyFuse`.
     """
+
+    SIGNATURES = _SUPPLY_SIGNATURES
 
 
 class GearboxStakeFuse(StakeFuse):

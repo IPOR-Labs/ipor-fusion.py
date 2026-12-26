@@ -26,16 +26,19 @@ class ERC4626SupplyFuseAbi(Enum):
     MIN_ASSETS_OUT = auto()
 
 
-class ERC4626SupplyFuse(Fuse):
-    """Fuse for depositing and withdrawing from ERC-4626 tokenized vaults."""
+_SUPPLY_SIGNATURES = (
+    "enter((address,uint256))",
+    "enter((address,uint256,uint256))",
+    "exit((address,uint256))",
+    "exit((address,uint256,uint256))",
+    "exit((address,uint256,uint256,uint256))",
+)
 
-    SIGNATURES = (
-        "enter((address,uint256))",
-        "enter((address,uint256,uint256))",
-        "exit((address,uint256))",
-        "exit((address,uint256,uint256))",
-        "exit((address,uint256,uint256,uint256))",
-    )
+
+class _Erc4626SupplyFuse(Fuse):
+    """The encoder of the Erc4626SupplyFuse contract, deployed for generic
+    ERC-4626 vaults, Gearbox V3 pools and Fluid vaults. Each has its own class,
+    none a subclass of another, which declares ``_SUPPLY_SIGNATURES``."""
 
     def __init__(
         self,
@@ -68,9 +71,9 @@ class ERC4626SupplyFuse(Fuse):
         min_shares_out: Shares | None = None,
     ) -> FuseAction:
         """Deposit up to ``amount`` of the vault's asset; the fuse caps it at the
-        Plasma Vault's balance. The action reverts when the deposit mints fewer
-        than ``min_shares_out`` shares (every revision but LEGACY, where it is
-        required; 0 means no minimum)."""
+        Plasma Vault's balance and does nothing when that is zero. A deposit
+        that mints fewer than ``min_shares_out`` shares reverts (every revision but
+        LEGACY, where it is required; 0 means no minimum)."""
         self._validate_address(vault_address, "vault_address")
         self._validate_amount(amount, "amount")
         if not self._takes_bound(
@@ -96,7 +99,8 @@ class ERC4626SupplyFuse(Fuse):
         it burns more than ``max_shares_burned`` shares (every revision but
         LEGACY, where it is required; 0 means no limit), or when a full exit pays
         less than ``min_assets_out`` (MIN_ASSETS_OUT only, where it is required;
-        0 means no minimum). A full exit is an ``amount`` that reaches what the
+        0 means no minimum). With nothing to withdraw the action does nothing,
+        whatever the bounds. A full exit is an ``amount`` that reaches what the
         Plasma Vault can withdraw; a smaller one pays exactly ``amount``, and the
         fuse does not check ``min_assets_out``."""
         self._validate_address(vault_address, "vault_address")
@@ -140,3 +144,9 @@ class ERC4626SupplyFuse(Fuse):
             )
         self._validate_non_negative(value, name)
         return True
+
+
+class ERC4626SupplyFuse(_Erc4626SupplyFuse):
+    """Fuse for depositing and withdrawing from ERC-4626 tokenized vaults."""
+
+    SIGNATURES = _SUPPLY_SIGNATURES

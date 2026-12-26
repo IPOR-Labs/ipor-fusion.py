@@ -12,6 +12,7 @@ from web3 import Web3
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
+from ipor_fusion.core.fuse_decoding import fuse_classes_for
 from ipor_fusion.fuses.aave_v3 import AaveV3BorrowFuse, AaveV3SupplyFuse
 from ipor_fusion.fuses.async_action import AsyncActionFuse, AsyncActionSubstrates
 from ipor_fusion.fuses.base import Fuse
@@ -749,6 +750,17 @@ class TestERC4626SupplyFuseAbi:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             cls(FUSE_ADDR, abi=abi)
+
+
+def test_fuses_sharing_the_erc4626_encoder_stay_unrelated_types():
+    """`isinstance` tells the protocols apart, and the decoder names only them."""
+    fuses = [cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY) for cls in _ERC4626_FUSES]
+    for cls in _ERC4626_FUSES:
+        assert [type(fuse) for fuse in fuses if isinstance(fuse, cls)] == [cls]
+    action = fuses[0].supply(vault_address=VAULT_ADDR, amount=1)
+    candidates = fuse_classes_for(action)
+    assert set(_ERC4626_FUSES) <= set(candidates)
+    assert not [cls for cls in candidates if cls.__name__.startswith("_")]
 
 
 class TestERC4626SupplyFuseBounds:
