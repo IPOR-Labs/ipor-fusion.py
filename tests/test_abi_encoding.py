@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from eth_abi import decode
 from eth_abi import encode as plain_encode
 from eth_abi.packed import encode_packed as plain_encode_packed
 from eth_utils import keccak
@@ -14,6 +15,7 @@ import ipor_fusion
 from ipor_fusion import (
     AsyncActionFuse,
     AsyncActionSubstrates,
+    ExternalStateOperationFuse,
     FuseAction,
     UniswapV3SwapFuse,
 )
@@ -123,3 +125,14 @@ def test_only_the_strict_encoder_is_used_in_the_package() -> None:
         and {alias.name for alias in node.names} & {"encode", "encode_packed"}
     ]
     assert offenders == [], "import encode from ipor_fusion.abi_encoding instead"
+
+
+@pytest.mark.parametrize("method", ["enter", "exit"])
+def test_external_state_actions_survive_an_iterator(method: str) -> None:
+    fuse = ExternalStateOperationFuse(FUSE)
+    pairs = [(TOKEN, b"\x01\x02\x03\x04"), (GOOD, b"\x05")]
+    call = getattr(fuse, method)
+    data = call(asset=TOKEN, amount=1, balance_account=GOOD, actions=iter(pairs)).data
+
+    (decoded,) = decode(["(address,uint256,address,(address,bytes)[])"], data[4:])
+    assert decoded[3] == tuple((t.lower(), d) for t, d in pairs)

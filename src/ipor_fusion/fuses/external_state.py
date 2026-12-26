@@ -122,9 +122,12 @@ class ExternalStateOperationFuse(Fuse):
         # asset only moves when amount > 0; an actions-only call may omit it.
         if amount > 0:
             self._validate_address(asset, "asset")
-        for index, (target, _) in enumerate(actions):
+        # One pass: an untyped caller may hand over an iterator, which a second
+        # loop would find empty, and the call would carry no actions.
+        encoded_actions: list[list[object]] = []
+        for index, (target, data) in enumerate(actions):
             self._validate_address(target, f"actions[{index}].target")
-        encoded_actions = [[target, data] for target, data in actions]
+            encoded_actions.append([target, data])
         return self._action_raw(
             f"{method}({self._TUPLE})",
             [[asset, amount, balance_account, encoded_actions]],
