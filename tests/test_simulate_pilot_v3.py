@@ -38,6 +38,7 @@ from ipor_fusion import (
 from ipor_fusion.fuses import (
     AaveV3SupplyFuse,
     CompoundV3SupplyFuse,
+    ERC4626SupplyFuseAbi,
     FluidInstadappStakingFuse,
     FluidInstadappSupplyFuse,
     GearboxStakeFuse,
@@ -102,7 +103,9 @@ def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
             f"({raw_usdc}) — pre-conditions for original test's invariant don't hold"
         )
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
@@ -195,7 +198,9 @@ def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
     if fluid_stake == 0 and raw_usdc < 11_000_000_000:
         pytest.skip("vault preconditions not met for Compound V3 supply test")
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
@@ -255,7 +260,9 @@ def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
     if fluid_stake == 0 and raw_usdc < 11_000_000_000:
         pytest.skip("vault preconditions not met for Fluid re-supply test")
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
@@ -321,12 +328,16 @@ def test_simulate_supply_and_withdraw_from_gearbox(web3_arb):
     if fluid_stake == 0 and raw_usdc < 11_000_000_000:
         pytest.skip("vault preconditions not met for Gearbox test")
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
     )
-    gearbox_supply = GearboxSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_3)
+    gearbox_supply = GearboxSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_3, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     gearbox_stake = GearboxStakeFuse(
         fuse_address=ARBITRUM_V3_GEARBOX_V3_FARM_FUSE,
         staking_address=GEARBOX_FARMD_TOKEN,

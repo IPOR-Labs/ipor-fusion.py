@@ -27,7 +27,12 @@ from ipor_fusion import (
     VaultSimulator,
     Web3Context,
 )
-from ipor_fusion.fuses import AaveV3BorrowFuse, AaveV3SupplyFuse, ERC4626SupplyFuse
+from ipor_fusion.fuses import (
+    AaveV3BorrowFuse,
+    AaveV3SupplyFuse,
+    ERC4626SupplyFuse,
+    ERC4626SupplyFuseAbi,
+)
 from ipor_fusion.types import ChainId, Period
 
 logging.basicConfig(level=logging.INFO)
@@ -186,7 +191,7 @@ def test_simulate_deposit_to_plasma_vault(web3_eth):
 
     aave_supply = AaveV3SupplyFuse(ETHEREUM_AAVE_V3_SUPPLY_FUSE)
     aave_borrow = AaveV3BorrowFuse(ETHEREUM_AAVE_V3_BORROW_FUSE)
-    erc4626 = ERC4626SupplyFuse(ERC4626_FUSE_ADDRESS)
+    erc4626 = ERC4626SupplyFuse(ERC4626_FUSE_ADDRESS, abi=ERC4626SupplyFuseAbi.LEGACY)
 
     sim = VaultSimulator(
         web3=web3_eth, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
