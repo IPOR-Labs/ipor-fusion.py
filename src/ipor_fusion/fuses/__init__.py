@@ -10,7 +10,7 @@ from ipor_fusion.fuses.compound_v3 import (
     CompoundV3ClaimFuse,
     CompoundV3SupplyFuse,
 )
-from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse
+from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse, ERC4626SupplyFuseAbi
 from ipor_fusion.fuses.euler_v2 import (
     EulerSwapDynamicParams,
     EulerSwapInitialState,
@@ -137,6 +137,7 @@ __all__ = [
     "GearboxSupplyFuse",
     "GearboxStakeFuse",
     "ERC4626SupplyFuse",
+    "ERC4626SupplyFuseAbi",
     "ExternalStateAction",
     "ExternalStateOperationFuse",
     "ExternalStateSubstrates",
