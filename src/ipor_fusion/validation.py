@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from typing import Protocol, TypeVar, runtime_checkable
 
 from eth_typing import ChecksumAddress
+from eth_utils import function_signature_to_4byte_selector
 from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
@@ -80,6 +81,39 @@ _UNIMPLEMENTED_GETTER_IMPACT = {
 }
 
 _UNPRICEABLE_BLOCKS = "updateMarketsBalances and every execute on this market"
+
+# ERC20 calls whose arguments name who receives (or may later pull) the tokens.
+_TOKEN_MOVES = {
+    "0x" + function_signature_to_4byte_selector(signature).hex(): signature.split("(")[
+        0
+    ]
+    for signature in (
+        "transfer(address,uint256)",
+        "approve(address,uint256)",
+        "transferFrom(address,address,uint256)",
+    )
+}
+
+# Markets whose substrates grant (target, selector) calls made by an executor,
+# with the Fuse Whitelist types whose source was read to check neither more; the
+# first is the public one. RWAOperationFuse is its earlier build.
+_TARGET_CALL_FUSES = {
+    IporFusionMarkets.ASYNC_ACTION: ("AsyncActionFuse",),
+    IporFusionMarkets.EXTERNAL_STATE: (
+        "ExternalStateOperationFuse",
+        "RWAOperationFuse",
+    ),
+}
+
+# Fuses of those markets that never call a granted target.
+_NO_TARGET_CALL_TYPES = frozenset(
+    {
+        "AsyncActionBalanceFuse",
+        "ExternalStateBalanceFuse",
+        "ExternalStateRescueFuse",
+        "ExternalStateUnpauseFuse",
+    }
+)
 
 
 class WithdrawQueue(Protocol):
@@ -381,6 +415,7 @@ def validate_vault_state(
         *_dependency_without_balance_fuse_findings(state),
         *_hyperlend_untracked_asset_findings(state),
         *_hyperlend_malformed_substrate_findings(state),
+        *_free_recipient_findings(state, fuse_whitelist),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
         *_euler_pool_debt_findings(state),
@@ -791,6 +826,77 @@ def _hyperlend_malformed_substrate_findings(state: VaultState) -> list[Finding]:
                 "malformed_substrate",
                 "warning",
                 f"WARNING — market {label}: substrate 0x{raw.hex()} {effect}",
+            )
+        )
+    return findings
+
+
+def _token_move_grants(state: VaultState, market_id: MarketId) -> list[str]:
+    """``<call> on <token>`` for each token-moving call the market grants."""
+    grants = set()
+    for raw in (state.market_substrates or {}).get(market_id, []):
+        info = decode_substrate(raw, market_id=market_id)
+        move = _TOKEN_MOVES.get(info.extra.get("selector", ""))
+        if move is None or info.address is None or int(info.address, 16) == 0:
+            continue
+        # ExternalStateOperationFuse matches the whole word, so a TARGET with
+        # non-zero padding grants nothing; AsyncActionFuse ignores those bytes.
+        if market_id == IporFusionMarkets.EXTERNAL_STATE and any(raw[1:8]):
+            continue
+        grants.add(f"{move} on {info.address}")
+    return sorted(grants)
+
+
+def _unread_fuses_note(
+    fuses: list[FuseAddress], check: FuseWhitelistCheck | None, market_id: MarketId
+) -> str:
+    """Which of ``fuses`` the recipient claim was not verified for."""
+    entries = check.entries if check else {}
+    read = _TARGET_CALL_FUSES[market_id]
+    unread = [f for f in fuses if f not in entries or entries[f].type_name not in read]
+    if not unread:
+        return ""
+    return (
+        f"; not verified for {', '.join(unread)}, which the Fuse Whitelist does "
+        f"not confirm to be a {read[0]}"
+    )
+
+
+def _fuses_calling_targets(
+    state: VaultState, check: FuseWhitelistCheck | None, market_id: MarketId
+) -> list[FuseAddress]:
+    """Installed action fuses of the market that may make the granted calls:
+    all but those the Fuse Whitelist types as never making them."""
+    entries = check.entries if check else {}
+    return sorted(
+        fuse
+        for fuse, market in (state.fuse_markets or {}).items()
+        if market == market_id
+        and not (fuse in entries and entries[fuse].type_name in _NO_TARGET_CALL_TYPES)
+    )
+
+
+def _free_recipient_findings(
+    state: VaultState, check: FuseWhitelistCheck | None
+) -> list[Finding]:
+    """Grants that let the caller of a fuse pick who gets the tokens."""
+    findings = []
+    for market_id, (fuse_name, *_) in _TARGET_CALL_FUSES.items():
+        grants = _token_move_grants(state, market_id)
+        fuses = _fuses_calling_targets(state, check, market_id)
+        if not grants or not fuses:
+            continue
+        findings.append(
+            Finding(
+                "free_recipient",
+                "warning",
+                f"WARNING — market {format_market_label(market_id)}: substrates "
+                f"grant {', '.join(grants)} to the market's executor, and action "
+                f"fuse(s) {', '.join(fuses)} are installed — the public "
+                f"{fuse_name} checks the target and the selector of a call, not "
+                f"its arguments, so the holder of ALPHA_ROLE may choose the "
+                f"recipient of the executor's tokens"
+                f"{_unread_fuses_note(fuses, check, market_id)}",
             )
         )
     return findings

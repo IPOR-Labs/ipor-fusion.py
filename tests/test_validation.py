@@ -19,7 +19,7 @@ from _multicall import multicall_aware
 from _validation import holding, validate
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector
-from hypothesis import given
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from web3 import Web3
 from web3.exceptions import ContractLogicError, Web3RPCError
@@ -40,9 +40,15 @@ from ipor_fusion import (
 )
 from ipor_fusion.cache import NullCache
 from ipor_fusion.core.oracle import price_oracle_middleware
+from ipor_fusion.fuse_whitelist import FuseState, FuseWhitelistCheck, WhitelistEntry
+from ipor_fusion.fuses.async_action import AsyncActionSubstrates
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import Amount, ChainId, MarketId
-from ipor_fusion.validation import GET_MARKET_SUBSTRATES, Reconciliation
+from ipor_fusion.validation import (
+    GET_MARKET_SUBSTRATES,
+    Reconciliation,
+    validate_vault_state,
+)
 from ipor_fusion.vault_data import VaultData, _MarketReads, _VaultReads
 from ipor_fusion.vault_erc20 import (
     _Asset,
@@ -129,6 +135,7 @@ class State:
     )
     market_substrates: dict[int, list[bytes]] | None = None
     fuse_markets: dict[str, int] | None = None
+    fuses: list[str] = field(default_factory=list)
     dependency_graph: dict[int, list[int]] | None = None
     withdraw_manager_data: Queue | None = None
     lending_health: VaultLendingHealth | None = None
@@ -1257,3 +1264,177 @@ class TestFailedValidationInputs:
         incomplete = [f for f in validation.findings if f.check == "incomplete_read"]
         assert len(incomplete) == 2
         assert validation.verdict == "warning"
+
+
+# Markets 40 and 50: substrates granting an executor a call on a token.
+ASYNC = IporFusionMarkets.ASYNC_ACTION
+EXTERNAL = IporFusionMarkets.EXTERNAL_STATE
+TRANSFER = function_signature_to_4byte_selector("transfer(address,uint256)")
+APPROVE = function_signature_to_4byte_selector("approve(address,uint256)")
+TRANSFER_FROM = function_signature_to_4byte_selector(
+    "transferFrom(address,address,uint256)"
+)
+SUBMIT = function_signature_to_4byte_selector("submit(uint256)")
+
+
+def _external_target(selector: bytes, target: str = TOKEN, padding: int = 0) -> bytes:
+    """``ExternalStateSubstrateLib.encodeTargetSubstrate``: selector above the
+    address."""
+    return b"\x02" + padding.to_bytes(7, "big") + selector + bytes.fromhex(target[2:])
+
+
+def _async_target(selector: bytes, target: str = TOKEN, padding: int = 0) -> bytes:
+    """``AsyncActionFuseLib`` ALLOWED_TARGETS: address above the selector."""
+    return b"\x01" + padding.to_bytes(7, "big") + bytes.fromhex(target[2:]) + selector
+
+
+def _free_recipient(
+    market: MarketId,
+    words: list[bytes],
+    fuse_type: str | None = None,
+    fuse_markets: dict[str, int] | None = None,
+) -> list[str]:
+    state = State(
+        total_assets=0,
+        market_substrates={market: words},
+        fuse_markets={FUSE: market} if fuse_markets is None else fuse_markets,
+    )
+    check = None
+    if fuse_type is not None:
+        entry = WhitelistEntry(FUSE, FuseState.ACTIVE, 1, fuse_type, 0)
+        check = FuseWhitelistCheck(ORACLE, {FUSE: entry}, {})
+    validation = validate_vault_state(state, fuse_whitelist=check)
+    return [f.message for f in validation.findings if f.check == "free_recipient"]
+
+
+class TestFreeRecipient:
+    @pytest.mark.parametrize(
+        ("market", "word", "fuse_name"),
+        [
+            (EXTERNAL, _external_target(TRANSFER), "ExternalStateOperationFuse"),
+            (ASYNC, _async_target(TRANSFER), "AsyncActionFuse"),
+        ],
+    )
+    def test_a_token_move_grant_is_a_warning(self, market, word, fuse_name):
+        state = State(
+            total_assets=0,
+            market_substrates={market: [word]},
+            fuse_markets={FUSE: market},
+        )
+        finding = next(
+            f
+            for f in validate_vault_state(state).findings
+            if f.check == "free_recipient"
+        )
+        assert finding.severity == "warning"
+        assert f"transfer on {TOKEN.lower()}" in finding.message
+        assert FUSE in finding.message
+        assert fuse_name in finding.message
+
+    def test_the_sdk_encoder_word_is_recognised(self):
+        word = AsyncActionSubstrates.target(Web3.to_checksum_address(TOKEN), APPROVE)
+        (message,) = _free_recipient(ASYNC, [word])
+        assert "approve on" in message
+
+    def test_one_finding_lists_every_grant(self):
+        words = [_external_target(s) for s in (TRANSFER, APPROVE, TRANSFER_FROM)]
+        (message,) = _free_recipient(EXTERNAL, [*words, words[0]])
+        for move in ("transfer on", "approve on", "transferFrom on"):
+            assert message.count(move) == 1
+
+    @pytest.mark.parametrize(
+        ("market", "word"),
+        [
+            (EXTERNAL, _external_target(SUBMIT)),
+            (EXTERNAL, _external_target(TRANSFER, target="0x" + "00" * 20)),
+            (EXTERNAL, _external_target(TRANSFER, padding=1)),
+            (EXTERNAL, _async_target(TRANSFER)),
+            (ASYNC, _async_target(SUBMIT)),
+            (ASYNC, _external_target(TRANSFER)),
+        ],
+    )
+    def test_other_words_are_silent(self, market, word):
+        assert _free_recipient(market, [word]) == []
+
+    def test_async_action_ignores_the_padding(self):
+        assert _free_recipient(ASYNC, [_async_target(TRANSFER, padding=1)])
+
+    @pytest.mark.parametrize("fuse_markets", [{}, {FUSE: ASYNC}])
+    def test_silent_without_an_action_fuse_of_the_market(self, fuse_markets):
+        words = [_external_target(TRANSFER)]
+        assert _free_recipient(EXTERNAL, words, fuse_markets=fuse_markets) == []
+
+    @pytest.mark.parametrize(
+        "fuse_type",
+        [
+            "ExternalStateBalanceFuse",
+            "ExternalStateRescueFuse",
+            "ExternalStateUnpauseFuse",
+        ],
+    )
+    def test_silent_when_the_fuse_never_calls_a_target(self, fuse_type):
+        words = [_external_target(TRANSFER)]
+        assert _free_recipient(EXTERNAL, words, fuse_type=fuse_type) == []
+
+    @pytest.mark.parametrize("fuse_type", ["ExternalStateOperationFuse", ""])
+    def test_reported_for_the_operation_fuse_and_an_unlisted_one(self, fuse_type):
+        words = [_external_target(TRANSFER)]
+        assert _free_recipient(EXTERNAL, words, fuse_type=fuse_type)
+
+
+@pytest.mark.parametrize(
+    ("fuse_type", "noted"),
+    [
+        ("ExternalStateOperationFuse", False),
+        ("RWAOperationFuse", False),
+        ("", True),
+        (None, True),
+    ],
+)
+def test_free_recipient_says_when_the_fuse_was_not_verified(fuse_type, noted):
+    words = [_external_target(TRANSFER)]
+    (message,) = _free_recipient(EXTERNAL, words, fuse_type=fuse_type)
+    assert (f"not verified for {FUSE}" in message) is noted
+
+
+def _granted_by_the_contract(market: MarketId, word: bytes) -> bool:
+    """Whether the public fuse of ``market`` would run a token-moving call that
+    ``word`` grants, written from the Solidity libraries on the word as an
+    integer."""
+    value = int.from_bytes(word, "big")
+    moves = {int.from_bytes(s, "big") for s in (TRANSFER, APPROVE, TRANSFER_FROM)}
+    if market == EXTERNAL:
+        target, selector = value % 2**160, (value >> 160) % 2**32
+        canonical = (2 << 248) | (selector << 160) | target
+        return value == canonical and target != 0 and selector in moves
+    target, selector = (value >> 32) % 2**160, value % 2**32
+    return value >> 248 == 1 and target != 0 and selector in moves
+
+
+_SELECTORS = st.one_of(
+    st.sampled_from([TRANSFER, APPROVE, TRANSFER_FROM, SUBMIT]),
+    st.binary(min_size=4, max_size=4),
+)
+_ADDRESSES = st.sampled_from([TOKEN, "0x" + "00" * 20, "0x" + "ff" * 20])
+_PADDING = st.one_of(st.just(0), st.integers(1, 2**56 - 1))
+
+
+@st.composite
+def _words(draw) -> bytes:
+    layout = draw(st.sampled_from([_external_target, _async_target]))
+    word = layout(draw(_SELECTORS), draw(_ADDRESSES), draw(_PADDING))
+    tag = draw(st.one_of(st.none(), st.integers(0, 255)))
+    return word if tag is None else bytes([tag]) + word[1:]
+
+
+@example(market=EXTERNAL, word=bytes(32))
+@example(market=ASYNC, word=b"\xff" * 32)
+@settings(max_examples=1000, derandomize=True)
+@given(
+    market=st.sampled_from([ASYNC, EXTERNAL]),
+    word=st.one_of(_words(), st.binary(min_size=32, max_size=32)),
+)
+def test_free_recipient_iff_the_fuse_would_accept_the_grant(market, word) -> None:
+    assert bool(_free_recipient(market, [word])) == _granted_by_the_contract(
+        market, word
+    )
