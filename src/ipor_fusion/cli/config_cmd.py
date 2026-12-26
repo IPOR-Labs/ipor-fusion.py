@@ -26,11 +26,10 @@ def config() -> None:
 )
 def set_provider(url: str, chain_id: ChainId | None) -> None:
     """Set RPC provider URL for a chain (chain ID auto-detected via eth_chainId)."""
-    from web3 import Web3
+    from ipor_fusion.core.rpc import RpcClient
 
     if chain_id is None:
-        web3 = Web3(Web3.HTTPProvider(url))
-        chain_id = ChainId(web3.eth.chain_id)
+        chain_id = ChainId(RpcClient(url).chain_id())
         click.echo(f"Detected chain ID: {chain_id}")
 
     cfg = load_config()

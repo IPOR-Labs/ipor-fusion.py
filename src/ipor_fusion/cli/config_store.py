@@ -6,8 +6,8 @@ from pathlib import Path
 
 import click
 from eth_typing import ChecksumAddress
+from eth_utils import is_address, to_checksum_address
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
-from web3 import Web3
 
 from ipor_fusion.types import ChainId
 
@@ -32,8 +32,8 @@ class VaultEntry(BaseModel):
     def _checksum(cls, value: object) -> object:
         # Configs written before 4.0 may hold any spelling; a value that is not
         # an address is left for the commands to report, not for every load to fail.
-        if isinstance(value, str) and Web3.is_address(value):
-            return Web3.to_checksum_address(value)
+        if isinstance(value, str) and is_address(value):
+            return to_checksum_address(value)
         return value
 
 

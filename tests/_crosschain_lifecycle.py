@@ -40,7 +40,6 @@ from _crosschain import (
 )
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
-from web3.types import Timestamp
 
 from ipor_fusion import (
     ERC20,
@@ -57,7 +56,7 @@ from ipor_fusion.crosschain import (
     CrosschainTransportKind,
     LaneObservation,
 )
-from ipor_fusion.types import Amount, ChainId, MarketId
+from ipor_fusion.types import Amount, ChainId, MarketId, Timestamp
 
 log = logging.getLogger(__name__)
 

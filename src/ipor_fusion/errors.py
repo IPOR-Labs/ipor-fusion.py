@@ -3,15 +3,13 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from eth_abi import decode as abi_decode
 from eth_abi import is_encodable_type
 from eth_abi.grammar import normalize
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.exceptions import TimeExhausted, Web3RPCError
-from web3.types import Nonce, RPCResponse, TxParams, TxReceipt
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.fusion_errors import (
@@ -20,7 +18,11 @@ from ipor_fusion.fusion_errors import (
 )
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.redaction import redact_provider_urls
-from ipor_fusion.types import TxHash
+from ipor_fusion.types import Nonce, TxHash
+
+if TYPE_CHECKING:  # core.rpc raises the errors below
+    from ipor_fusion.core.rpc import RpcClient
+    from ipor_fusion.core.rpc_types import CallParams, RpcReceipt
 
 log = logging.getLogger(__name__)
 
@@ -114,7 +116,7 @@ def _format_arg(abi_type: str, value: object) -> str:
             )
         )
     if abi_type == "address" and isinstance(value, str):
-        return Web3.to_checksum_address(value)
+        return to_checksum_address(value)
     if isinstance(value, (bytes, bytearray)):
         return f"0x{bytes(value).hex()}"
     if isinstance(value, bool):
@@ -160,38 +162,27 @@ def _decode_revert_reason(data: bytes) -> str:
     return hex_str
 
 
-def get_revert_reason(web3: Web3, tx_hash: TxHash, receipt: TxReceipt) -> str | None:
+def get_revert_reason(
+    rpc: RpcClient, tx_hash: TxHash, receipt: RpcReceipt
+) -> str | None:
     """Replay a failed tx as eth_call to capture revert data."""
     try:
-        tx = web3.eth.get_transaction(tx_hash)
-        call_params: TxParams = {
+        tx = rpc.get_transaction(tx_hash)
+        call_params: CallParams = {
             "from": tx["from"],
             "to": tx["to"],
             "data": tx["input"],
             "value": tx["value"],
+            "gas": tx["gas"],
         }
-        if "gas" in tx:
-            call_params["gas"] = tx["gas"]
-
-        block_number = receipt["blockNumber"]
-        web3.eth.call(
-            call_params, block_identifier=block_number, ccip_read_enabled=False
-        )
+        rpc.call(call_params, receipt["blockNumber"])
         return None  # replay succeeded — can't determine reason
+    except ContractRevertError as exc:
+        if exc.data is not None:
+            return _decode_revert_reason(bytes.fromhex(exc.data[2:]))
+        return exc.message
     except Exception as exc:
-        exc_data = getattr(exc, "data", None)
-        if isinstance(exc_data, str) and exc_data.startswith("0x"):
-            raw = str(exc_data)
-            return _decode_revert_reason(bytes.fromhex(raw[2:]))
-        exc_message = str(exc)
-        if (
-            "revert" in exc_message.lower()
-            or "execution reverted" in exc_message.lower()
-        ):
-            return exc_message
-        log.debug(
-            "Could not decode revert reason: %s", redact_provider_urls(exc_message)
-        )
+        log.debug("Could not replay %s: %s", tx_hash, redact_provider_urls(str(exc)))
         return None
 
 
@@ -208,9 +199,7 @@ class IporFusionError(Exception):
     (an address that is not a vault, a chain the tooling does not cover)
     additionally derives from ``ValueError``; others keep the builtin base
     their raise sites had before 4.0 (``ValueError``, ``RuntimeError``,
-    ``LookupError``) so existing handlers still catch them. A subclass that
-    stands in for a web3 exception also derives from it (`TransactionTimeout`
-    is a ``TimeExhausted``).
+    ``LookupError``) so existing handlers still catch them.
     """
 
 
@@ -417,6 +406,70 @@ class SimulationError(IporFusionError):
         super().__init__(message)
 
 
+class RpcError(IporFusionError):
+    """A JSON-RPC node answered, but not with a usable result. A request that
+    got no answer at all raises requests' own exception instead
+    (``ConnectionError``, ``Timeout``, ``HTTPError``)."""
+
+
+class MalformedRpcResponseError(RpcError):
+    """The answer is not a JSON-RPC response to the request, or its result does
+    not have the shape the method defines."""
+
+
+class RpcResponseError(RpcError):
+    """The node answered with a JSON-RPC error that says nothing about the
+    contract: a rate limit, an outage behind a gateway, a rejected parameter.
+    ``data`` is the error's ``data`` member as sent."""
+
+    def __init__(self, message: str, code: int, data: object = None):
+        self.message = message
+        self.code = code
+        self.data = data
+        super().__init__(message, code, data)
+
+    def __str__(self) -> str:
+        return f"{self.message} (code {self.code})"
+
+
+class RpcMethodUnavailableError(RpcResponseError):
+    """The node does not serve the method (code -32601)."""
+
+
+class RpcTimeoutError(RpcResponseError):
+    """The node gave up on the request ("request timed out"). A transaction
+    posted with it may still have reached the network."""
+
+
+class ContractRevertError(RpcError):
+    """``eth_call`` or ``eth_estimateGas`` ran the contract and it reverted.
+    ``data`` is the revert data as ``0x`` hex, ``None`` when the node sent
+    none."""
+
+    def __init__(self, message: str, data: str | None = None):
+        self.message = message
+        self.data = data
+        super().__init__(message, data)
+
+    def __str__(self) -> str:
+        return self.message
+
+
+class PanicRevertError(ContractRevertError):
+    """A revert with Solidity's ``Panic(uint256)``: a failed assertion, an
+    arithmetic overflow, an array index out of bounds."""
+
+
+class BlockNotFoundError(RpcError, LookupError):
+    """The node has no block of the requested number or hash. Also a
+    LookupError: the block looked up is not there."""
+
+
+class TransactionNotFoundError(RpcError, LookupError):
+    """The node knows no transaction of the requested hash. Also a LookupError:
+    the transaction looked up is not there."""
+
+
 class TransactionError(IporFusionError):
     """A sent transaction landed and reverted."""
 
@@ -460,57 +513,29 @@ class TransactionOutcomeUnknown(IporFusionError):
         return type(self), (self.message, self.tx_hash, self.nonce)
 
 
-class TransactionTimeout(TransactionOutcomeUnknown, TimeExhausted):
-    """The receipt wait of a sent transaction timed out; it may still land.
-
-    Also web3's ``TimeExhausted``, so a handler for ``TimeExhausted`` catches
-    it.
-    """
+class TransactionTimeout(TransactionOutcomeUnknown):
+    """The receipt wait of a sent transaction timed out; it may still land."""
 
 
-class TransactionRejected(IporFusionError, Web3RPCError):
+class TransactionRejected(RpcResponseError):
     """A node answered the post of a signed transaction with an error.
 
-    Raised by `Web3Context.send` on a provider that posts once, from the
-    node's error answer when web3 raises it as a plain ``Web3RPCError``; it
-    keeps that error's ``message``, ``rpc_response`` and ``user_message``, and
-    is a ``Web3RPCError`` too, so a handler for that catches it. ``tx_hash``
-    and ``nonce`` name the transaction. The answer is usually a refusal
-    ("nonce too low", "insufficient funds") but does not prove one: a gateway
-    may answer with an error after forwarding the post, and one that repeats
-    the post upstream may answer "nonce too low" to a post that landed. Look
-    up ``tx_hash`` before sending again.
+    Raised by `Web3Context.send`; it keeps the answer's ``message``, ``code``
+    and ``data``, and ``tx_hash`` and ``nonce`` name the transaction. The
+    answer is usually a refusal ("nonce too low", "insufficient funds") but
+    does not prove one: a gateway may answer with an error after forwarding the
+    post, and one that repeats the post upstream may answer "nonce too low" to
+    a post that landed. Look up ``tx_hash`` before sending again.
     """
 
     def __init__(
-        self,
-        message: str,
-        tx_hash: TxHash,
-        nonce: Nonce,
-        rpc_response: RPCResponse | None = None,
-        user_message: str | None = None,
+        self, message: str, code: int, data: object, tx_hash: TxHash, nonce: Nonce
     ):
-        Web3RPCError.__init__(
-            self,
-            f"{message}, tx_hash={tx_hash}, nonce={nonce}",
-            rpc_response=rpc_response,
-            user_message=user_message,
-        )
-        self.message = message
+        super().__init__(message, code, data)
         self.tx_hash = tx_hash
         self.nonce = nonce
+        # What pickling calls __init__ with.
+        self.args = (message, code, data, tx_hash, nonce)
 
-    def __reduce__(
-        self,
-    ) -> tuple[
-        type[TransactionRejected],
-        tuple[str, TxHash, Nonce, RPCResponse | None, str | None],
-    ]:
-        # args holds only the formatted text, which __init__ cannot take back.
-        return type(self), (
-            self.message,
-            self.tx_hash,
-            self.nonce,
-            self.rpc_response,
-            self.user_message,
-        )
+    def __str__(self) -> str:
+        return f"{super().__str__()}, tx_hash={self.tx_hash}, nonce={self.nonce}"

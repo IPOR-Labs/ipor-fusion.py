@@ -11,7 +11,6 @@ from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.erc20 import ERC20
@@ -48,7 +47,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     snapshot,
     vault_logs,
 )
-from ipor_fusion.types import ZERO_ADDRESS, Amount
+from ipor_fusion.types import ZERO_ADDRESS, Amount, Timestamp
 
 # `VaultV2Adapter.adapter_type`, by what the adapter answers: a Morpho Blue
 # market adapter lists its markets, a vault adapter names the ERC-4626 vault

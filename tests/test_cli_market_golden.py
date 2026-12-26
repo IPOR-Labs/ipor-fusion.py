@@ -24,16 +24,15 @@ from _golden import assert_golden, mcp_tool_text
 from _multicall import multicall_aware
 from click.testing import CliRunner
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from pydantic import BaseModel
-from web3 import Web3
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cache import NullCache
 from ipor_fusion.cli import config_store
 from ipor_fusion.cli.config_store import FusionConfig, save_config
 from ipor_fusion.cli.main import cli
 from ipor_fusion.core.context import Web3Context
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.mcp.models import MetaMorphoVaultResponse, MorphoBlueMarketResponse
 from ipor_fusion.readers.morpho import morpho_blue_address
 from ipor_fusion.types import ChainId
@@ -73,7 +72,7 @@ def _selector(signature: str) -> bytes:
 
 def _morpho_blue(to: str, data: bytes) -> bytes:
     """The Morpho Blue singleton and the market's IRM, at the recorded state."""
-    to = Web3.to_checksum_address(to)
+    to = to_checksum_address(to)
     selector = bytes(data[:4])
     if to == morpho_blue_address(CHAIN):
         if selector == _selector("idToMarketParams(bytes32)"):
@@ -92,7 +91,7 @@ def _morpho_blue(to: str, data: bytes) -> bytes:
         "(uint128,uint128,uint128,uint128,uint128,uint128))"
     ):
         return encode(["uint256"], [BORROW_RATE_PER_SECOND_WAD])
-    raise ContractLogicError(f"unexpected call to {to} 0x{selector.hex()}")
+    raise ContractRevertError(f"unexpected call to {to} 0x{selector.hex()}")
 
 
 @dataclass(frozen=True)
@@ -157,7 +156,7 @@ def chain(tmp_path, monkeypatch) -> Iterator[Web3Context]:
         MagicMock(side_effect=AssertionError("the Morpho API was called")),
     )
     save_config(FusionConfig(providers={"1": "https://rpc.example.invalid"}))
-    ctx = Web3Context(web3=MagicMock(), chain_id=CHAIN, cache=NullCache())
+    ctx = Web3Context(rpc=MagicMock(), chain_id=CHAIN, cache=NullCache())
     ctx.call = multicall_aware(_morpho_blue)
     monkeypatch.setattr(Web3Context, "from_url", staticmethod(lambda *_, **__: ctx))
     yield ctx
@@ -173,7 +172,7 @@ def _replay(ctx: Web3Context, scenario: Scenario) -> None:
 
     ctx.call = multicall_aware(answer)
     setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
-    setattr(ctx.web3.eth, "get_block", replay.get_block)  # noqa: B010
+    setattr(ctx.rpc, "get_block", replay.get_block)  # noqa: B010
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))

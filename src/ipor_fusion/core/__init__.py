@@ -76,6 +76,18 @@ from ipor_fusion.core.plasma_vault import (
     PlasmaVault,
 )
 from ipor_fusion.core.rewards_manager import RewardsManager, VestingData
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.core.rpc_types import (
+    AccessListEntry,
+    BlockId,
+    CallParams,
+    LogFilter,
+    RpcBlock,
+    RpcLog,
+    RpcReceipt,
+    RpcTransaction,
+    TransactionParams,
+)
 from ipor_fusion.core.simulation import (
     AccountOverride,
     BlockOverrides,
@@ -100,6 +112,16 @@ from ipor_fusion.core.withdraw_manager import (
 __all__ = [
     "Web3Context",
     "InFlightLimit",
+    "RpcClient",
+    "AccessListEntry",
+    "BlockId",
+    "CallParams",
+    "LogFilter",
+    "RpcBlock",
+    "RpcLog",
+    "RpcReceipt",
+    "RpcTransaction",
+    "TransactionParams",
     "DecodedFuseAction",
     "decode_execute_calldata",
     "decode_fuse_action",

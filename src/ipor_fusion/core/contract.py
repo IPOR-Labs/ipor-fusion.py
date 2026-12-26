@@ -7,12 +7,11 @@ from typing import Generic, TypeVar, cast
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.types import BlockIdentifier, TxParams, TxReceipt
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.rpc_types import BlockId, RpcReceipt, TransactionParams
 from ipor_fusion.errors import EmptyCallResultError
 
 T = TypeVar("T")
@@ -58,7 +57,7 @@ class Call(Generic[T_co]):
     Example — read, send, and simulate share the same builder:
 
         balance = usdc.balance_of(addr).call(ctx)       # eth_call → Amount
-        usdc.transfer(addr, amount).send(ctx)           # tx → TxReceipt
+        usdc.transfer(addr, amount).send(ctx)           # tx → RpcReceipt
         after = sim.observe(usdc.balance_of(vault))      # eth_simulateV1
         sim.add_call(usdc.approve(spender, amount), from_=user)
 
@@ -105,7 +104,7 @@ class Call(Generic[T_co]):
             decode_error=self.decode_error,
         )
 
-    def call(self, ctx: Web3Context, *, block: BlockIdentifier | None = None) -> T_co:
+    def call(self, ctx: Web3Context, *, block: BlockId | None = None) -> T_co:
         """Execute as `eth_call` on ``ctx`` at ``block`` (the context's default
         block when ``None``); decode and convert per `output_types`/`decoder`."""
         if not self.output_types:
@@ -147,7 +146,7 @@ class Call(Generic[T_co]):
             return self.decoder(single)
         return cast(T_co, single)
 
-    def send(self, ctx: Web3Context, *, nonce: int | None = None) -> TxReceipt:
+    def send(self, ctx: Web3Context, *, nonce: int | None = None) -> RpcReceipt:
         """Submit as a transaction via ``ctx``'s signer; ``nonce`` as in
         `Web3Context.build_transaction`."""
         return ctx.send(self.to, self.data, nonce=nonce)
@@ -156,17 +155,15 @@ class Call(Generic[T_co]):
         self,
         ctx: Web3Context,
         *,
-        block: BlockIdentifier = "latest",
+        block: BlockId = "latest",
         nonce: int | None = None,
-    ) -> TxParams:
+    ) -> TransactionParams:
         """Build the transaction dict for this Call without signing or sending —
         mirrors `.send(ctx)`, delegating to `Web3Context.build_transaction`.
         Returns the dict a signer would submit; needs a signer address, no key."""
         return ctx.build_transaction(self.to, self.data, block=block, nonce=nonce)
 
-    def estimate_gas(
-        self, ctx: Web3Context, *, block: BlockIdentifier = "latest"
-    ) -> int:
+    def estimate_gas(self, ctx: Web3Context, *, block: BlockId = "latest") -> int:
         """Estimate gas for this Call without signing or sending — mirrors
         `.send(ctx)`, delegating to `Web3Context.estimate_gas`. A would-revert
         Call raises the underlying revert."""
@@ -185,7 +182,7 @@ class ContractWrapper:
     """
 
     def __init__(self, address: ChecksumAddress):
-        self._address = Web3.to_checksum_address(address)
+        self._address = to_checksum_address(address)
 
     @property
     def address(self) -> ChecksumAddress:

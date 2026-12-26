@@ -410,7 +410,7 @@ def oracle_mapping(
     # The event-replay fallback and the output both need a concrete block
     # number, so resolve "latest" up front and pin the context to it.
     effective_block = (
-        block_number if block_number is not None else ctx.web3.eth.block_number
+        block_number if block_number is not None else ctx.rpc.block_number()
     )
     ctx = ctx.at_block(effective_block)
 

@@ -26,8 +26,7 @@ from constants import (
 from eth_abi import encode
 from eth_abi.packed import encode_packed
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -50,16 +49,14 @@ from ipor_fusion.types import Amount, ChainId
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-AERODROME_ROUTER_ADDRESS = Web3.to_checksum_address(
+AERODROME_ROUTER_ADDRESS = to_checksum_address(
     "0xBE6D8F0D05cC4bE24d5167a3eF062215bE6D18a5"
 )
-AERODROME_EXECUTOR = Web3.to_checksum_address(
-    "0x591435c065fCE9713c8B112FCBf5af98b8975cb3"
-)
+AERODROME_EXECUTOR = to_checksum_address("0x591435c065fCE9713c8B112FCBf5af98b8975cb3")
 
-ATOMIST = Web3.to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
-VAULT_ADDRESS = Web3.to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
-WSTETH_HOLDER = Web3.to_checksum_address("0xf0bb20865277aBd641a307eCe5Ee04E79073416C")
+ATOMIST = to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
+VAULT_ADDRESS = to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
+WSTETH_HOLDER = to_checksum_address("0xf0bb20865277aBd641a307eCe5Ee04E79073416C")
 
 INITIAL_DEPOSIT = int(1e18)
 LEVERAGE = 10
@@ -97,11 +94,11 @@ def _aerodrome_swap(
     )
 
 
-def test_simulate_supply_borrow_in_flash_loan(web3_base):
+def test_simulate_supply_borrow_in_flash_loan(rpc_base):
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(
-        web3=web3_base, chain_id=ChainId(web3_base.eth.chain_id)
-    ).at_block(PINNED_BLOCK)
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(rpc_base.chain_id())).at_block(
+        PINNED_BLOCK
+    )
 
     plasma_vault = PlasmaVault(VAULT_ADDRESS)
     access_manager = AccessManager(plasma_vault.get_access_manager_address().call(ctx))
@@ -116,7 +113,7 @@ def test_simulate_supply_borrow_in_flash_loan(web3_base):
     pre_balance_int = wsteth.balance_of(VAULT_ADDRESS).call(ctx)
     wsteth_price = oracle.get_asset_price(BASE_WSTETH).call(ctx).readable()
     weth_price = oracle.get_asset_price(BASE_WETH).call(ctx).readable()
-    deadline = int(web3_base.eth.get_block(PINNED_BLOCK)["timestamp"]) + 1000
+    deadline = int(rpc_base.get_block(PINNED_BLOCK)["timestamp"]) + 1000
 
     # Strategy maths — vault holdings + 1 WStETH deposit, 10x leverage, 90% LTV
     post_balance = pre_balance_int + INITIAL_DEPOSIT
@@ -163,7 +160,7 @@ def test_simulate_supply_borrow_in_flash_loan(web3_base):
 
     # One eth_simulateV1 payload — setup + leveraged loop + observations.
     sim = VaultSimulator(
-        web3=web3_base, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_base, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),

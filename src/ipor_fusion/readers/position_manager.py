@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import TypedDict, TypeVar
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.types import Amount, Fee, Tick, TokenId
@@ -82,9 +82,9 @@ def _decode_position_fields(
     ) = value
     return {
         "nonce": nonce,
-        "operator": Web3.to_checksum_address(operator),
-        "token0": Web3.to_checksum_address(token0),
-        "token1": Web3.to_checksum_address(token1),
+        "operator": to_checksum_address(operator),
+        "token0": to_checksum_address(token0),
+        "token1": to_checksum_address(token1),
         "fee": Fee(fee),
         "tick_lower": Tick(tick_lower),
         "tick_upper": Tick(tick_upper),

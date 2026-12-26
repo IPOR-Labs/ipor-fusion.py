@@ -16,8 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
-from web3.types import Timestamp
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.crosschain.messages import CommandStatus
@@ -32,6 +31,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     PositionSetHash,
     ProposalId,
+    Timestamp,
 )
 
 
@@ -66,11 +66,11 @@ class BalanceObservation:
 
 
 def _address(value: str) -> ChecksumAddress:
-    return Web3.to_checksum_address(value)
+    return to_checksum_address(value)
 
 
 def _address_list(values: Sequence[str]) -> list[ChecksumAddress]:
-    return [Web3.to_checksum_address(v) for v in values]
+    return [to_checksum_address(v) for v in values]
 
 
 class CrosschainExecutor(ContractWrapper):

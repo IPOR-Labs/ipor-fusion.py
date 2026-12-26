@@ -17,8 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector, keccak
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 
 from ipor_fusion.crosschain import (
     CCIP_EVENT_TOPICS,
@@ -32,8 +31,8 @@ from ipor_fusion.crosschain import (
 )
 from ipor_fusion.crosschain.ccip.events import _python_value
 
-ADDR = Web3.to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
-PEER = Web3.to_checksum_address("0x0Aa75BfD30Ae2d4061FF8261453b933Ab5959991")
+ADDR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
+PEER = to_checksum_address("0x0Aa75BfD30Ae2d4061FF8261453b933Ab5959991")
 ROUTE = "(uint64,address,address,uint96,uint96,uint256,bool)"
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")

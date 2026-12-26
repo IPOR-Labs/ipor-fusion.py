@@ -3,13 +3,13 @@ from dataclasses import dataclass
 import pytest
 from _addresses import miscased
 from eth_abi import encode
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion.fuses.events import extract_events
 from ipor_fusion.types import MAX_UINT256, Amount, Decimals, Price, Shares
 
-ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
+ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
 
 
 class TestPrice:
@@ -39,7 +39,7 @@ class TestExtractEvents:
             value: int
 
         sig = "Transfer(uint256)"
-        sig_hash = Web3.keccak(text=sig)
+        sig_hash = keccak(text=sig)
 
         receipt = {
             "logs": [
@@ -103,7 +103,6 @@ class TestParsers:
 class TestPositionEventAddresses:
     def test_decoded_addresses_are_checksummed(self):
         from eth_abi import encode
-        from web3 import Web3
 
         from ipor_fusion.fuses.uniswap_v3 import UniswapV3Events
 
@@ -127,9 +126,9 @@ class TestPositionEventAddresses:
             ],
             [lower, 1, 2, 3, 4, lower, lower, 500, -10, 10],
         )
-        receipt = {"logs": [{"topics": [Web3.keccak(text=signature)], "data": data}]}
+        receipt = {"logs": [{"topics": [keccak(text=signature)], "data": data}]}
         (event,) = UniswapV3Events.extract_new_position_events(receipt)
-        checksum = Web3.to_checksum_address(lower)
+        checksum = to_checksum_address(lower)
         assert (event.version, event.sender, event.recipient) == (checksum,) * 3
         assert event.token_id == 1
 
@@ -147,12 +146,11 @@ class TestChecksumParsers:
         ],
     )
     def test_checksum_and_validate(self, parse):
-        from web3 import Web3
 
         import ipor_fusion
 
         parser = getattr(ipor_fusion, parse)
-        checksum = Web3.to_checksum_address(self.LOWER)
+        checksum = to_checksum_address(self.LOWER)
         assert parser(self.LOWER) == checksum
         assert parser(checksum) == checksum
         assert parser(bytes.fromhex(self.LOWER[2:])) == checksum

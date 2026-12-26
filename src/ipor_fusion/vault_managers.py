@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from eth_abi.exceptions import DecodingError
-from web3.types import ChecksumAddress, Timestamp
+from eth_typing import ChecksumAddress
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import (
@@ -20,7 +20,7 @@ from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.core.withdraw_manager import AccountRequest, WithdrawManager
 from ipor_fusion.errors import EmptyCallResultError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, Fee, Period, Shares
+from ipor_fusion.types import ZERO_ADDRESS, Amount, Fee, Period, Shares, Timestamp
 from ipor_fusion.vault_reads import _safe_call, _scan_or_none
 
 

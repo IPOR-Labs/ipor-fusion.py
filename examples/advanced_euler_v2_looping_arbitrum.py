@@ -29,11 +29,11 @@ import os
 import sys
 from typing import TypedDict
 
+import requests
 from eth_abi import encode
 from eth_abi.packed import encode_packed
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -51,6 +51,7 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import (
     EulerV2BorrowFuse,
     EulerV2CollateralFuse,
@@ -159,20 +160,22 @@ def _assert_all_success(result: SimulationResult) -> None:
     raise AssertionError(f"simulation calls failed: {failed}")
 
 
-def _connected_web3() -> Web3:
+def _connected_rpc() -> RpcClient:
     url = os.environ.get("ARBITRUM_PROVIDER_URL")
     if not url:
         sys.exit(
             "ARBITRUM_PROVIDER_URL is not set -- export your Arbitrum RPC URL first."
         )
-    web3 = Web3(Web3.HTTPProvider(url))
-    if not web3.is_connected():
+    rpc = RpcClient(url)
+    try:
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
         sys.exit("cannot reach ARBITRUM_PROVIDER_URL -- check the endpoint.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit(
             "the provider does not implement eth_simulateV1 -- use an archive node."
         )
-    return web3
+    return rpc
 
 
 def _address_substrate(address: ChecksumAddress) -> bytes:
@@ -326,9 +329,9 @@ def build_loop_action() -> FuseAction:
 # ── Simulation ───────────────────────────────────────────────────────────────
 
 
-def run_simulation(web3: Web3) -> SimulationResult:
+def run_simulation(rpc: RpcClient) -> SimulationResult:
     """Build, configure and run the WBTC/USDC leveraged loop without broadcasting."""
-    ctx = Web3Context(web3=web3, chain_id=ARBITRUM_CHAIN_ID, signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc, chain_id=ARBITRUM_CHAIN_ID, signer=OWNER).at_block(
         PINNED_BLOCK
     )
     factory = FusionFactory(ARBITRUM_FUSION_FACTORY)
@@ -350,7 +353,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
     euler_account = _euler_account(preview.plasma_vault)
 
     sim = VaultSimulator(
-        web3=web3,
+        rpc=rpc,
         vault=preview.plasma_vault,
         alpha=ALPHA,
         block=PINNED_BLOCK,
@@ -498,7 +501,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_simulation(_connected_web3())
+    run_simulation(_connected_rpc())
 
 
 if __name__ == "__main__":

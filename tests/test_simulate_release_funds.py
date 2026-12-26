@@ -13,7 +13,7 @@ import logging
 
 from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -29,15 +29,15 @@ from ipor_fusion.types import ChainId, Period
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-USER = Web3.to_checksum_address("0x1714400FF23dB4aF24F9fd64e7039e6597f18C2b")
-VAULT_ADDRESS = Web3.to_checksum_address("0x05231e2fB2F580F043D7760a5CFb4Ec6F01656E9")
+USER = to_checksum_address("0x1714400FF23dB4aF24F9fd64e7039e6597f18C2b")
+VAULT_ADDRESS = to_checksum_address("0x05231e2fB2F580F043D7760a5CFb4Ec6F01656E9")
 DEPOSIT_AMOUNT = 1000_000000  # 1000 USDC (6 decimals), mirrors original test
 PINNED_BLOCK = 285000000  # mirrors anvil.reset_fork(...) in the original test
 
 
-def test_simulate_release_funds(web3_arb):
+def test_simulate_release_funds(rpc_arb):
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -46,7 +46,7 @@ def test_simulate_release_funds(web3_arb):
     withdraw_manager = WithdrawManager(plasma_vault.read_withdraw_manager_address(ctx))
     usdc = ERC20(ARBITRUM_USDC)
     owner = access_manager.read_owner(ctx)
-    baseline_timestamp = int(web3_arb.eth.get_block(PINNED_BLOCK)["timestamp"])
+    baseline_timestamp = int(rpc_arb.get_block(PINNED_BLOCK)["timestamp"])
 
     log.info(
         "owner=%s baseline_ts=%s vault=%s wmgr=%s",
@@ -56,9 +56,7 @@ def test_simulate_release_funds(web3_arb):
         withdraw_manager.address,
     )
 
-    sim = VaultSimulator(
-        web3=web3_arb, vault=VAULT_ADDRESS, alpha=USER, block=block_hex
-    )
+    sim = VaultSimulator(rpc=rpc_arb, vault=VAULT_ADDRESS, alpha=USER, block=block_hex)
 
     # ── Block 0 (baseline) ────────────────────────────────────────────────
     # owner grants roles, user deposits, user requests withdraw.
@@ -144,15 +142,15 @@ def test_simulate_release_funds(web3_arb):
 # Variant 2: release_funds(timestamp, shares) + redeem_from_request flow
 # ─────────────────────────────────────────────────────────────────────────
 
-VAULT2_ADDRESS = Web3.to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
-ALPHA2_ADDRESS = Web3.to_checksum_address("0xB2Fc9e5c92577bE694E7EBbE76Eeb5977bec4D9A")
+VAULT2_ADDRESS = to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
+ALPHA2_ADDRESS = to_checksum_address("0xB2Fc9e5c92577bE694E7EBbE76Eeb5977bec4D9A")
 PINNED_BLOCK_2 = 315570373  # mirrors anvil.reset_fork(...) in the original test
 
 
-def test_simulate_release_funds_shares(web3_arb):
+def test_simulate_release_funds_shares(rpc_arb):
     """Shares-based withdrawal: request_shares → release_funds(ts, shares) → redeem_from_request."""
     block_hex = hex(PINNED_BLOCK_2)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK_2
     )
 
@@ -161,7 +159,7 @@ def test_simulate_release_funds_shares(web3_arb):
     withdraw_manager = WithdrawManager(plasma_vault.read_withdraw_manager_address(ctx))
     usdc = ERC20(ARBITRUM_USDC)
     owner = access_manager.read_owner(ctx)
-    baseline_timestamp = int(web3_arb.eth.get_block(PINNED_BLOCK_2)["timestamp"])
+    baseline_timestamp = int(rpc_arb.get_block(PINNED_BLOCK_2)["timestamp"])
 
     # Pre-compute exact shares for the deposit at the pinned block. The vault's
     # share/assets ratio on this block determines convert_to_shares deterministically.
@@ -169,7 +167,7 @@ def test_simulate_release_funds_shares(web3_arb):
     log.info("baseline_ts=%s shares_for_1k_USDC=%s", baseline_timestamp, shares)
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=VAULT2_ADDRESS, alpha=ALPHA2_ADDRESS, block=block_hex
+        rpc=rpc_arb, vault=VAULT2_ADDRESS, alpha=ALPHA2_ADDRESS, block=block_hex
     )
 
     # ── Block 0 ────────────────────────────────────────────────────────────

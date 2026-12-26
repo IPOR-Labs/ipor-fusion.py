@@ -29,11 +29,10 @@ from dataclasses import dataclass, fields
 
 from eth_abi import decode as abi_decode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.types import TxReceipt
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.types import (
     AccessManagerAddress,
     Decimals,
@@ -185,7 +184,7 @@ def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
     # eth_abi.decode returns address fields as lowercase hex strings; the
     # FusionInstance dataclass declares them as ChecksumAddress, so normalize
     # to EIP-55 before constructing — otherwise equality against checksummed
-    # inputs (e.g. `Web3.to_checksum_address(...)`) silently fails.
+    # inputs (e.g. `to_checksum_address(...)`) silently fails.
     (
         index,
         version,
@@ -205,7 +204,7 @@ def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
         context_manager,
         price_manager,
     ) = values
-    addr = Web3.to_checksum_address
+    addr = to_checksum_address
     return FusionInstance(
         index=index,
         version=version,
@@ -240,7 +239,7 @@ _FACTORY_ADDRESSES_TUPLE_TYPE = "(" + ",".join(["address"] * 7) + ")"
 def _factory_addresses_decoder(
     values: tuple[str, str, str, str, str, str, str],
 ) -> FactoryAddresses:
-    return FactoryAddresses(*(Web3.to_checksum_address(value) for value in values))
+    return FactoryAddresses(*(to_checksum_address(value) for value in values))
 
 
 _CLONE_ARG_TYPES = ["string", "string", "address", "uint256", "address", "uint256"]
@@ -306,20 +305,20 @@ def _component_emitters(
 
 
 def _event_values(
-    receipt: TxReceipt,
+    receipt: RpcReceipt,
     event_signature: str,
     abi_types: list[str],
     *,
     contract_address: ChecksumAddress | None = None,
     instance_index: int | None = None,
 ) -> tuple[object, ...]:
-    topic = bytes(Web3.keccak(text=event_signature))
+    topic = bytes(keccak(text=event_signature))
     matches: list[tuple[object, ...]] = []
     for log in receipt["logs"]:
         if not log["topics"] or bytes(log["topics"][0]) != topic:
             continue
         if contract_address is not None and (
-            Web3.to_checksum_address(log["address"]) != contract_address
+            to_checksum_address(log["address"]) != contract_address
         ):
             continue
         values: tuple[object, ...] = tuple(abi_decode(abi_types, bytes(log["data"])))
@@ -364,7 +363,7 @@ class FusionFactory(ContractWrapper):
 
     def decode_clone_receipt(
         self,
-        receipt: TxReceipt,
+        receipt: RpcReceipt,
         *,
         component_factories: FactoryAddresses | None = None,
     ) -> FusionInstance:
@@ -470,9 +469,9 @@ class FusionFactory(ContractWrapper):
         return CloneArgs(
             asset_name=asset_name,
             asset_symbol=asset_symbol,
-            underlying_token=Web3.to_checksum_address(underlying_token),
+            underlying_token=to_checksum_address(underlying_token),
             redemption_delay_seconds=Period(redemption_delay_seconds),
-            owner=Web3.to_checksum_address(owner),
+            owner=to_checksum_address(owner),
             dao_fee_package_index=int(dao_fee_package_index),
         )
 
@@ -490,7 +489,7 @@ class FusionFactory(ContractWrapper):
         Returns a `Call[FusionInstance]`:
           * `.call(ctx)` previews the next CREATE addresses without changing
             state. Use this only inside an atomic simulation.
-          * `.send(ctx)` submits the real tx → `TxReceipt`. Pass that receipt
+          * `.send(ctx)` submits the real tx → `RpcReceipt`. Pass that receipt
             to `factory.decode_clone_receipt()` for the created addresses.
         """
         return self._view(

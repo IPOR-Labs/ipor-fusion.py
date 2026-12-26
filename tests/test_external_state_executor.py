@@ -10,11 +10,8 @@ from _simulate import run_with_response, simulate_response
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError, ValueOutOfBounds
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
+from eth_utils import keccak, to_checksum_address, to_hex
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion.core.external_state_executor import (
     BalanceProposal,
@@ -22,21 +19,21 @@ from ipor_fusion.core.external_state_executor import (
 )
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.simulation import VaultSimulator
-from ipor_fusion.errors import ExternalStateError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId
+from ipor_fusion.errors import ContractRevertError, ExternalStateError
+from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId, Timestamp
 
-VAULT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-EXECUTOR_ADDR = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
-BALANCE_ACCOUNT = Web3.to_checksum_address("0x3333333333333333333333333333333333333333")
+VAULT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+EXECUTOR_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")
+BALANCE_ACCOUNT = to_checksum_address("0x3333333333333333333333333333333333333333")
 # A second balance account this executor also tracks, versus an unrelated
 # contract that emits the same event signature. Different roles, both needed.
-OTHER_ACCOUNT = Web3.to_checksum_address("0x8888888888888888888888888888888888888888")
-OTHER_EMITTER = Web3.to_checksum_address("0x7777777777777777777777777777777777777777")
-PROPOSER = Web3.to_checksum_address("0x4444444444444444444444444444444444444444")
+OTHER_ACCOUNT = to_checksum_address("0x8888888888888888888888888888888888888888")
+OTHER_EMITTER = to_checksum_address("0x7777777777777777777777777777777777777777")
+PROPOSER = to_checksum_address("0x4444444444444444444444444444444444444444")
 # Hex letters, so its checksummed form differs from its lowercase one. The
 # all-digit addresses above are identical in both cases and therefore cannot
 # exercise address normalization at all.
-MIXED_CASE = Web3.to_checksum_address("0xabcdef0123456789abcdef0123456789abcdef01")
+MIXED_CASE = to_checksum_address("0xabcdef0123456789abcdef0123456789abcdef01")
 # The chain the fixture logs below are hashed for. `parse_balance_proposed`
 # rehashes every log, so a wrapper that parses one has to name a chain.
 EVENT_CHAIN = ChainId(8453)
@@ -106,7 +103,7 @@ class TestEventSignatureProvenance:
         # topic0 is built by joining the type tuple, so this pins the
         # derivation against the signature the contract actually emits --
         # a drift there would otherwise just stop matching, silently.
-        assert ExternalStateExecutor._BALANCE_PROPOSED_TOPIC == Web3.keccak(
+        assert ExternalStateExecutor._BALANCE_PROPOSED_TOPIC == keccak(
             text=_BALANCE_PROPOSED_SIG
         )
 
@@ -171,9 +168,9 @@ class TestBalances:
         call = executor.balances(BALANCE_ACCOUNT)
 
         assert call.to == EXECUTOR_ADDR
-        assert call.data[:4] == Web3.keccak(text="balances(address)")[:4]
+        assert call.data[:4] == keccak(text="balances(address)")[:4]
         (account,) = decode(["address"], call.data[4:])
-        assert Web3.to_checksum_address(account) == BALANCE_ACCOUNT
+        assert to_checksum_address(account) == BALANCE_ACCOUNT
         assert call.output_types == ("uint256",)
         assert call.decoder is Amount
 
@@ -191,9 +188,9 @@ class TestLastUpdated:
         call = executor.last_updated(BALANCE_ACCOUNT)
 
         assert call.to == EXECUTOR_ADDR
-        assert call.data[:4] == Web3.keccak(text="lastUpdated(address)")[:4]
+        assert call.data[:4] == keccak(text="lastUpdated(address)")[:4]
         (account,) = decode(["address"], call.data[4:])
-        assert Web3.to_checksum_address(account) == BALANCE_ACCOUNT
+        assert to_checksum_address(account) == BALANCE_ACCOUNT
         assert call.output_types == ("uint256",)
         # `Timestamp` is a NewType: pinned here because swapping it for another
         # one would change nothing at runtime and still pass pyright.
@@ -223,7 +220,7 @@ class TestNonce:
 
         to, data = ctx.call.call_args.args
         assert to == EXECUTOR_ADDR
-        assert data == Web3.keccak(text="nonce()")[:4]
+        assert data == keccak(text="nonce()")[:4]
 
 
 class TestPendingProposals:
@@ -277,9 +274,9 @@ class TestPendingProposals:
         call = executor.pending_proposals(BALANCE_ACCOUNT, chain_id=self.CHAIN)
 
         assert call.to == EXECUTOR_ADDR
-        assert call.data[:4] == Web3.keccak(text="pendingProposals(address)")[:4]
+        assert call.data[:4] == keccak(text="pendingProposals(address)")[:4]
         (account,) = decode(["address"], call.data[4:])
-        assert Web3.to_checksum_address(account) == BALANCE_ACCOUNT
+        assert to_checksum_address(account) == BALANCE_ACCOUNT
         assert call.output_types == ("uint256", "address", "uint64", "uint256")
 
     def test_decodes_slot_into_proposal(self):
@@ -452,17 +449,13 @@ class TestPendingProposals:
 class TestProposalHash:
     def test_golden_vector(self):
         result = ExternalStateExecutor.proposal_hash(
-            executor=Web3.to_checksum_address(
-                "0x1111111111111111111111111111111111111111"
-            ),
+            executor=to_checksum_address("0x1111111111111111111111111111111111111111"),
             chain_id=ChainId(8453),
-            balance_account=Web3.to_checksum_address(
+            balance_account=to_checksum_address(
                 "0x2222222222222222222222222222222222222222"
             ),
             value=Amount(1_000_000),
-            proposer=Web3.to_checksum_address(
-                "0x3333333333333333333333333333333333333333"
-            ),
+            proposer=to_checksum_address("0x3333333333333333333333333333333333333333"),
             proposed_at=1_700_000_000,
             nonce=7,
         )
@@ -546,9 +539,7 @@ class TestProposalHash:
 
         # Every one of the 7 preimage fields must independently move the hash --
         # guards against a dropped, duplicated, or reordered field.
-        other_addr = Web3.to_checksum_address(
-            "0x5555555555555555555555555555555555555555"
-        )
+        other_addr = to_checksum_address("0x5555555555555555555555555555555555555555")
         mutations = {
             "executor": other_addr,
             "chain_id": ChainId(2),
@@ -583,8 +574,8 @@ class TestProposalHash:
             ExternalStateExecutor.proposal_hash(**{**base, "nonce": -1})
 
 
-_PROPOSE_SELECTOR = Web3.keccak(text="proposeBalance(address,uint256)")[:4]
-_CONFIRM_SELECTOR = Web3.keccak(text="confirmBalance(address,bytes32)")[:4]
+_PROPOSE_SELECTOR = keccak(text="proposeBalance(address,uint256)")[:4]
+_CONFIRM_SELECTOR = keccak(text="confirmBalance(address,bytes32)")[:4]
 
 
 class TestProposeBalance:
@@ -596,7 +587,7 @@ class TestProposeBalance:
         assert call.to == EXECUTOR_ADDR
         assert call.data[:4] == _PROPOSE_SELECTOR
         ba, value = decode(["address", "uint256"], call.data[4:])
-        assert Web3.to_checksum_address(ba) == BALANCE_ACCOUNT
+        assert to_checksum_address(ba) == BALANCE_ACCOUNT
         assert value == 1_000_000
 
 
@@ -610,7 +601,7 @@ class TestConfirmBalance:
         assert call.to == EXECUTOR_ADDR
         assert call.data[:4] == _CONFIRM_SELECTOR
         ba, got = decode(["address", "bytes32"], call.data[4:])
-        assert Web3.to_checksum_address(ba) == BALANCE_ACCOUNT
+        assert to_checksum_address(ba) == BALANCE_ACCOUNT
         assert got == proposal_hash
 
 
@@ -621,10 +612,10 @@ class TestSyncSubstrates:
         call = executor.sync_substrates()
 
         assert call.to == EXECUTOR_ADDR
-        assert call.data == Web3.keccak(text="syncSubstrates()")[:4]
+        assert call.data == keccak(text="syncSubstrates()")[:4]
 
 
-_BALANCE_PROPOSED_TOPIC = Web3.keccak(text=_BALANCE_PROPOSED_SIG)
+_BALANCE_PROPOSED_TOPIC = keccak(text=_BALANCE_PROPOSED_SIG)
 
 
 # Six distinct values, so a swapped pair of same-typed fields cannot pass.
@@ -705,7 +696,7 @@ def _proposed_log(
     if as_strings:
         return {
             "address": address.lower(),
-            "topics": [topic.to_0x_hex()],
+            "topics": [to_hex(topic)],
             "data": "0x" + data.hex(),
         }
     return {"address": address, "topics": [HexBytes(topic)], "data": HexBytes(data)}
@@ -787,7 +778,7 @@ class TestParseBalanceProposed:
 
     def test_rejects_a_different_event(self):
         executor, _ = _make_executor()
-        log = _proposed_log(as_strings=False, topic=Web3.keccak(text="Transfer()"))
+        log = _proposed_log(as_strings=False, topic=keccak(text="Transfer()"))
 
         with pytest.raises(ValueError, match="not a BalanceProposed event"):
             executor.parse_balance_proposed(log, chain_id=EVENT_CHAIN)
@@ -941,7 +932,7 @@ class TestFindBalanceProposed:
 
     def test_skips_other_events_from_this_contract(self):
         executor, _ = _make_executor()
-        logs = [_proposed_log(as_strings=False, topic=Web3.keccak(text="Transfer()"))]
+        logs = [_proposed_log(as_strings=False, topic=keccak(text="Transfer()"))]
 
         with pytest.raises(ValueError, match="no BalanceProposed log"):
             executor.find_balance_proposed(logs, chain_id=EVENT_CHAIN)
@@ -1186,13 +1177,13 @@ class TestReadExternalState:
     def _ctx(self, words, default_block="latest", head=4_805_000, confirm_count=None):
         ctx = MagicMock()
         if confirm_count is None:
-            ctx.call.side_effect = ContractLogicError("execution reverted")
+            ctx.call.side_effect = ContractRevertError("execution reverted")
         else:
             ctx.call.return_value = HexBytes(confirm_count.to_bytes(32, "big"))
         ctx.default_block = default_block
         blocks = dict(self.BLOCKS, latest=head)
         blocks[self.HASH] = 4_700_123
-        ctx.web3.eth.get_block.side_effect = lambda ident: {"number": blocks[ident]}
+        ctx.rpc.get_block.side_effect = lambda ident: {"number": blocks[ident]}
         by_slot = {
             self.BASE + i: HexBytes(w.to_bytes(32, "big")) for i, w in enumerate(words)
         }
@@ -1210,7 +1201,7 @@ class TestReadExternalState:
         released = read_external_state(ctx, VAULT_ADDR)
         assert released.custodian_marker_kind is CustodianMarkerKind.CONFIRM_COUNT
         to, data, block = ctx.call.call_args.args
-        assert data == Web3.keccak(text="confirmCount()")[:4]
+        assert data == keccak(text="confirmCount()")[:4]
         assert block == 4_805_000
         none = read_external_state(self._ctx([0, 0, 0, 0]), VAULT_ADDR)
         assert none.custodian_marker_kind is None
@@ -1248,7 +1239,7 @@ class TestReadExternalState:
         state = read_external_state(ctx, VAULT_ADDR)
 
         assert state.block == self.BLOCKS[tag]
-        ctx.web3.eth.get_block.assert_called_once_with(tag)
+        ctx.rpc.get_block.assert_called_once_with(tag)
         assert all(
             c.args[2] == self.BLOCKS[tag] for c in ctx.get_storage_at.call_args_list
         )
@@ -1356,7 +1347,7 @@ class TestExecutorViews:
     def test_uint256_views(self, method, signature):
         executor = ExternalStateExecutor(EXECUTOR_ADDR)
         call = getattr(executor, method)()
-        assert bytes(call.data)[:4] == Web3.keccak(text=signature)[:4]
+        assert bytes(call.data)[:4] == keccak(text=signature)[:4]
         assert call.output_types == ("uint256",)
 
     def test_balance_fuse_snapshot_decodes_to_the_dataclass(self):
@@ -1364,7 +1355,7 @@ class TestExecutorViews:
 
         executor = ExternalStateExecutor(EXECUTOR_ADDR)
         call = executor.get_balance_fuse_snapshot()
-        assert bytes(call.data)[:4] == Web3.keccak(text="getBalanceFuseSnapshot()")[:4]
+        assert bytes(call.data)[:4] == keccak(text="getBalanceFuseSnapshot()")[:4]
         assert call.output_types == ("uint256", "uint256", "uint256")
         assert call.decoder is not None
         snap = call.decoder((32_928_135, 50_000, 1_791_458_983))
@@ -1382,5 +1373,5 @@ class TestExecutorViews:
     def test_released_executor_per_address_views(self, method, signature):
         executor = ExternalStateExecutor(EXECUTOR_ADDR)
         call = getattr(executor, method)(EXECUTOR_ADDR)
-        assert bytes(call.data)[:4] == Web3.keccak(text=signature)[:4]
+        assert bytes(call.data)[:4] == keccak(text=signature)[:4]
         assert call.output_types == ("uint256",)

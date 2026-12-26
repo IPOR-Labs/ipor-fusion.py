@@ -95,9 +95,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
+import requests
 from eth_typing import ChecksumAddress
-from web3 import Web3
-from web3.types import Timestamp
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -116,6 +116,7 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.crosschain import (
     CcipChain,
     CcipCommandType,
@@ -141,6 +142,7 @@ from ipor_fusion.types import (
     Decimals,
     Period,
     Shares,
+    Timestamp,
 )
 
 log = logging.getLogger("crosschain_ccip_usdc_arbitrum_hyperevm")
@@ -323,10 +325,10 @@ ARBITRUM_PINNED_BLOCK = 517_467_000
 HYPEREVM_PINNED_BLOCK = 49_291_263
 
 # The executor's asset id: the factory's name for USDC on both chains.
-USDC_ASSET_ID = AssetId(bytes(Web3.keccak(text="USDC")))
+USDC_ASSET_ID = AssetId(bytes(keccak(text="USDC")))
 # The executor's CREATE3 salt; with the creator it fixes the executor address,
 # which is also the dispatcher address on the spoke.
-EXECUTOR_SALT = bytes(Web3.keccak(text="ipor-fusion.py crosschain CCIP example"))
+EXECUTOR_SALT = bytes(keccak(text="ipor-fusion.py crosschain CCIP example"))
 
 # The factory route policy. Commands carry 2.4 M of gas: Chainlink's executors
 # submit a delivery with about the message gas + 365 k, so 2.4 M still fits
@@ -411,27 +413,30 @@ def _assert_relay_success(results: dict[ChainId, SimulationResult]) -> None:
         raise AssertionError(f"simulation calls failed: {failed}")
 
 
-def _connected_web3(env_var: str, chain_id: ChainId) -> Web3:
-    """Build a Web3 client from ``env_var``, or exit with a clear message that
+def _connected_rpc(env_var: str, chain_id: ChainId) -> RpcClient:
+    """An `RpcClient` of the node in ``env_var``, or exit with a clear message that
     never echoes the URL (it embeds the provider key)."""
     url = os.environ.get(env_var)
     if not url:
         sys.exit(f"{env_var} is not set -- export your RPC URL first.")
-    web3 = Web3(Web3.HTTPProvider(url))
-    if not web3.is_connected():
+    rpc = RpcClient(url)
+    try:
+        served = rpc.chain_id()
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
         sys.exit(f"cannot reach the RPC at {env_var} -- check the endpoint.")
-    if web3.eth.chain_id != chain_id:
+    if served != chain_id:
         sys.exit(f"{env_var} does not serve chain {int(chain_id)}.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit(
             f"the provider at {env_var} does not implement eth_simulateV1 -- "
             "use an archive node."
         )
-    return web3
+    return rpc
 
 
-def _pinned_context(web3: Web3, chain_id: ChainId, block: int) -> Web3Context:
-    return Web3Context(web3, chain_id=chain_id).at_block(block)
+def _pinned_context(rpc: RpcClient, chain_id: ChainId, block: int) -> Web3Context:
+    return Web3Context(rpc, chain_id=chain_id).at_block(block)
 
 
 # ── Pure builders (no chain access, unit-testable offline) ───────────────────
@@ -447,11 +452,11 @@ def check_creation_codes(codes: CreationCodes) -> None:
     """Refuse creation codes that are not the release build. The factory
     stores them write-once, so a wrong code would need a new factory."""
     _check(
-        bytes(Web3.keccak(codes.executor)) == EXECUTOR_CREATION_CODE_HASH,
+        bytes(keccak(codes.executor)) == EXECUTOR_CREATION_CODE_HASH,
         "the executor creation code is not the release build",
     )
     _check(
-        bytes(Web3.keccak(codes.dispatcher)) == DISPATCHER_CREATION_CODE_HASH,
+        bytes(keccak(codes.dispatcher)) == DISPATCHER_CREATION_CODE_HASH,
         "the dispatcher creation code is not the release build",
     )
 
@@ -502,7 +507,7 @@ def factory_route(peer_selector: CcipChainSelector, max_fee: int) -> CcipRouteCo
         chain_selector=peer_selector,
         peer=CCIP_FACTORY,
         # The zero address pays CCIP fees in the native token.
-        fee_token=Web3.to_checksum_address("0x" + "00" * 20),
+        fee_token=to_checksum_address("0x" + "00" * 20),
         message_gas_limit=MESSAGE_GAS_LIMIT,
         token_gas_limit=TOKEN_GAS_LIMIT,
         max_fee=max_fee,
@@ -556,9 +561,7 @@ def crosschain_substrates(
 
 def nav_guarded_selectors() -> list[bytes]:
     """The 4-byte selectors of NAV_GUARDED_FUNCTIONS."""
-    return [
-        bytes(Web3.keccak(text=signature)[:4]) for signature in NAV_GUARDED_FUNCTIONS
-    ]
+    return [bytes(keccak(text=signature)[:4]) for signature in NAV_GUARDED_FUNCTIONS]
 
 
 def deposit_command(spoke_vault: ChecksumAddress, amount: Amount) -> Command:
@@ -824,7 +827,7 @@ def _set_up_vaults(
     hub_instance: FusionInstance,
     spoke_instance: FusionInstance,
     executor: ChecksumAddress,
-    web3_arb: Web3,
+    rpc_arb: RpcClient,
 ) -> None:
     """Steps 4 to 6: both vaults, the executor, the crosschain market on the
     hub, the depositor's deposit."""
@@ -926,7 +929,7 @@ def _set_up_vaults(
         ARBITRUM_USDC,
         DEPOSITOR,
         DEPOSIT_AMOUNT,
-        slot=erc20_balance_slot(web3_arb, ARBITRUM_USDC, block=ARBITRUM_PINNED_BLOCK),
+        slot=erc20_balance_slot(rpc_arb, ARBITRUM_USDC, block=ARBITRUM_PINNED_BLOCK),
     )
     hub.add_call(
         ERC20(ARBITRUM_USDC).approve(hub_instance.plasma_vault, DEPOSIT_AMOUNT),
@@ -1001,10 +1004,10 @@ def _request_dispatcher(flow: _Flow, executor: ChecksumAddress) -> None:
     flow.numbers["vault_usdc_after_deposit"] = int(vault_usdc.value)
 
 
-def _open(web3_arb: Web3, web3_hype: Web3, codes: CreationCodes) -> _Flow:
+def _open(rpc_arb: RpcClient, rpc_hype: RpcClient, codes: CreationCodes) -> _Flow:
     """Steps 1 to 7: everything up to a lane with a deployed dispatcher."""
-    hub_ctx = _pinned_context(web3_arb, ARBITRUM_CHAIN_ID, ARBITRUM_PINNED_BLOCK)
-    spoke_ctx = _pinned_context(web3_hype, HYPEREVM_CHAIN_ID, HYPEREVM_PINNED_BLOCK)
+    hub_ctx = _pinned_context(rpc_arb, ARBITRUM_CHAIN_ID, ARBITRUM_PINNED_BLOCK)
+    spoke_ctx = _pinned_context(rpc_hype, HYPEREVM_CHAIN_ID, HYPEREVM_PINNED_BLOCK)
     check_creation_codes(codes)
 
     # Previews (eth_call, no state change): the vault stacks the two clones
@@ -1036,13 +1039,13 @@ def _open(web3_arb: Web3, web3_hype: Web3, codes: CreationCodes) -> _Flow:
     simulator = CrosschainSimulator(transport())
     hub = simulator.add_chain(
         ARBITRUM_CHAIN_ID,
-        web3_arb,
+        rpc_arb,
         block=ARBITRUM_PINNED_BLOCK,
         vault=hub_instance.plasma_vault,
         alpha=ALPHA,
     )
     spoke = simulator.add_chain(
-        HYPEREVM_CHAIN_ID, web3_hype, block=HYPEREVM_PINNED_BLOCK
+        HYPEREVM_CHAIN_ID, rpc_hype, block=HYPEREVM_PINNED_BLOCK
     )
     # SIMULATION ONLY: the hub's simulated clock starts a minute ahead of the
     # spoke's, so nothing read on the spoke during the setup is stamped in the
@@ -1060,7 +1063,7 @@ def _open(web3_arb: Web3, web3_hype: Web3, codes: CreationCodes) -> _Flow:
     spoke.next_block(time_shift_seconds=1).with_block_override(
         gasLimit=SIMULATED_BLOCK_GAS_LIMIT
     )
-    _set_up_vaults(hub, spoke, hub_instance, spoke_instance, executor, web3_arb)
+    _set_up_vaults(hub, spoke, hub_instance, spoke_instance, executor, rpc_arb)
 
     route = executor_route(executor)
     # SIMULATION ONLY: the native balances that pay CCIP fees. The hub factory
@@ -1382,7 +1385,7 @@ def _recall_and_claim(flow: _Flow, remote_idle: Amount) -> None:
 
 
 def run_simulation(
-    web3_arb: Web3, web3_hype: Web3, codes: CreationCodes
+    rpc_arb: RpcClient, rpc_hype: RpcClient, codes: CreationCodes
 ) -> dict[str, int]:
     """Configure the factories, build both vaults and the lane, run the whole
     lifecycle and return its numbers (all in USDC units)."""
@@ -1411,7 +1414,7 @@ def run_simulation(
     ):
         log.info("  %d. %s", i, step)
 
-    flow = _open(web3_arb, web3_hype, codes)
+    flow = _open(rpc_arb, rpc_hype, codes)
     credited, observation_after_supply = _supply(flow)
     _attest(flow, "initial", observation_after_supply)
     shares = _deposit_into_spoke_vault(flow, credited)
@@ -1455,9 +1458,9 @@ def _load_creation_codes() -> CreationCodes:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     codes = _load_creation_codes()
-    web3_arb = _connected_web3("ARBITRUM_PROVIDER_URL", ARBITRUM_CHAIN_ID)
-    web3_hype = _connected_web3("HYPEREVM_PROVIDER_URL", HYPEREVM_CHAIN_ID)
-    numbers = run_simulation(web3_arb, web3_hype, codes)
+    rpc_arb = _connected_rpc("ARBITRUM_PROVIDER_URL", ARBITRUM_CHAIN_ID)
+    rpc_hype = _connected_rpc("HYPEREVM_PROVIDER_URL", HYPEREVM_CHAIN_ID)
+    numbers = run_simulation(rpc_arb, rpc_hype, codes)
     log.info("done: %s", numbers)
     log.info(
         "round trip: %d USDC units out, %d back, cost %d",

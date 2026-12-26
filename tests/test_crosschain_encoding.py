@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import pytest
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector, keccak
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 
 from ipor_fusion.crosschain import (
     CCIP_VERSION,
@@ -64,19 +63,13 @@ from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import ZERO_ADDRESS
 
-FUSE = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-EXECUTOR = Web3.to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
-REMOTE_VAULT_BASE = Web3.to_checksum_address(
-    "0x7411cb6ca68dfedf5a8d09146ee277b11ddfb578"
-)
-REMOTE_VAULT_ARB = Web3.to_checksum_address(
-    "0x174bfa12935ac416caa7d27397bd4f3b15175980"
-)
-USDC = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
-WITHDRAW_MANAGER = Web3.to_checksum_address(
-    "0x2222222222222222222222222222222222222222"
-)
-RECEIVER = Web3.to_checksum_address("0x3333333333333333333333333333333333333333")
+FUSE = to_checksum_address("0x1111111111111111111111111111111111111111")
+EXECUTOR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
+REMOTE_VAULT_BASE = to_checksum_address("0x7411cb6ca68dfedf5a8d09146ee277b11ddfb578")
+REMOTE_VAULT_ARB = to_checksum_address("0x174bfa12935ac416caa7d27397bd4f3b15175980")
+USDC = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+WITHDRAW_MANAGER = to_checksum_address("0x2222222222222222222222222222222222222222")
+RECEIVER = to_checksum_address("0x3333333333333333333333333333333333333333")
 
 # Granted substrate words: one EXECUTOR and two chain-bound REMOTE_VAULTs.
 LIVE_EXECUTOR_SUBSTRATE = (

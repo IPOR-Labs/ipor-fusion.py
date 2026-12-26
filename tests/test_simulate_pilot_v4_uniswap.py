@@ -29,9 +29,8 @@ from constants import (
 from eth_abi import decode as abi_decode
 from eth_abi import encode
 from eth_abi.packed import encode_packed
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -55,7 +54,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 PINNED_BLOCK = 254084008  # mirrors anvil.reset_fork(...)
-UNISWAP_V3_UNIVERSAL_ROUTER = Web3.to_checksum_address(
+UNISWAP_V3_UNIVERSAL_ROUTER = to_checksum_address(
     "0x5E325eDA8064b456f4781070C0738d849c824258"
 )
 DEADLINE_OFFSET = 1000  # seconds past block.timestamp
@@ -105,10 +104,10 @@ def _build_universal_swap(ctx, token_in, token_out, amount_in, min_out, path):
     )
 
 
-def test_simulate_swap_when_one_hop_uniswap_v3(web3_arb):
+def test_simulate_swap_when_one_hop_uniswap_v3(rpc_arb):
     """USDC→USDT single-hop swap via Uniswap V3 universal router."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -127,7 +126,7 @@ def test_simulate_swap_when_one_hop_uniswap_v3(web3_arb):
     )
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_alpha(sim, access_manager, owner)
     usdc_before = sim.observe(usdc.balance_of(vault_address))
@@ -143,10 +142,10 @@ def test_simulate_swap_when_one_hop_uniswap_v3(web3_arb):
     assert int(98e6) < usdt_change < int(100e6)
 
 
-def test_simulate_swap_when_multiple_hop(web3_arb):
+def test_simulate_swap_when_multiple_hop(rpc_arb):
     """USDC→WETH→USDT multi-hop swap."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -166,7 +165,7 @@ def test_simulate_swap_when_multiple_hop(web3_arb):
     )
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_alpha(sim, access_manager, owner)
     usdc_before = sim.observe(usdc.balance_of(vault_address))
@@ -182,10 +181,10 @@ def test_simulate_swap_when_multiple_hop(web3_arb):
     assert int(98e6) < usdt_change < int(100e6)
 
 
-def test_simulate_open_new_position_uniswap_v3(web3_arb):
+def test_simulate_open_new_position_uniswap_v3(rpc_arb):
     """Swap USDC→USDT then mint a Uniswap V3 LP position."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -196,13 +195,13 @@ def test_simulate_open_new_position_uniswap_v3(web3_arb):
     usdc = ERC20(ARBITRUM_USDC)
     usdt = ERC20(ARBITRUM_USDT)
 
-    deadline = int(web3_arb.eth.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
+    deadline = int(rpc_arb.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
 
     uniswap_swap = UniswapV3SwapFuse(ARBITRUM_UNISWAP_V3_SWAP_FUSE)
     uniswap_new_pos = UniswapV3NewPositionFuse(ARBITRUM_V4_UNISWAP_V3_NEW_POSITION_FUSE)
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_alpha(sim, access_manager, owner)
     sim.execute(
@@ -257,7 +256,7 @@ def _extract_new_position_token_id(execute_logs):
     eth_simulateV1 log dicts (not web3.py Receipt objects).
     """
     target_topic = HexBytes(
-        Web3.keccak(
+        keccak(
             text=(
                 "UniswapV3NewPositionFuseEnter(address,uint256,uint128,uint256,"
                 "uint256,address,address,uint24,int24,int24)"
@@ -289,7 +288,7 @@ def _extract_new_position_token_id(execute_logs):
     raise AssertionError("UniswapV3NewPositionFuseEnter event not found in logs")
 
 
-def _build_open_new_position_sim(web3_arb, ctx, vault_address, deadline):
+def _build_open_new_position_sim(rpc_arb, ctx, vault_address, deadline):
     """Common builder: setup + swap + new_position. Used by both two-step tests."""
     plasma_vault = PlasmaVault(vault_address)
     access_manager = AccessManager(plasma_vault.get_access_manager_address().call(ctx))
@@ -300,7 +299,7 @@ def _build_open_new_position_sim(web3_arb, ctx, vault_address, deadline):
 
     block_hex = hex(PINNED_BLOCK)
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_alpha(sim, access_manager, owner)
     sim.execute(
@@ -333,22 +332,22 @@ def _build_open_new_position_sim(web3_arb, ctx, vault_address, deadline):
     return sim
 
 
-def test_simulate_collect_all_after_decrease_liquidity(web3_arb):
+def test_simulate_collect_all_after_decrease_liquidity(rpc_arb):
     """Open position → decrease liquidity → collect → close. Uses 2-step sim:
     first call mints the position to extract token_id from events; second call
     replays setup + adds decrease/collect/close.
     """
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
     vault_address = ARBITRUM_PILOT_V4_PLASMA_VAULT
-    deadline = int(web3_arb.eth.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
+    deadline = int(rpc_arb.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
     usdc = ERC20(ARBITRUM_USDC)
     usdt = ERC20(ARBITRUM_USDT)
 
     # Step 1: extract token_id from new_position event logs
-    sim1 = _build_open_new_position_sim(web3_arb, ctx, vault_address, deadline)
+    sim1 = _build_open_new_position_sim(rpc_arb, ctx, vault_address, deadline)
     result1 = sim1.run()
     assert_all_success(result1)
     new_token_id, liquidity = _extract_new_position_token_id(result1.execute_logs)
@@ -361,7 +360,7 @@ def test_simulate_collect_all_after_decrease_liquidity(web3_arb):
     uniswap_collect = UniswapV3CollectFuse(ARBITRUM_UNISWAP_V3_COLLECT_FUSE)
     uniswap_new_pos = UniswapV3NewPositionFuse(ARBITRUM_V4_UNISWAP_V3_NEW_POSITION_FUSE)
 
-    sim2 = _build_open_new_position_sim(web3_arb, ctx, vault_address, deadline)
+    sim2 = _build_open_new_position_sim(rpc_arb, ctx, vault_address, deadline)
     sim2.execute(
         [
             uniswap_modify.decrease_liquidity(
@@ -388,14 +387,14 @@ def test_simulate_collect_all_after_decrease_liquidity(web3_arb):
     assert 489_000000 < usdt_change < 500_000000
 
 
-def test_simulate_increase_liquidity(web3_arb):
+def test_simulate_increase_liquidity(rpc_arb):
     """Open position → increase liquidity. Pre-extract token_id then replay."""
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
     vault_address = ARBITRUM_PILOT_V4_PLASMA_VAULT
-    deadline = int(web3_arb.eth.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
+    deadline = int(rpc_arb.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
 
     plasma_vault = PlasmaVault(vault_address)
     access_manager = AccessManager(plasma_vault.get_access_manager_address().call(ctx))
@@ -411,7 +410,7 @@ def test_simulate_increase_liquidity(web3_arb):
 
     def _build_setup_sim():
         sim = VaultSimulator(
-            web3=web3_arb,
+            rpc=rpc_arb,
             vault=vault_address,
             alpha=ANVIL_WALLET,
             block=hex(PINNED_BLOCK),

@@ -13,7 +13,6 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ContentBlock
 from pydantic import AfterValidator, BeforeValidator, Field
-from web3 import Web3
 
 from ipor_fusion.about import (
     package_version,
@@ -32,6 +31,7 @@ from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.access import build_role_accounts_json, resolve_access_manager
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.plasma_vault import PlasmaVault
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.explorer import get_contract_name
 from ipor_fusion.fuse_whitelist import MAX_MARKET_ID, fetch_fuse_whitelist_json
 from ipor_fusion.market_info import (
@@ -548,7 +548,7 @@ def vault_oracle_mapping(
     # The event-replay fallback and the output both need a concrete block
     # number, so resolve "latest" up front and pin the context to it.
     effective_block = (
-        block_number if block_number is not None else ctx.web3.eth.block_number
+        block_number if block_number is not None else ctx.rpc.block_number()
     )
     ctx = ctx.at_block(effective_block)
 
@@ -687,8 +687,7 @@ def config_set_provider(
         url: RPC provider URL.
     """
     if chain_id is None:
-        web3 = Web3(Web3.HTTPProvider(url))
-        chain_id = ChainId(web3.eth.chain_id)
+        chain_id = ChainId(RpcClient(url).chain_id())
 
     cfg = load_config()
     cfg.providers[str(chain_id)] = url

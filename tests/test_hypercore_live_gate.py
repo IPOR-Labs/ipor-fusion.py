@@ -1,6 +1,7 @@
 """Provider availability is separate from HyperCore SDK correctness."""
 
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from inspect import unwrap
 from unittest.mock import patch
 
@@ -9,31 +10,34 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 from test_hypercore_live import ctx
-from web3.providers import BaseProvider
-from web3.types import RPCEndpoint, RPCResponse
+
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.errors import RpcResponseError
 
 SOURCE = "HYPEREVM_PROVIDER_URL"
 BLOCK = 12345
 
 
-class _Node(BaseProvider):
-    def __init__(self, response: RPCResponse | Exception) -> None:
-        super().__init__()
-        self.response = response
+class _Node(RpcClient):
+    def __init__(self, answer: object) -> None:
+        super().__init__("https://rpc.example")
+        self.answer = answer
         self.probes: list[Sequence[object]] = []
 
-    def make_request(
-        self, method: RPCEndpoint, params: Sequence[object]
-    ) -> RPCResponse:
+    def request(self, method: str, params: Sequence[object]) -> object:
         if method == "eth_chainId":
-            return {"jsonrpc": "2.0", "id": 1, "result": "0x3e7"}
+            return "0x3e7"
         if method == "eth_blockNumber":
-            return {"jsonrpc": "2.0", "id": 1, "result": hex(BLOCK)}
+            return hex(BLOCK)
         assert method == "eth_call"
         self.probes.append(params)
-        if isinstance(self.response, Exception):
-            raise self.response
-        return self.response
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def _connecting_to(node: _Node) -> AbstractContextManager[object]:
+    return patch.object(_live, "RpcClient", autospec=True, return_value=node)
 
 
 @pytest.fixture(autouse=True)
@@ -59,15 +63,13 @@ def test_missing_required_provider_fails(monkeypatch: pytest.MonkeyPatch) -> Non
 @example(2**64)
 @example(2**256 - 1)
 def test_only_a_positive_abi_uint64_is_available(value: int) -> None:
-    node = _Node(
-        {"jsonrpc": "2.0", "id": 1, "result": "0x" + value.to_bytes(32, "big").hex()}
-    )
-    with patch.object(_live.Web3, "HTTPProvider", autospec=True, return_value=node):
+    node = _Node("0x" + value.to_bytes(32, "big").hex())
+    with _connecting_to(node):
         if 0 < value < 2**64:
             context = _live.hypercore_context(SOURCE)
             assert context.default_block == BLOCK
             assert context.chain_id == 999
-            assert context.web3.provider is node
+            assert context.rpc is node
         else:
             with pytest.raises(pytest.skip.Exception, match="L1 block precompile"):
                 _live.hypercore_context(SOURCE)
@@ -87,9 +89,9 @@ def test_only_a_positive_abi_uint64_is_available(value: int) -> None:
     "result", [None, "0x", "0x01", "0x" + "gg" * 32, "ff" * 33, 1, []]
 )
 def test_malformed_probe_skips(result: object) -> None:
-    node = _Node({"jsonrpc": "2.0", "id": 1, "result": result})
+    node = _Node(result)
     with (
-        patch.object(_live.Web3, "HTTPProvider", autospec=True, return_value=node),
+        _connecting_to(node),
         pytest.raises(pytest.skip.Exception, match="L1 block precompile"),
     ):
         _live.hypercore_context(SOURCE)
@@ -103,7 +105,7 @@ def test_unavailable_probe_obeys_required_source(
         monkeypatch.setenv("IPOR_FUSION_REQUIRE_LIVE", SOURCE)
     node = _Node(OSError("https://rpc.example/private-key"))
     with (
-        patch.object(_live.Web3, "HTTPProvider", autospec=True, return_value=node),
+        _connecting_to(node),
         pytest.raises(
             pytest.fail.Exception if required else pytest.skip.Exception
         ) as exc,
@@ -117,23 +119,16 @@ def test_unavailable_probe_obeys_required_source(
 def test_programming_errors_are_not_skipped() -> None:
     node = _Node(RuntimeError("broken probe"))
     with (
-        patch.object(_live.Web3, "HTTPProvider", autospec=True, return_value=node),
+        _connecting_to(node),
         pytest.raises(RuntimeError, match="broken probe"),
     ):
         _live.hypercore_context(SOURCE)
 
 
-def test_rpc_error_is_unavailable_even_with_a_valid_result() -> None:
-    node = _Node(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "error": {"code": -32000, "message": "private provider detail"},
-            "result": "0x" + (1).to_bytes(32, "big").hex(),
-        }
-    )
+def test_an_rpc_error_is_unavailable() -> None:
+    node = _Node(RpcResponseError("private provider detail", -32000))
     with (
-        patch.object(_live.Web3, "HTTPProvider", autospec=True, return_value=node),
+        _connecting_to(node),
         pytest.raises(pytest.skip.Exception, match="L1 block precompile") as exc,
     ):
         _live.hypercore_context(SOURCE)

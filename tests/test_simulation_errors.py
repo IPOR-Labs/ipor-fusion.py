@@ -8,9 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import (
     SimulatedCallResult,
@@ -21,7 +20,7 @@ from ipor_fusion import (
 from ipor_fusion.core.contract import Call
 from ipor_fusion.errors import register_custom_errors
 
-TOKEN = Web3.to_checksum_address("0x" + "11" * 20)
+TOKEN = to_checksum_address("0x" + "11" * 20)
 
 _REASON = function_signature_to_4byte_selector("Error(string)") + encode(
     ["string"], ["NotAllowed"]
@@ -52,9 +51,9 @@ def _failed(return_data: bytes, error: object = None) -> dict:
 
 def _run(raw: dict) -> tuple[SimulationResult, SimulationError]:
     """Run one failed observation; return the run and the error its value raises."""
-    web3 = MagicMock()
-    web3.provider.make_request.return_value = {"result": [{"calls": [raw]}]}
-    sim = VaultSimulator(web3, block=100)
+    rpc = MagicMock()
+    rpc.request.return_value = [{"calls": [raw]}]
+    sim = VaultSimulator(rpc, block=100)
     observation = sim.observe(_read(), label="read")
     result = sim.run()
     with pytest.raises(SimulationError) as raised:
@@ -143,22 +142,20 @@ def test_a_failed_call_always_carries_an_error(
 
 
 def test_a_successful_call_carries_no_error() -> None:
-    web3 = MagicMock()
-    web3.provider.make_request.return_value = {
-        "result": [
-            {
-                "calls": [
-                    {
-                        "status": "0x1",
-                        "returnData": "0x" + encode(["uint256"], [1]).hex(),
-                        "error": "ignored",
-                        "logs": [],
-                    }
-                ]
-            }
-        ]
-    }
-    sim = VaultSimulator(web3, block=100)
+    rpc = MagicMock()
+    rpc.request.return_value = [
+        {
+            "calls": [
+                {
+                    "status": "0x1",
+                    "returnData": "0x" + encode(["uint256"], [1]).hex(),
+                    "error": "ignored",
+                    "logs": [],
+                }
+            ]
+        }
+    ]
+    sim = VaultSimulator(rpc, block=100)
     sim.observe(_read())
 
     call = sim.run().calls[0]

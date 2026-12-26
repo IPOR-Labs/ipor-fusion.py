@@ -18,7 +18,7 @@ import logging
 from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
 from constants import ANVIL_WALLET, ARBITRUM_PILOT_SCHEDULED_PLASMA_VAULT
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -36,7 +36,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 PINNED_BLOCK = 268934406  # mirrors anvil.reset_fork(...)
-WHALE_ACCOUNT = Web3.to_checksum_address("0x1F7bc4dA1a0c2e49d7eF542F74CD46a3FE592cb1")
+WHALE_ACCOUNT = to_checksum_address("0x1F7bc4dA1a0c2e49d7eF542F74CD46a3FE592cb1")
 
 
 def _setup_basic(sim, access_manager, owner):
@@ -67,10 +67,10 @@ def _whale_fund(sim, usdc, recipient, amount):
     )
 
 
-def test_simulate_deposit(web3_arb):
+def test_simulate_deposit(rpc_arb):
     """Whale funds ANVIL_WALLET, deposits into vault."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -82,7 +82,7 @@ def test_simulate_deposit(web3_arb):
     amount = 100_000000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_basic(sim, access_manager, owner)
     _whale_fund(sim, usdc, ANVIL_WALLET, amount)
@@ -111,10 +111,10 @@ def test_simulate_deposit(web3_arb):
     assert aave_total.value == 0
 
 
-def test_simulate_mint(web3_arb):
+def test_simulate_mint(rpc_arb):
     """Mint exact shares (vs deposit which takes assets)."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -128,7 +128,7 @@ def test_simulate_mint(web3_arb):
     shares_amount = 100 * 10**decimals
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_basic(sim, access_manager, owner)
     _whale_fund(sim, usdc, ANVIL_WALLET, amount)
@@ -168,10 +168,10 @@ def test_simulate_mint(web3_arb):
     assert aave_total.value == 0
 
 
-def test_simulate_redeem(web3_arb):
+def test_simulate_redeem(rpc_arb):
     """Deposit → move_time(7h) → update_window + request → move_time(1h) → release → redeem."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -188,7 +188,7 @@ def test_simulate_redeem(web3_arb):
     to_withdraw = plasma_vault.convert_to_assets(to_redeem).call(ctx)
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_with_atomist(sim, access_manager, owner)
     _whale_fund(sim, usdc, ANVIL_WALLET, amount)
@@ -249,10 +249,10 @@ def test_simulate_redeem(web3_arb):
     assert abs(usdc_diff - (-50_000000)) < 100_000
 
 
-def test_simulate_withdraw(web3_arb):
+def test_simulate_withdraw(rpc_arb):
     """Deposit → move_time(7h) → update_window + request → move_time(1h) → release → withdraw."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -270,7 +270,7 @@ def test_simulate_withdraw(web3_arb):
     to_withdraw_request = amount
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_with_atomist(sim, access_manager, owner)
     _whale_fund(sim, usdc, ANVIL_WALLET, amount)
@@ -329,10 +329,10 @@ def test_simulate_withdraw(web3_arb):
     assert aave_total.value == 0
 
 
-def test_simulate_transfer(web3_arb):
+def test_simulate_transfer(rpc_arb):
     """Deposit on user_one's behalf, transfer shares to user_two."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -343,11 +343,11 @@ def test_simulate_transfer(web3_arb):
     owner = access_manager.read_owner(ctx)
 
     amount = 100_000000
-    user_one = Web3.to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
-    user_two = Web3.to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
+    user_one = to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
+    user_two = to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_basic(sim, access_manager, owner)
     # Also whitelist user_one so deposit on their behalf works
@@ -379,10 +379,10 @@ def test_simulate_transfer(web3_arb):
     assert user_two_shares.value == amount
 
 
-def test_simulate_transfer_from(web3_arb):
+def test_simulate_transfer_from(rpc_arb):
     """Deposit + approve + transferFrom shares to a third party."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -393,11 +393,11 @@ def test_simulate_transfer_from(web3_arb):
     owner = access_manager.read_owner(ctx)
 
     amount = 100_000000
-    user_one = Web3.to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
-    user_two = Web3.to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
+    user_one = to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
+    user_two = to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     _setup_basic(sim, access_manager, owner)
     sim.add_call(

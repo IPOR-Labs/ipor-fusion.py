@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import pytest
 from _addresses import miscased
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.fusion_factory import FusionInstance
 
@@ -46,9 +46,9 @@ def _stored() -> dict:
 def test_from_dict_checksums_every_address_and_round_trips():
     stored = _stored()
     instance = FusionInstance.from_dict(stored)
-    assert instance.plasma_vault == Web3.to_checksum_address(stored["plasma_vault"])
-    assert instance.access_manager == Web3.to_checksum_address(stored["access_manager"])
-    assert instance.price_manager == Web3.to_checksum_address(stored["price_manager"])
+    assert instance.plasma_vault == to_checksum_address(stored["plasma_vault"])
+    assert instance.access_manager == to_checksum_address(stored["access_manager"])
+    assert instance.price_manager == to_checksum_address(stored["price_manager"])
     assert FusionInstance.from_dict(asdict(instance)) == instance
 
 

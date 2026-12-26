@@ -7,7 +7,7 @@ Two test paths:
     asserts the selector + length layout matches the deployed BASE impl
     signature (0x8697b10a).
 
-  * `test_simulate_clone_*_base` — uses the `web3_base` session fixture
+  * `test_simulate_clone_*_base` — uses the `rpc_base` session fixture
     (set via `BASE_PROVIDER_URL`) to run `factory.clone(...).call(ctx)`,
     decoding the 17-field `FusionInstance` tuple. eth_call is read-only
     so the state-dependent CREATE addresses returned for the current factory
@@ -28,9 +28,8 @@ from dataclasses import astuple, replace
 import pytest
 from _live import archive_context
 from eth_abi import encode as abi_encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import Web3Context
 from ipor_fusion.core import CloneArgs, FactoryAddresses, FusionFactory
@@ -38,24 +37,22 @@ from ipor_fusion.core.fusion_factory import _FUSION_INSTANCE_TUPLE_TYPE
 
 LOG = logging.getLogger(__name__)
 
-BASE_FUSION_FACTORY = Web3.to_checksum_address(
-    "0x1455717668fA96534f675856347A973fA907e922"
-)
-BASE_USDC = Web3.to_checksum_address("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
-SAMPLE_OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+BASE_FUSION_FACTORY = to_checksum_address("0x1455717668fA96534f675856347A973fA907e922")
+BASE_USDC = to_checksum_address("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913")
+SAMPLE_OWNER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 # A clone mined on Base: instance 304.
 LIVE_CLONE_TX = "0x78401c34dc1aaa64dba22d21b5e18b9d68be4fe2267244b23bdc864e613ef240"
 LIVE_CLONE_BLOCK = 66933464
 
 
 def _address(byte: int):
-    return Web3.to_checksum_address("0x" + f"{byte:02x}" * 20)
+    return to_checksum_address("0x" + f"{byte:02x}" * 20)
 
 
 def _event_log(emitter, signature, abi_types, values):
     return {
         "address": emitter,
-        "topics": [HexBytes(Web3.keccak(text=signature))],
+        "topics": [HexBytes(keccak(text=signature))],
         "data": HexBytes(abi_encode(abi_types, values)),
     }
 
@@ -237,8 +234,8 @@ def test_decode_clone_result_round_trip():
     # Addresses normalized to EIP-55 (not raw lowercase from eth_abi).
     assert inst.underlying_token == BASE_USDC
     assert inst.initial_owner == SAMPLE_OWNER
-    assert inst.plasma_vault == Web3.to_checksum_address(plasma_vault_lc)
-    assert inst.access_manager == Web3.to_checksum_address(access_manager_lc)
+    assert inst.plasma_vault == to_checksum_address(plasma_vault_lc)
+    assert inst.access_manager == to_checksum_address(access_manager_lc)
 
 
 def test_decode_clone_receipt_returns_addresses_created_by_transaction():
@@ -371,19 +368,19 @@ def test_get_factory_addresses_decodes_every_field_in_struct_order():
     factories = _bare_factory().get_factory_addresses().decode(raw)
 
     assert astuple(factories) == tuple(
-        Web3.to_checksum_address(address) for address in lowercase
+        to_checksum_address(address) for address in lowercase
     )
-    assert factories.access_manager_factory == Web3.to_checksum_address(lowercase[0])
-    assert factories.price_manager_factory == Web3.to_checksum_address(lowercase[6])
+    assert factories.access_manager_factory == to_checksum_address(lowercase[0])
+    assert factories.price_manager_factory == to_checksum_address(lowercase[6])
 
 
 # --- live eth_call preview (no gas, no state change) ------------------------
 
 
-def test_simulate_clone_preview_base(web3_base):
+def test_simulate_clone_preview_base(rpc_base):
     """eth_call against IporFusionFactoryProxy on BASE — decodes FusionInstance
     and verifies the returned CREATE address layout."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453, signer=SAMPLE_OWNER)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453, signer=SAMPLE_OWNER)
     factory = FusionFactory(BASE_FUSION_FACTORY)
     instance = factory.clone(
         asset_name="IPOR USDC Vault",
@@ -427,11 +424,11 @@ def test_simulate_clone_preview_base(web3_base):
     )
 
 
-def test_simulate_clone_two_calls_same_index(web3_base):
+def test_simulate_clone_two_calls_same_index(rpc_base):
     """eth_call is read-only — calling clone() twice without intervening
     state changes returns the same FusionInstance.index (factory storage
     not mutated)."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453, signer=SAMPLE_OWNER)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453, signer=SAMPLE_OWNER)
     factory = FusionFactory(BASE_FUSION_FACTORY)
     first = factory.clone(
         asset_name="a",
@@ -453,22 +450,23 @@ def test_simulate_clone_two_calls_same_index(web3_base):
     )
 
 
-def test_simulate_get_factory_addresses_base(web3_base):
+def test_simulate_get_factory_addresses_base(rpc_base):
     """The Base proxy names seven distinct component factories, each with code."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453)
     factories = FusionFactory(BASE_FUSION_FACTORY).get_factory_addresses().call(ctx)
 
     addresses = astuple(factories)
     assert len(set(addresses)) == 7
     for address in addresses:
-        assert web3_base.eth.get_code(address), f"no code at {address}"
+        assert rpc_base.get_code(address, "latest"), f"no code at {address}"
 
 
 def test_decode_clone_receipt_binds_factories_base():
     """A mined Base clone: each component log comes from the factory the proxy
     named at the receipt's block."""
     ctx = archive_context("BASE_PROVIDER_URL", LIVE_CLONE_BLOCK, BASE_FUSION_FACTORY)
-    receipt = ctx.web3.eth.get_transaction_receipt(LIVE_CLONE_TX)
+    receipt = ctx.rpc.get_transaction_receipt(LIVE_CLONE_TX)
+    assert receipt is not None
     assert receipt["blockNumber"] == LIVE_CLONE_BLOCK
     factory = FusionFactory(BASE_FUSION_FACTORY)
     factories = factory.get_factory_addresses().call(ctx, block=receipt["blockHash"])
@@ -476,13 +474,13 @@ def test_decode_clone_receipt_binds_factories_base():
     instance = factory.decode_clone_receipt(receipt, component_factories=factories)
 
     assert instance.index == 304
-    assert instance.plasma_vault == Web3.to_checksum_address(
+    assert instance.plasma_vault == to_checksum_address(
         "0x26D9E7951E06A42B4b32c9580cb88A960bA851A7"
     )
-    assert instance.access_manager == Web3.to_checksum_address(
+    assert instance.access_manager == to_checksum_address(
         "0xB42550F844BE1C5A46B83784fDeddD3Cb6c89291"
     )
-    assert instance.price_manager == Web3.to_checksum_address(
+    assert instance.price_manager == to_checksum_address(
         "0x737D3512Ad1FD121028DA1845468555bede992EB"
     )
 

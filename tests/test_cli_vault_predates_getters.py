@@ -15,9 +15,7 @@ from _multicall import multicall_aware
 from _validation import validate
 from click.testing import CliRunner
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.exceptions import ContractLogicError
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import UnsupportedVaultVersionError
 from ipor_fusion.cli import config_store
@@ -27,6 +25,7 @@ from ipor_fusion.cli.vault_markets_view import (
     _print_market_substrates,
 )
 from ipor_fusion.core.plasma_vault import BalanceFuse, PlasmaVault
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.types import ChainId, MarketId
 from ipor_fusion.vault_data import (
     GET_MARKET_SUBSTRATES,
@@ -37,13 +36,13 @@ from ipor_fusion.vault_data import (
     _fetch_vault_reads,
 )
 
-VAULT = Web3.to_checksum_address("0x" + "11" * 20)
-ASSET = Web3.to_checksum_address("0x" + "22" * 20)
-ACCESS_MANAGER = Web3.to_checksum_address("0x" + "33" * 20)
-ORACLE = Web3.to_checksum_address("0x" + "44" * 20)
-LEGACY_ORACLE = Web3.to_checksum_address("0x" + "45" * 20)
-FUSE = Web3.to_checksum_address("0x" + "55" * 20)
-REWARDS_MANAGER = Web3.to_checksum_address("0x" + "66" * 20)
+VAULT = to_checksum_address("0x" + "11" * 20)
+ASSET = to_checksum_address("0x" + "22" * 20)
+ACCESS_MANAGER = to_checksum_address("0x" + "33" * 20)
+ORACLE = to_checksum_address("0x" + "44" * 20)
+LEGACY_ORACLE = to_checksum_address("0x" + "45" * 20)
+FUSE = to_checksum_address("0x" + "55" * 20)
+REWARDS_MANAGER = to_checksum_address("0x" + "66" * 20)
 UINT256_MAX = 2**256 - 1
 
 Response = bytes | Exception
@@ -69,7 +68,7 @@ _COMMON: dict[str, Response] = {
     "getInstantWithdrawalFuses()": encode(["address[]"], [[]]),
     "name()": encode(["string"], ["Vault"]),
     "getRewardsClaimManagerAddress()": _address("0x" + "00" * 20),
-    "getRewardsManagerAddress()": ContractLogicError("execution reverted"),
+    "getRewardsManagerAddress()": ContractRevertError("execution reverted"),
     "balanceOf(address)": _uint(5),
     "symbol()": encode(["string"], ["USDC"]),
     "MARKET_ID()": _uint(1),
@@ -93,11 +92,11 @@ CURRENT: dict[str, Response] = {
     **_COMMON,
     GET_TOTAL_SUPPLY_CAP: _uint(10**12),
     GET_PRICE_ORACLE_MIDDLEWARE: _address(ORACLE),
-    "getPriceOracle()": ContractLogicError("execution reverted"),
+    "getPriceOracle()": ContractRevertError("execution reverted"),
     GET_MARKET_SUBSTRATES: encode(
         ["bytes32[]"], [[bytes(12) + bytes.fromhex(ASSET[2:])]]
     ),
-    "BASE_CURRENCY_DECIMALS()": ContractLogicError("execution reverted"),
+    "BASE_CURRENCY_DECIMALS()": ContractRevertError("execution reverted"),
     "getAssetPrice(address)": encode(["uint256", "uint256"], [10**8, 8]),
 }
 
@@ -176,9 +175,9 @@ class TestMarketReads:
         assert set(reads.market_substrates) == {1, 2}
 
     def test_reverting_substrate_read_stays_loud(self):
-        responses = {**CURRENT, GET_MARKET_SUBSTRATES: ContractLogicError("boom")}
+        responses = {**CURRENT, GET_MARKET_SUBSTRATES: ContractRevertError("boom")}
 
-        with pytest.raises(ContractLogicError, match="boom"):
+        with pytest.raises(ContractRevertError, match="boom"):
             _market_reads(responses)
 
     def test_vault_without_dependency_graph_raises_typed_error(self):
@@ -248,7 +247,7 @@ class TestVaultReads:
             {
                 **CURRENT,
                 "getRewardsClaimManagerAddress()": _address(REWARDS_MANAGER),
-                "balanceOf()": ContractLogicError("execution reverted"),
+                "balanceOf()": ContractRevertError("execution reverted"),
             }
         )
         reads, _ = _fetch_vault_reads(ctx, _vault(ctx))
@@ -271,7 +270,7 @@ class TestVaultReads:
         ctx = _ctx(
             {
                 **CURRENT,
-                "getRewardsClaimManagerAddress()": ContractLogicError("reverted"),
+                "getRewardsClaimManagerAddress()": ContractRevertError("reverted"),
                 "getRewardsManagerAddress()": b"",
             }
         )
@@ -280,9 +279,9 @@ class TestVaultReads:
         assert reads.rewards_manager_balance is None
 
     def test_reverting_supply_cap_read_stays_loud(self):
-        ctx = _ctx({**CURRENT, GET_TOTAL_SUPPLY_CAP: ContractLogicError("boom")})
+        ctx = _ctx({**CURRENT, GET_TOTAL_SUPPLY_CAP: ContractRevertError("boom")})
 
-        with pytest.raises(ContractLogicError, match="boom"):
+        with pytest.raises(ContractRevertError, match="boom"):
             _fetch_vault_reads(ctx, _vault(ctx))
 
 
