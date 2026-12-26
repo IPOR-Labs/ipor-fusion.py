@@ -329,7 +329,8 @@ def test_an_action_sharing_one_list_is_refused():
 
 
 @pytest.mark.parametrize(
-    ("actions", "payload"), [(1, 3 << 20), (30_000, 0), (30_000, 100), (300, 10_000)]
+    ("actions", "payload"),
+    [(1, 3 << 20), (1, 17 << 20), (30_000, 0), (30_000, 100), (300, 10_000)],
 )
 def test_a_large_batch_without_shared_payloads_decodes(actions: int, payload: int):
     batch = [

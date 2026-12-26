@@ -81,8 +81,9 @@ class DecodedFuseAction:
 def decode_execute_calldata(data: bytes) -> list[FuseAction]:
     """The actions of a `PlasmaVault.execute` or `RewardsManager.claim_rewards`
     call's calldata; raises ``ValueError`` for any other function, for data that
-    does not decode, and for data whose offsets repeat a payload so often that the
-    actions would take over 16 MiB, or 16 times a calldata longer than 1 MiB."""
+    does not decode, and for data whose offsets repeat a payload so often that
+    decoding it would read over 16 MiB, or 16 times a calldata longer than 1 MiB
+    (offsets and padding checks count as read)."""
     signature = _BATCH_SELECTORS.get(bytes(data[:4]))
     if signature is None:
         raise ValueError(
