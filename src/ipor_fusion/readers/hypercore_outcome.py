@@ -101,7 +101,7 @@ class HyperCoreEvmExitCeiling:
 def _pinned_context(ctx: Web3Context) -> tuple[Web3Context, int]:
     block = ctx.default_block
     if not isinstance(block, int):
-        block = ctx.web3.eth.block_number
+        block = ctx.rpc.block_number()
     return ctx.at_block(block), block
 
 

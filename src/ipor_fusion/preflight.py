@@ -25,7 +25,6 @@ import requests
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
-from web3.exceptions import ContractLogicError, Web3Exception, Web3RPCError
 
 from ipor_fusion.core.access import AccessManager, CallPermission
 from ipor_fusion.core.context import Web3Context
@@ -36,7 +35,7 @@ from ipor_fusion.core.multicall import Multicall3, Multicall3Batch
 from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.core.simulation import VaultSimulator, is_simulate_v1_supported
 from ipor_fusion.core.simulation_result import SimulatedCallResult, SimulationResult
-from ipor_fusion.errors import ExecutePreflightError
+from ipor_fusion.errors import ContractRevertError, ExecutePreflightError, RpcError
 from ipor_fusion.fuse_whitelist import (
     FUSE_WHITELIST_READ_ERRORS,
     check_fuses,
@@ -71,8 +70,8 @@ _PRECOMPILE_FAILED_SELECTOR = function_signature_to_4byte_selector(
 # An eth_call's gas includes the transaction's intrinsic 21000; the probe sends
 # no calldata, so the precompile gets exactly what is left.
 _PROBE_GAS = 21_000 + PRECOMPILE_GAS
-# What else a probe can fail with: any web3 error, and transport errors below it.
-_PROBE_ERRORS = (Web3Exception, requests.RequestException, OSError)
+# What else a probe can fail with: any answer of the node, and transport errors below it.
+_PROBE_ERRORS = (RpcError, requests.RequestException, OSError)
 _PRECOMPILES_UNANSWERED = "the HyperCore precompiles do not answer an eth_call either"
 _RANK: dict[Severity, int] = {"ok": 0, "warning": 1, "critical": 2}
 _BPS = 10_000
@@ -166,7 +165,7 @@ def _market_id_call(fuse: FuseAddress) -> Call[MarketId]:
 def _pinned(ctx: Web3Context) -> tuple[Web3Context, int]:
     """``ctx`` pinned to the number of the block it names (a number, hash or tag
     such as ``finalized``), resolved once."""
-    block = int(ctx.web3.eth.get_block(ctx.default_block)["number"])
+    block = int(ctx.rpc.get_block(ctx.default_block)["number"])
     return ctx.at_block(block), block
 
 
@@ -323,7 +322,7 @@ def _schedule(
     calldata = PlasmaVault(vault).execute(list(actions)).calldata
     operation = AccessManager.hash_operation(sender, vault, calldata)
     scheduled = AccessManager(manager).get_schedule(operation).call(ctx)
-    now = ctx.web3.eth.get_block(ctx.default_block)["timestamp"]
+    now = ctx.rpc.get_block(ctx.default_block)["timestamp"]
     return int(scheduled), int(now)
 
 
@@ -389,7 +388,7 @@ def _simulate(
     block: int,
     max_drop_bps: int,
 ) -> tuple[PreflightSimulation | None, list[PreflightFinding]]:
-    if not is_simulate_v1_supported(ctx.web3):
+    if not is_simulate_v1_supported(ctx.rpc):
         return None, [
             PreflightFinding(
                 "simulation_unavailable",
@@ -398,7 +397,7 @@ def _simulate(
             )
         ]
     # The block is the parent: the batch runs in a new block on top of it.
-    simulator = VaultSimulator(ctx.web3, vault=vault.address, alpha=sender, block=block)
+    simulator = VaultSimulator(ctx.rpc, vault=vault.address, alpha=sender, block=block)
     before = simulator.observe(vault.total_assets(), label="totalAssets before")
     simulator.execute(list(actions))
     after = simulator.observe(vault.total_assets(), label="totalAssets after")
@@ -430,13 +429,13 @@ def _precompile_probe_failure(ctx: Web3Context) -> str | None:
     at a block about a hundred behind its head."""
     probe = HyperCoreReader().l1_block_number()
     try:
-        answer = ctx.web3.eth.call(
+        answer = ctx.rpc.call(
             {"to": probe.to, "data": probe.data, "gas": _PROBE_GAS},
-            block_identifier="latest",
+            block="latest",
         )
-    except ContractLogicError:
+    except ContractRevertError:
         return _PRECOMPILES_UNANSWERED
-    except Web3RPCError as exc:
+    except RpcError as exc:
         if "out of gas" in str(exc).lower():
             return _PRECOMPILES_UNANSWERED
         return _probe_not_run(exc)

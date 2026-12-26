@@ -21,8 +21,7 @@ from types import MappingProxyType
 
 from eth_abi import decode
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.core.logs import RawLog
 from ipor_fusion.crosschain.logs import log_address, log_bytes, log_topic0
@@ -469,7 +468,7 @@ def _python_value(abi_type: str, value: object) -> object:
     if abi_type == "address":
         if not isinstance(value, str):
             raise TypeError(f"address decoded as {type(value).__name__}")
-        return Web3.to_checksum_address(value)
+        return to_checksum_address(value)
     if abi_type.startswith("("):
         if not isinstance(value, tuple):
             raise TypeError(f"struct decoded as {type(value).__name__}")

@@ -23,16 +23,14 @@ from enum import Enum
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector, keccak
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import BlockIdentifier, Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.logs import RawLog
-from ipor_fusion.errors import ExternalStateError
+from ipor_fusion.core.rpc_types import BlockId
+from ipor_fusion.errors import ContractRevertError, ExternalStateError
 from ipor_fusion.types import (
     ZERO_ADDRESS,
     Amount,
@@ -41,6 +39,7 @@ from ipor_fusion.types import (
     Period,
     PlasmaVaultAddress,
     ProposalHash,
+    Timestamp,
 )
 
 
@@ -54,7 +53,7 @@ def _log_emitter(log: RawLog) -> ChecksumAddress | None:
     if not isinstance(emitter, str | bytes):
         return None
     try:
-        return Web3.to_checksum_address(emitter)
+        return to_checksum_address(emitter)
     except (ValueError, TypeError):
         return None
 
@@ -133,14 +132,14 @@ _CONFIRM_COUNT_SELECTOR = function_signature_to_4byte_selector("confirmCount()")
 
 
 def _read_marker_kind(
-    ctx: Web3Context, executor: ChecksumAddress, block: BlockIdentifier
+    ctx: Web3Context, executor: ChecksumAddress, block: BlockId
 ) -> CustodianMarkerKind:
     """Decided from the executor, not guessed from a value: a released
     executor answers ``confirmCount()``, an earlier one has no such function
     and the call reverts. Any other failure raises."""
     try:
         raw = ctx.call(executor, _CONFIRM_COUNT_SELECTOR, block)
-    except ContractLogicError:
+    except ContractRevertError:
         return CustodianMarkerKind.TIMESTAMP
     if len(raw) != 32:
         raise ExternalStateError(
@@ -215,7 +214,7 @@ def _storage_word(raw: bytes) -> int:
 _SNAPSHOT_TAGS = ("latest", "safe", "finalized", "earliest")
 
 
-def _snapshot_block(ctx: Web3Context) -> tuple[BlockIdentifier, int]:
+def _snapshot_block(ctx: Web3Context) -> tuple[BlockId, int]:
     """Resolve ``ctx.default_block`` once into (the identifier the storage reads
     use, the block number it denotes), keeping its meaning: a number as is; a
     tag (latest, safe, finalized, earliest) as the number it denotes now, so
@@ -227,9 +226,9 @@ def _snapshot_block(ctx: Web3Context) -> tuple[BlockIdentifier, int]:
     if isinstance(ident, bytes | bytearray) or (
         isinstance(ident, str) and ident.startswith("0x") and len(ident) == 66
     ):
-        return ident, int(ctx.web3.eth.get_block(ident)["number"])
+        return ident, int(ctx.rpc.get_block(ident)["number"])
     if ident in _SNAPSHOT_TAGS:
-        number = int(ctx.web3.eth.get_block(ident)["number"])
+        number = int(ctx.rpc.get_block(ident)["number"])
         return number, number
     raise ValueError(
         f"the external-state snapshot needs a mined block; {ident!r} denotes none"
@@ -252,7 +251,7 @@ def read_external_state(
     executor word is ``None`` (no executor deployed), which is a state, while
     an RPC or decoding failure raises.
     """
-    checksum = Web3.to_checksum_address(vault)
+    checksum = to_checksum_address(vault)
     read_at, block = _snapshot_block(ctx)
     base = ExternalStateExecutor._EXECUTOR_STORAGE_SLOT
     words = [
@@ -266,7 +265,7 @@ def read_external_state(
         raise ExternalStateError(
             f"malformed pause flag in the external-state storage of {checksum}"
         )
-    executor = Web3.to_checksum_address(f"0x{words[0]:040x}") if words[0] else None
+    executor = to_checksum_address(f"0x{words[0]:040x}") if words[0] else None
     return ExternalStateVaultState(
         executor=executor,
         last_total_balance=Amount(words[1]),
@@ -312,7 +311,7 @@ class ExternalStateExecutor(ContractWrapper):
         "uint64",  # proposedAt
         "bytes32",  # proposalHash
     )
-    _BALANCE_PROPOSED_TOPIC = Web3.keccak(
+    _BALANCE_PROPOSED_TOPIC = keccak(
         text=f"BalanceProposed({','.join(_BALANCE_PROPOSED_TYPES)})"
     )
 
@@ -340,9 +339,7 @@ class ExternalStateExecutor(ContractWrapper):
         or corrupt slot) or is longer than 32 bytes.
         """
         word = _storage_word(
-            ctx.get_storage_at(
-                Web3.to_checksum_address(vault), cls._EXECUTOR_STORAGE_SLOT
-            )
+            ctx.get_storage_at(to_checksum_address(vault), cls._EXECUTOR_STORAGE_SLOT)
         )
         if word >> 160:
             raise ExternalStateError(
@@ -352,7 +349,7 @@ class ExternalStateExecutor(ContractWrapper):
             raise ExternalStateError(
                 f"no ExternalStateExecutor deployed for vault {vault}"
             )
-        return cls(Web3.to_checksum_address(f"0x{word:040x}"))
+        return cls(to_checksum_address(f"0x{word:040x}"))
 
     def balances(self, balance_account: ChecksumAddress) -> Call[Amount]:
         """Underlying-unit balance the executor tracks for `balance_account`.
@@ -531,12 +528,12 @@ class ExternalStateExecutor(ContractWrapper):
         another chain does not change it; pass that context's
         ``ctx.chain_id``.
         """
-        account = Web3.to_checksum_address(balance_account)
+        account = to_checksum_address(balance_account)
         executor = self._require_address()
 
         def to_proposal(values: tuple[int, str, int, int]) -> BalanceProposal | None:
             value, raw_proposer, proposed_at, nonce = values
-            proposer = Web3.to_checksum_address(raw_proposer)
+            proposer = to_checksum_address(raw_proposer)
             if proposer == ZERO_ADDRESS:
                 return None
             # Built hash-less, then stamped, so the field mapping lives in
@@ -653,11 +650,11 @@ class ExternalStateExecutor(ContractWrapper):
                         "uint256",
                     ],
                     [
-                        Web3.to_checksum_address(executor),
+                        to_checksum_address(executor),
                         int(chain_id),
-                        Web3.to_checksum_address(balance_account),
+                        to_checksum_address(balance_account),
                         int(value),
-                        Web3.to_checksum_address(proposer),
+                        to_checksum_address(proposer),
                         int(proposed_at),
                         int(nonce),
                     ],
@@ -759,8 +756,8 @@ class ExternalStateExecutor(ContractWrapper):
         except (DecodingError, ValueError, TypeError) as exc:
             raise ExternalStateError(f"malformed BalanceProposed data: {exc}") from exc
         return BalanceProposal(
-            balance_account=Web3.to_checksum_address(account),
-            proposer=Web3.to_checksum_address(proposer),
+            balance_account=to_checksum_address(account),
+            proposer=to_checksum_address(proposer),
             value=Amount(value),
             nonce=nonce,
             proposed_at=Timestamp(proposed_at),
@@ -817,7 +814,7 @@ class ExternalStateExecutor(ContractWrapper):
         """
         self._require_address()
         wanted = (
-            Web3.to_checksum_address(balance_account)
+            to_checksum_address(balance_account)
             if balance_account is not None
             else None
         )

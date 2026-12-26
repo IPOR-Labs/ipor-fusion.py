@@ -7,8 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     EmptyCallResultError,
@@ -18,8 +17,9 @@ from ipor_fusion import (
     VaultSimulator,
 )
 from ipor_fusion.core.contract import Call
+from ipor_fusion.errors import RpcResponseError
 
-TOKEN = Web3.to_checksum_address("0x" + "11" * 20)
+TOKEN = to_checksum_address("0x" + "11" * 20)
 
 
 def _read() -> Call[str]:
@@ -29,13 +29,11 @@ def _read() -> Call[str]:
 
 
 def _simulator(*call_results: dict) -> tuple[VaultSimulator, MagicMock]:
-    """A simulator whose provider answers every run with ``call_results``."""
-    web3 = MagicMock()
-    web3.eth.get_block.return_value = {"timestamp": 1_790_000_000}
-    web3.provider.make_request.return_value = {
-        "result": [{"calls": [dict(r) for r in call_results]}]
-    }
-    return VaultSimulator(web3, block=100), web3.provider
+    """A simulator whose node answers every run with ``call_results``."""
+    rpc = MagicMock()
+    rpc.get_block.return_value = {"timestamp": 1_790_000_000}
+    rpc.request.return_value = [{"calls": [dict(r) for r in call_results]}]
+    return VaultSimulator(rpc, block=100), rpc
 
 
 def _ok(value: int) -> dict:
@@ -68,10 +66,10 @@ def test_value_before_run_raises():
 
 
 def test_each_run_resolves_the_observation_again():
-    sim, provider = _simulator(_ok(1))
+    sim, rpc = _simulator(_ok(1))
     observation = sim.observe(_read())
     sim.run()
-    provider.make_request.return_value = {"result": [{"calls": [_ok(2)]}]}
+    rpc.request.return_value = [{"calls": [_ok(2)]}]
 
     sim.run()
 
@@ -118,11 +116,11 @@ def test_observe_requires_a_view_call():
 
 
 def test_observe_queues_no_label_in_the_payload():
-    sim, provider = _simulator(_ok(1))
+    sim, rpc = _simulator(_ok(1))
     sim.observe(_read(), label="read")
     sim.run()
 
-    (payload, _block) = provider.make_request.call_args.args[1]
+    (payload, _block) = rpc.request.call_args.args[1]
     assert payload["blockStateCalls"][0]["calls"] == [
         {"input": "0x00000000", "to": TOKEN}
     ]
@@ -132,12 +130,12 @@ def _resolved_pair() -> tuple[
     VaultSimulator, MagicMock, SimulationObservation[str], SimulationObservation[str]
 ]:
     """Two observations resolved by a first, successful run."""
-    sim, provider = _simulator(_ok(1), _ok(2))
+    sim, rpc = _simulator(_ok(1), _ok(2))
     first = sim.observe(_read(), label="first")
     second = sim.observe(_read(), label="second")
     sim.run()
     assert (first.value, second.value) == ("#1", "#2")
-    return sim, provider, first, second
+    return sim, rpc, first, second
 
 
 def _assert_unresolved(*observations: SimulationObservation[str]) -> None:
@@ -147,8 +145,8 @@ def _assert_unresolved(*observations: SimulationObservation[str]) -> None:
 
 
 def test_a_transport_error_leaves_every_observation_unresolved():
-    sim, provider, first, second = _resolved_pair()
-    provider.make_request.side_effect = ConnectionError("reset")
+    sim, rpc, first, second = _resolved_pair()
+    rpc.request.side_effect = ConnectionError("reset")
 
     with pytest.raises(ConnectionError):
         sim.run()
@@ -156,8 +154,8 @@ def test_a_transport_error_leaves_every_observation_unresolved():
 
 
 def test_a_top_level_rpc_error_leaves_every_observation_unresolved():
-    sim, provider, first, second = _resolved_pair()
-    provider.make_request.return_value = {"error": {"code": -32000}}
+    sim, rpc, first, second = _resolved_pair()
+    rpc.request.side_effect = RpcResponseError("header not found", -32000)
 
     with pytest.raises(SimulationRunError, match="eth_simulateV1 failed"):
         sim.run()
@@ -165,8 +163,8 @@ def test_a_top_level_rpc_error_leaves_every_observation_unresolved():
 
 
 def test_a_result_count_mismatch_leaves_every_observation_unresolved():
-    sim, provider, first, second = _resolved_pair()
-    provider.make_request.return_value = {"result": [{"calls": [_ok(3)]}]}
+    sim, rpc, first, second = _resolved_pair()
+    rpc.request.return_value = [{"calls": [_ok(3)]}]
 
     with pytest.raises(SimulationRunError, match="1 call results for 2 queued"):
         sim.run()
@@ -193,8 +191,8 @@ def test_a_result_count_mismatch_leaves_every_observation_unresolved():
 def test_a_partial_parse_failure_publishes_nothing(broken):
     """The first call parses, the second does not: neither observation may
     hold the new first result next to the old second one."""
-    sim, provider, first, second = _resolved_pair()
-    provider.make_request.return_value = {"result": [{"calls": [_ok(3), broken]}]}
+    sim, rpc, first, second = _resolved_pair()
+    rpc.request.return_value = [{"calls": [_ok(3), broken]}]
 
     with pytest.raises(SimulationRunError, match="malformed response"):
         sim.run()
@@ -203,21 +201,22 @@ def test_a_partial_parse_failure_publishes_nothing(broken):
 
 @pytest.mark.parametrize("result", [None, {"calls": []}, [{"calls": {}}], ["block"]])
 def test_a_malformed_result_shape_raises_a_run_error(result):
-    sim, provider = _simulator()
+    sim, rpc = _simulator()
     sim.observe(_read())
-    provider.make_request.return_value = {"result": result}
+    rpc.request.return_value = result
 
     with pytest.raises(SimulationRunError, match="malformed response"):
         sim.run()
 
 
 def test_a_run_after_a_failed_run_resolves_again():
-    sim, provider, first, second = _resolved_pair()
-    provider.make_request.return_value = {"error": {"code": -32000}}
+    sim, rpc, first, second = _resolved_pair()
+    rpc.request.side_effect = RpcResponseError("header not found", -32000)
     with pytest.raises(SimulationRunError):
         sim.run()
 
-    provider.make_request.return_value = {"result": [{"calls": [_ok(5), _ok(6)]}]}
+    rpc.request.side_effect = None
+    rpc.request.return_value = [{"calls": [_ok(5), _ok(6)]}]
     sim.run()
 
     assert (first.value, second.value) == ("#5", "#6")

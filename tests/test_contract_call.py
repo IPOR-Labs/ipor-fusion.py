@@ -9,14 +9,14 @@ from unittest.mock import MagicMock
 import pytest
 from eth_abi import encode
 from eth_abi.exceptions import DecodingError, InsufficientDataBytes
+from eth_utils import to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 import ipor_fusion
 from ipor_fusion.core.contract import Call
 from ipor_fusion.errors import EmptyCallResultError, IporFusionError
 
-TARGET = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
+TARGET = to_checksum_address("0x1111111111111111111111111111111111111111")
 SELECTOR = bytes.fromhex("12345678")
 
 

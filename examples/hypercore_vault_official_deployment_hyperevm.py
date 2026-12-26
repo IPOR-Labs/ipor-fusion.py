@@ -76,9 +76,9 @@ import sys
 from collections.abc import Mapping
 from typing import NamedTuple, Protocol, TypedDict
 
+import requests
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -100,6 +100,7 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.hypercore import (
     HYPERCORE_PENDING_READERS,
     ORDER_DECIMALS,
@@ -266,16 +267,21 @@ def _assert_all_success(result: SimulationResult) -> None:
     raise AssertionError(f"simulation calls failed: {failed}")
 
 
-def _connected_web3() -> Web3:
+def _connected_rpc() -> RpcClient:
     url = os.environ.get("HYPEREVM_PROVIDER_URL")
     if not url:
         sys.exit("HYPEREVM_PROVIDER_URL is not set -- export your HyperEVM RPC URL.")
-    web3 = Web3(Web3.HTTPProvider(url, request_kwargs={"timeout": 90}))
-    if not web3.is_connected() or web3.eth.chain_id != HYPEREVM_CHAIN_ID:
+    rpc = RpcClient(url, timeout_s=90)
+    try:
+        served = rpc.chain_id()
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
+        served, supported = None, False
+    if served != HYPEREVM_CHAIN_ID:
         sys.exit("HYPEREVM_PROVIDER_URL is not a reachable HyperEVM (999) node.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit("the provider does not implement eth_simulateV1.")
-    return web3
+    return rpc
 
 
 # ── Pure builders (no chain access -- safe to import and unit-test offline) ───
@@ -496,22 +502,23 @@ def check_core_metadata(
 # ── Live Core metadata (head only: the precompiles have no history) ──────────
 
 
-def read_core_metadata_at_head(web3: Web3) -> None:
+def read_core_metadata_at_head(rpc: RpcClient) -> None:
     """Read Core at the latest block and check the constants against it."""
-    ctx = Web3Context(web3, chain_id=HYPEREVM_CHAIN_ID)
+    ctx = Web3Context(rpc, chain_id=HYPEREVM_CHAIN_ID)
     reader = HyperCoreReader()
     usdc_info = reader.token_info(USDC_TOKEN_INDEX).call(ctx)
     nvda_index = precompile_index_of(XYZ_NVDA)
     nvda_info = reader.perp_asset_info(nvda_index).call(ctx)
     mark = reader.mark_px(nvda_index).call(ctx)
     # ``token()`` of the CoreDepositWallet, as the deposit fuse checks it.
-    raw = web3.eth.call(
+    raw = rpc.call(
         {
             "to": usdc_info.evm_contract,
             "data": function_signature_to_4byte_selector("token()"),
-        }
+        },
+        "latest",
     )
-    wallet_token = Web3.to_checksum_address(raw[-20:])
+    wallet_token = to_checksum_address(raw[-20:])
     check_core_metadata(usdc_info, wallet_token, nvda_info)
     log.info(
         "Core at head: USDC deposit wallet %s -> token %s; %s szDecimals=%d mark=%s",
@@ -553,11 +560,11 @@ class Outcome(NamedTuple):
 
 
 def run_simulation(
-    web3: Web3, *, block: int = PINNED_BLOCK, core: CoreStandIn | None = None
+    rpc: RpcClient, *, block: int = PINNED_BLOCK, core: CoreStandIn | None = None
 ) -> Outcome:
     """Clone, wire and check the vault in one eth_simulateV1 batch; with
     ``core``, also deposit and run the Core leg in later blocks."""
-    ctx = Web3Context(web3, chain_id=HYPEREVM_CHAIN_ID).at_block(block)
+    ctx = Web3Context(rpc, chain_id=HYPEREVM_CHAIN_ID).at_block(block)
     factory = FusionFactory(FUSION_FACTORY)
     _check(
         HYPERCORE_PENDING_READERS[HYPEREVM_CHAIN_ID] == PENDING_READER,
@@ -591,7 +598,7 @@ def run_simulation(
     # Simulation -> production: sim.add_call(X, from_=OWNER) is X.calldata
     # signed by governance; sim.execute([...]) is vault.execute([...]).calldata
     # signed by the alpha; sim.observe(X) then .value is X.call(ctx).
-    sim = VaultSimulator(web3, vault=vault_address, alpha=ALPHA, block=block)
+    sim = VaultSimulator(rpc, vault=vault_address, alpha=ALPHA, block=block)
     # SIMULATION ONLY: HyperEVM alternates 3 M-gas small blocks with 30 M-gas
     # big blocks, and the pinned block is a small one. The clone deploys the
     # whole vault stack and does not fit 3 M gas, so the simulated blocks get
@@ -713,7 +720,7 @@ def run_simulation(
 
     reads = None
     if core is not None:
-        reads = _queue_core_leg(sim, web3, block, vault, steps, core, plan)
+        reads = _queue_core_leg(sim, rpc, block, vault, steps, core, plan)
     else:
         plan.append(
             "STOP: the Core leg needs the read precompiles, which do not run in "
@@ -776,7 +783,7 @@ class CoreLegReads(NamedTuple):
 
 def _queue_core_leg(
     sim: VaultSimulator,
-    web3: Web3,
+    rpc: RpcClient,
     block: int,
     vault: PlasmaVault,
     steps: list[CoreStep],
@@ -793,7 +800,7 @@ def _queue_core_leg(
 
     # SIMULATION ONLY: the depositor's USDC is a storage override; a real
     # depositor already holds it. The approve and deposit are what it signs.
-    slot = erc20_balance_slot(web3, HYPEREVM_USDC, block=block)
+    slot = erc20_balance_slot(rpc, HYPEREVM_USDC, block=block)
     sim.with_erc20_balance(HYPEREVM_USDC, DEPOSITOR, DEPOSIT_AMOUNT, slot=slot)
     sim.add_call(
         usdc.approve(vault_address, DEPOSIT_AMOUNT), from_=DEPOSITOR, gas=CALL_GAS
@@ -902,9 +909,9 @@ def _check_core_leg(result: SimulationResult, reads: CoreLegReads) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    web3 = _connected_web3()
-    read_core_metadata_at_head(web3)
-    run_simulation(web3)
+    rpc = _connected_rpc()
+    read_core_metadata_at_head(rpc)
+    run_simulation(rpc)
 
 
 if __name__ == "__main__":

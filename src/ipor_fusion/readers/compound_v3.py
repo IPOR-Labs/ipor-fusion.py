@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -42,8 +42,8 @@ def _asset_info_decoder(
 ) -> CometAssetInfo:
     _, asset, price_feed, scale, borrow_factor, liquidate_factor, _, _ = value
     return CometAssetInfo(
-        asset=Web3.to_checksum_address(asset),
-        price_feed=Web3.to_checksum_address(price_feed),
+        asset=to_checksum_address(asset),
+        price_feed=to_checksum_address(price_feed),
         scale=scale,
         borrow_collateral_factor=borrow_factor,
         liquidate_collateral_factor=liquidate_factor,
@@ -59,7 +59,7 @@ class CompoundV3FuseReader(ContractWrapper):
 
     def comet(self) -> Call[ChecksumAddress]:
         return self._view(
-            "COMET()", output_types=["address"], decoder=Web3.to_checksum_address
+            "COMET()", output_types=["address"], decoder=to_checksum_address
         )
 
 
@@ -97,7 +97,7 @@ class CompoundV3Reader(ContractWrapper):
         return self._view(
             "baseTokenPriceFeed()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_price(self, price_feed: ChecksumAddress) -> Call[int]:

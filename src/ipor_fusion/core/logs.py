@@ -23,20 +23,19 @@ import requests
 from eth_typing import ChecksumAddress, HexStr
 from eth_utils import encode_hex
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.exceptions import Web3Exception
-from web3.types import BlockIdentifier, FilterParams, LogReceipt
 
-from ipor_fusion.errors import LogScanError
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.core.rpc_types import BlockId, LogFilter, RpcLog
+from ipor_fusion.errors import LogScanError, RpcError
 from ipor_fusion.redaction import redact_provider_urls
 from ipor_fusion.types import ChainId
 
-# The log shapes the SDK's event readers accept: a receipt log from web3.py
-# (HexBytes fields, checksummed address), and a raw JSON-RPC or
+# The log shapes the SDK's event readers accept: an `RpcLog` from
+# `RpcClient` (HexBytes fields, checksummed address), and a raw JSON-RPC or
 # `eth_simulateV1` row (0x-hex strings, lowercase address). Looser than
-# `web3.types.LogReceipt`, which the rest of `core/` uses, because those rows
+# `RpcLog`, which the rest of `core/` uses, because those rows
 # carry neither its field types nor all of its required keys. Every field is
-# read as `object` and narrowed; a `LogReceipt` is one of these mappings.
+# read as `object` and narrowed; a `RpcLog` is one of these mappings.
 RawLog: TypeAlias = Mapping[str, object]
 
 _logger = logging.getLogger(__name__)
@@ -56,7 +55,7 @@ MAX_LOG_PAGE_BLOCKS = 1_000_000
 _TRANSIENT_RETRIES = 3
 _TRANSIENT_BACKOFF_S = 0.5
 
-_PROVIDER_ERRORS = (Web3Exception, requests.RequestException, OSError)
+_PROVIDER_ERRORS = (RpcError, requests.RequestException, OSError)
 
 # "this block range should work: [0x0, 0x270f]" (Alchemy, Infura)
 _HEX_RANGE = re.compile(r"\[\s*(0x[0-9a-f]+)\s*,\s*(0x[0-9a-f]+)\s*\]", re.I)
@@ -90,7 +89,7 @@ class LogSource(Protocol):
         topic0: list[str],
         from_block: int,
         to_block: int,
-    ) -> list[LogReceipt]: ...
+    ) -> list[RpcLog]: ...
 
 
 _creation_blocks: dict[tuple[int, str], int] = {}
@@ -98,16 +97,18 @@ _creation_locks: dict[tuple[int, str], threading.Lock] = {}
 _creation_locks_guard = threading.Lock()
 
 
-def find_creation_block(web3: Web3, address: ChecksumAddress, block: int) -> int | None:
+def find_creation_block(
+    rpc: RpcClient, address: ChecksumAddress, block: int
+) -> int | None:
     """First block at which ``address`` has code, by binary search over
     `eth_getCode` (about log2(block) calls); None when it has no code at
     ``block``. Needs a provider that serves historical state."""
-    if not _has_code(web3, address, block):
+    if not _has_code(rpc, address, block):
         return None
     low, high = 0, block
     while low < high:
         middle = (low + high) // 2
-        if _has_code(web3, address, middle):
+        if _has_code(rpc, address, middle):
             high = middle
         else:
             low = middle + 1
@@ -115,18 +116,18 @@ def find_creation_block(web3: Web3, address: ChecksumAddress, block: int) -> int
 
 
 def get_logs_adaptive(
-    web3: Web3,
+    rpc: RpcClient,
     address: ChecksumAddress,
     topics: list[str | list[str]],
-    from_block: BlockIdentifier | None = None,
-    to_block: BlockIdentifier = "latest",
+    from_block: BlockId | None = None,
+    to_block: BlockId = "latest",
     *,
     chain_id: ChainId | None = None,
     chunk_hint: int | None = None,
     timeout_s: float = DEFAULT_LOG_SCAN_TIMEOUT_S,
     max_workers: int = DEFAULT_LOG_SCAN_WORKERS,
     max_requests: int | None = DEFAULT_LOG_SCAN_MAX_REQUESTS,
-) -> list[LogReceipt]:
+) -> list[RpcLog]:
     """Every log ``address`` emitted with ``topics`` in the block range, in
     block order, or `LogScanError`.
 
@@ -143,8 +144,8 @@ def get_logs_adaptive(
     ``max_workers`` threads. ``timeout_s`` bounds the scan's wall clock and
     ``max_requests`` (None: unbounded) its request count.
     """
-    scan = _Scan(web3, address, topics, timeout_s, max_requests)
-    end = block_number(web3, to_block)
+    scan = _Scan(rpc, address, topics, timeout_s, max_requests)
+    end = block_number(rpc, to_block)
     size = chunk_hint
     if from_block is None and size is None:
         try:
@@ -152,9 +153,9 @@ def get_logs_adaptive(
         except _Rejected as rejected:
             size = rejected.size
     if from_block is None:
-        start = _creation_block_or_zero(web3, address, end, chain_id)
+        start = _creation_block_or_zero(rpc, address, end, chain_id)
     else:
-        start = block_number(web3, from_block)
+        start = block_number(rpc, from_block)
     if start > end:
         return []
     size = min(size or end - start + 1, MAX_LOG_PAGE_BLOCKS)
@@ -180,13 +181,13 @@ def _topic_filter(topic: str | list[str]) -> HexStr | list[HexStr]:
 class _Scan:
     def __init__(
         self,
-        web3: Web3,
+        rpc: RpcClient,
         address: ChecksumAddress,
         topics: list[str | list[str]],
         timeout_s: float,
         max_requests: int | None,
     ):
-        self._web3 = web3
+        self._rpc = rpc
         self._address = address
         self._topics = [_topic_filter(topic) for topic in topics]
         self._timeout_s = timeout_s
@@ -197,9 +198,7 @@ class _Scan:
         self._max_requests = max_requests
         self._requests = 0
 
-    def run(
-        self, start: int, end: int, size: int, max_workers: int
-    ) -> list[LogReceipt]:
+    def run(self, start: int, end: int, size: int, max_workers: int) -> list[RpcLog]:
         # Probe from `start` until one page succeeds: that page size is one the
         # provider accepts, so the rest is split into pages of it up front.
         head, last, size = self._first_page(start, end, size)
@@ -230,20 +229,20 @@ class _Scan:
                 raise
         return head + [log for page in pages for log in page]
 
-    def fetch(self, low: int, high: int) -> list[LogReceipt]:
+    def fetch(self, low: int, high: int) -> list[RpcLog]:
         """One `eth_getLogs` over ``[low, high]``; transient failures are
         retried here, anything else raises `_Rejected`."""
         attempt = 0
         while True:
             self._check(low, high)
-            params: FilterParams = {
-                "address": self._address,
+            log_filter: LogFilter = {
+                "address": [self._address],
                 "topics": self._topics,
                 "fromBlock": low,
                 "toBlock": high,
             }
             try:
-                return list(self._web3.eth.get_logs(params))
+                return self._rpc.get_logs(log_filter)
             except _PROVIDER_ERRORS as exc:
                 if attempt < _TRANSIENT_RETRIES and _is_transient(exc):
                     time.sleep(_TRANSIENT_BACKOFF_S * 2**attempt)
@@ -251,8 +250,8 @@ class _Scan:
                     continue
                 raise _Rejected(exc, _suggested_size(exc)) from exc
 
-    def _pages(self, low: int, high: int, size: int) -> list[LogReceipt]:
-        logs: list[LogReceipt] = []
+    def _pages(self, low: int, high: int, size: int) -> list[RpcLog]:
+        logs: list[RpcLog] = []
         while low <= high:
             page, last, size = self._first_page(low, high, size)
             logs.extend(page)
@@ -261,7 +260,7 @@ class _Scan:
 
     def _first_page(
         self, low: int, high: int, size: int
-    ) -> tuple[list[LogReceipt], int, int]:
+    ) -> tuple[list[RpcLog], int, int]:
         """The first page from ``low`` the provider accepts, shrinking ``size``
         on each rejection: ``(logs, last block, accepted size)``."""
         while True:
@@ -325,43 +324,43 @@ class _Scan:
 
 
 def _creation_block_or_zero(
-    web3: Web3, address: ChecksumAddress, block: int, chain_id: ChainId | None
+    rpc: RpcClient, address: ChecksumAddress, block: int, chain_id: ChainId | None
 ) -> int:
     if chain_id is None:
-        return _search_creation_block(web3, address, block)
+        return _search_creation_block(rpc, address, block)
     key = (chain_id, address.lower())
     with _creation_locks_guard:
         lock = _creation_locks.setdefault(key, threading.Lock())
     with lock:
         if key not in _creation_blocks:
-            found = _search_creation_block(web3, address, block)
+            found = _search_creation_block(rpc, address, block)
             if found == 0:
                 return 0
             _creation_blocks[key] = found
         return _creation_blocks[key]
 
 
-def _search_creation_block(web3: Web3, address: ChecksumAddress, block: int) -> int:
+def _search_creation_block(rpc: RpcClient, address: ChecksumAddress, block: int) -> int:
     # Without historical state (a pruned node) or code at the head, the scan
     # starts at genesis: slower, never wrong.
     try:
-        return find_creation_block(web3, address, block) or 0
+        return find_creation_block(rpc, address, block) or 0
     except _PROVIDER_ERRORS as exc:
         _logger.debug("creation block of %s unavailable: %s", address, _describe(exc))
         return 0
 
 
-def _has_code(web3: Web3, address: ChecksumAddress, block: int) -> bool:
-    return len(web3.eth.get_code(address, block_identifier=block)) > 0
+def _has_code(rpc: RpcClient, address: ChecksumAddress, block: int) -> bool:
+    return len(rpc.get_code(address, block=block)) > 0
 
 
-def block_number(web3: Web3, block: BlockIdentifier) -> int:
+def block_number(rpc: RpcClient, block: BlockId) -> int:
     """``block`` as a number; "latest" and other tags read from the node."""
     if isinstance(block, int):
         return block
     if block == "latest":
-        return web3.eth.block_number
-    return web3.eth.get_block(block)["number"]
+        return rpc.block_number()
+    return rpc.get_block(block)["number"]
 
 
 def _status_code(exc: BaseException) -> int | None:

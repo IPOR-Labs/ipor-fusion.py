@@ -78,9 +78,9 @@ def _disable_controller() -> bytes:
     return function_signature_to_4byte_selector("disableController()")
 
 
-def test_simulate_euler_v2_batch_base(web3_base):
+def test_simulate_euler_v2_batch_base(rpc_base):
     block = PINNED_BLOCK
-    ctx = Web3Context(web3=web3_base, chain_id=ChainId(8453), signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(8453), signer=OWNER).at_block(
         block
     )
     factory = FusionFactory(BASE_FUSION_FACTORY)
@@ -125,7 +125,7 @@ def test_simulate_euler_v2_batch_base(web3_base):
     )
 
     sim = VaultSimulator(
-        web3=web3_base, vault=vault_address, alpha=ANVIL_WALLET, block=hex(block)
+        rpc=rpc_base, vault=vault_address, alpha=ANVIL_WALLET, block=hex(block)
     )
 
     # Create the vault FIRST so the clone index matches the preview.

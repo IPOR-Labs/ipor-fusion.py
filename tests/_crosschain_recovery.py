@@ -15,7 +15,7 @@ from _crosschain_lifecycle import (
     required,
     supply,
 )
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import AccessManager, AccessManagerAddress, Amount, Roles, Shares
 from ipor_fusion.core.fuse_action import FuseAction
@@ -34,9 +34,7 @@ from ipor_fusion.crosschain.messages import (
     decode_ccip_envelope,
 )
 
-UNPRIVILEGED_FLUSHER = Web3.to_checksum_address(
-    "0x000000000000000000000000000000000000F105"
-)
+UNPRIVILEGED_FLUSHER = to_checksum_address("0x000000000000000000000000000000000000F105")
 
 
 def _lane(run: Run) -> CcipLane:

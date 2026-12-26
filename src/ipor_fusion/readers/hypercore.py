@@ -35,9 +35,7 @@ from typing import Self, TypeVar
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.types import Timestamp
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
@@ -75,6 +73,7 @@ from ipor_fusion.types import (
     PayloadHash,
     PlasmaVaultAddress,
     Price,
+    Timestamp,
 )
 
 T = TypeVar("T")
@@ -87,7 +86,7 @@ HYPEREVM_CHAIN_ID = ChainId(999)
 #: reader is a stateless helper the vault delegatecalls, so one deployment
 #: serves every vault of the released contracts build.
 HYPERCORE_PENDING_READERS: dict[ChainId, ChecksumAddress] = {
-    HYPEREVM_CHAIN_ID: Web3.to_checksum_address(
+    HYPEREVM_CHAIN_ID: to_checksum_address(
         "0x43bfe673E7305CDF6cfF85f38117563A41683305"
     ),
 }
@@ -103,7 +102,7 @@ _INT256_MIN = -(1 << 255)
 
 
 def _precompile(index: int) -> ChecksumAddress:
-    return Web3.to_checksum_address(f"0x{index:040x}")
+    return to_checksum_address(f"0x{index:040x}")
 
 
 SPOT_BALANCE_PRECOMPILE = _precompile(0x801)
@@ -242,8 +241,8 @@ def _token_info(
         name=name,
         spots=tuple(spots),
         deployer_trading_fee_share=fee_share,
-        deployer=Web3.to_checksum_address(deployer),
-        evm_contract=Web3.to_checksum_address(evm_contract),
+        deployer=to_checksum_address(deployer),
+        evm_contract=to_checksum_address(evm_contract),
         sz_decimals=Decimals(sz),
         wei_decimals=Decimals(wei),
         evm_extra_wei_decimals=Decimals(extra),
@@ -544,11 +543,11 @@ def _decode_pending_state(
         action_nonce=action_nonce,
         effect_kind=HyperCoreEffectKind(effect_kind),
         effect_token_index=HyperCoreTokenIndex(effect_token_index),
-        effect_evm_asset=Web3.to_checksum_address(effect_evm_asset),
+        effect_evm_asset=to_checksum_address(effect_evm_asset),
         timeout_at=Timestamp(timeout_at),
         expected_balance=expected_balance,
         last_order_l1_block=last_order_l1_block,
-        effect_rewards_manager=Web3.to_checksum_address(effect_rewards_manager),
+        effect_rewards_manager=to_checksum_address(effect_rewards_manager),
         effect_rewards_update_balance_timestamp=Timestamp(
             effect_rewards_update_balance_timestamp
         ),
@@ -790,7 +789,7 @@ def _spot_tokens(
         if index in seen:
             continue
         seen.add(index)
-        tokens.append((index, Web3.to_checksum_address(info.address)))
+        tokens.append((index, to_checksum_address(info.address)))
     return tokens
 
 
@@ -1105,8 +1104,8 @@ def read_hypercore_pre_hook_check(
     answers = [data if ok and data else None for ok, data in results]
     capital_flow_answer, pending_action_answer = answers
     problem = _pre_hook_marker_problem(capital_flow_answer, pending_action_answer)
-    if problem is None and not ctx.web3.eth.get_code(
-        wiring.pending_action_hook, block_identifier=ctx.default_block
+    if problem is None and not ctx.rpc.get_code(
+        wiring.pending_action_hook, block=ctx.default_block
     ):
         problem = "pending_action_hook has no code"
     if problem is not None:

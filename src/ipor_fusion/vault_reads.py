@@ -7,11 +7,14 @@ from collections.abc import Callable
 from typing import TypeVar
 
 import requests
-from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
-from ipor_fusion.errors import EmptyCallResultError, LogScanError
+from ipor_fusion.errors import (
+    EmptyCallResultError,
+    LogScanError,
+    RpcError,
+)
 from ipor_fusion.redaction import redact_provider_urls
 
 T = TypeVar("T")
@@ -24,9 +27,7 @@ _logger = logging.getLogger(__name__)
 # (LogScanError), plus JSON-RPC and transport errors from the reads that follow.
 _ROLE_SCAN_ERRORS = (
     LogScanError,
-    ContractLogicError,
-    Web3RPCError,
-    TimeExhausted,
+    RpcError,
     requests.RequestException,
 )
 
@@ -48,7 +49,7 @@ def _scan_or_none(func: Callable[[], T]) -> T | None:
 def _safe_call(func: Callable[[], T]) -> T | None:
     try:
         return func()
-    except (ContractLogicError, Web3RPCError, TimeExhausted) as exc:
+    except RpcError as exc:
         _logger.debug("_safe_call suppressed %s: %s", type(exc).__name__, exc)
         return None
 

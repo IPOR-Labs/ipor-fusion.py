@@ -7,53 +7,39 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
+from _simulate import SimulateNode, ok_result
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address, to_hex
 
 from ipor_fusion import FuseAction, SimulationRunError, VaultSimulator
 from ipor_fusion.core.contract import Call
+from ipor_fusion.errors import RpcMethodUnavailableError
 
-VAULT = Web3.to_checksum_address("0x" + "11" * 20)
-ALPHA = Web3.to_checksum_address("0x" + "22" * 20)
-PAYER = Web3.to_checksum_address("0x" + "33" * 20)
+VAULT = to_checksum_address("0x" + "11" * 20)
+ALPHA = to_checksum_address("0x" + "22" * 20)
+PAYER = to_checksum_address("0x" + "33" * 20)
 BASELINE = 1_790_000_000
 
 
-class RecordingProvider:
-    def __init__(self) -> None:
-        self.payloads: list = []
-
-    def make_request(self, method, params):
-        assert method == "eth_simulateV1"
-        self.payloads.append(params)
-        calls = [c for block in params[0]["blockStateCalls"] for c in block["calls"]]
-        ok = {"status": "0x1", "returnData": "0x", "gasUsed": "0x0", "logs": []}
-        return {"result": [{"calls": [dict(ok) for _ in calls]}]}
-
-
-def _simulator() -> tuple[VaultSimulator, RecordingProvider]:
-    web3 = MagicMock()
-    web3.provider = RecordingProvider()
-    web3.eth.get_block.return_value = {"timestamp": BASELINE}
-    return VaultSimulator(web3, vault=VAULT, alpha=ALPHA, block=100), web3.provider
+def _simulator() -> tuple[VaultSimulator, SimulateNode]:
+    node = SimulateNode(BASELINE)
+    return VaultSimulator(node, vault=VAULT, alpha=ALPHA, block=100), node
 
 
 def _read() -> Call:
     return Call(to=VAULT, data=b"\x00" * 4, output_types=["uint256"])
 
 
-def _sent_blocks(provider: RecordingProvider) -> list[dict]:
-    return provider.payloads[0][0]["blockStateCalls"]
+def _sent_blocks(node: SimulateNode) -> list[dict]:
+    return node.payloads[0][0]["blockStateCalls"]
 
 
 def test_run_rejects_missing_call_result():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.observe(_read())
-    provider.make_request = MagicMock(return_value={"result": [{"calls": []}]})
+    _answer(node)
 
     with pytest.raises(
         SimulationRunError,
@@ -62,35 +48,38 @@ def test_run_rejects_missing_call_result():
         sim.run()
 
 
-def test_run_reports_a_provider_error_as_a_run_error():
-    sim, provider = _simulator()
+def test_run_reports_a_node_error_as_a_run_error():
+    class WithoutSimulate(SimulateNode):
+        def answer(self, _index, _block, _call):
+            raise RpcMethodUnavailableError("method not found", -32601)
+
+    sim = VaultSimulator(WithoutSimulate(), block=100)
     sim.observe(_read())
-    provider.make_request = MagicMock(return_value={"error": {"code": -32601}})
 
     with pytest.raises(SimulationRunError, match="eth_simulateV1 failed"):
         sim.run()
 
 
 def test_overrides_on_an_empty_block_fold_into_the_next_sent_block():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.with_state_override(PAYER, balance=hex(10**18))
     sim.next_block(time_shift_seconds=60)
     sim.observe(_read())
     sim.run()
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["stateOverrides"] == {PAYER: {"balance": hex(10**18)}}
     assert entry["blockOverrides"] == {"time": hex(BASELINE + 60)}
 
 
 def test_the_sent_block_wins_and_addresses_merge():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.with_state_override(PAYER, balance=hex(1), nonce=hex(7))
     sim.with_block_time_shift(10)
     sim.next_block(time_shift_seconds=60)
     sim.with_state_override(PAYER, balance=hex(2))
     sim.observe(_read())
     sim.run()
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["stateOverrides"] == {PAYER: {"balance": hex(2), "nonce": hex(7)}}
     assert entry["blockOverrides"] == {"time": hex(BASELINE + 10 + 60)}
 
@@ -129,13 +118,13 @@ VALUE_B = "0x" + "0b" * 32
 def test_storage_overrides_compose_when_an_empty_block_folds_forward(
     earlier, later, expected
 ):
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.with_state_override(TOKEN, **earlier)
     sim.next_block()
     sim.with_state_override(TOKEN, **later)
     sim.observe(_read())
     sim.run()
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["stateOverrides"][TOKEN] == expected
 
 
@@ -146,13 +135,13 @@ def test_one_account_override_cannot_mix_state_and_state_diff():
 
 
 def test_a_sent_block_does_not_leak_its_overrides_forward():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.with_state_override(PAYER, balance=hex(1))
     sim.observe(_read())
     sim.next_block()
     sim.observe(_read())
     sim.run()
-    first, second = _sent_blocks(provider)
+    first, second = _sent_blocks(node)
     assert first["stateOverrides"] == {PAYER: {"balance": hex(1)}}
     assert "stateOverrides" not in second
     assert first["blockOverrides"] == {"time": hex(BASELINE + 12)}
@@ -160,27 +149,27 @@ def test_a_sent_block_does_not_leak_its_overrides_forward():
 
 
 def test_default_block_times_are_explicit_and_increase_by_twelve_seconds():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.observe(_read())
     sim.next_block()
     sim.observe(_read())
 
     sim.run()
 
-    first, second = _sent_blocks(provider)
+    first, second = _sent_blocks(node)
     assert first["blockOverrides"]["time"] == hex(BASELINE + 12)
     assert second["blockOverrides"]["time"] == hex(BASELINE + 24)
 
 
 def test_explicit_shift_after_default_block_uses_modeled_client_time():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.observe(_read())
     sim.next_block(time_shift_seconds=1)
     sim.observe(_read())
 
     sim.run()
 
-    first, second = _sent_blocks(provider)
+    first, second = _sent_blocks(node)
     assert first["blockOverrides"]["time"] == hex(BASELINE + 12)
     assert second["blockOverrides"]["time"] == hex(BASELINE + 13)
 
@@ -195,7 +184,7 @@ def test_next_block_rejects_non_increasing_time(shift):
 
 
 def test_folded_empty_block_does_not_consume_a_default_time_increment():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.next_block()
     sim.observe(_read())
     sim.next_block()
@@ -203,7 +192,7 @@ def test_folded_empty_block_does_not_consume_a_default_time_increment():
 
     sim.run()
 
-    first, second = _sent_blocks(provider)
+    first, second = _sent_blocks(node)
     assert first["blockOverrides"]["time"] == hex(BASELINE + 12)
     assert second["blockOverrides"]["time"] == hex(BASELINE + 24)
 
@@ -233,17 +222,15 @@ def test_current_time_and_block_number_follow_only_sent_blocks():
 
 
 def test_current_block_number_requires_numeric_pin():
-    web3 = MagicMock()
-    web3.provider = RecordingProvider()
-    web3.eth.get_block.return_value = {"timestamp": BASELINE}
-    sim = VaultSimulator(web3, vault=VAULT, alpha=ALPHA, block="latest")
+    node = SimulateNode(BASELINE)
+    sim = VaultSimulator(node, vault=VAULT, alpha=ALPHA, block="latest")
 
     with pytest.raises(ValueError, match="numeric pinned block"):
         _ = sim.current_block_number
 
 
 def test_deploy_contract_serializes_creation_and_predicts_address():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     init_code = bytes.fromhex("6001600c60003960016000f300")
 
     deployed = sim.deploy_contract(
@@ -256,10 +243,8 @@ def test_deploy_contract_serializes_creation_and_predicts_address():
     )
     result = sim.run()
 
-    assert deployed == Web3.to_checksum_address(
-        "0x729683F8328f2FEA0d38FDCd26fad9fD8A07c876"
-    )
-    (entry,) = _sent_blocks(provider)
+    assert deployed == to_checksum_address("0x729683F8328f2FEA0d38FDCd26fad9fD8A07c876")
+    (entry,) = _sent_blocks(node)
     (call,) = entry["calls"]
     assert call == {
         "input": "0x" + init_code.hex(),
@@ -272,24 +257,24 @@ def test_deploy_contract_serializes_creation_and_predicts_address():
 
 
 def test_deploy_contract_omits_zero_value_and_optional_gas():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.deploy_contract(b"\x00", from_=PAYER, nonce=0)
     sim.run()
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     (call,) = entry["calls"]
     assert "value" not in call
     assert "gas" not in call
 
 
 def test_add_call_serializes_an_explicit_gas_cap():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     call = Call(to=VAULT, data=b"\x12\x34")
 
     sim.add_call(call, from_=PAYER, label="capped", gas=20_000_000)
     sim.add_call(call, from_=PAYER, label="default")
     sim.run()
 
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     capped, default = entry["calls"]
     assert capped["gas"] == hex(20_000_000)
     assert "gas" not in default
@@ -313,7 +298,7 @@ def test_deploy_contract_rejects_invalid_input(kwargs, message):
         sim.deploy_contract(**params)
 
 
-TOKEN = Web3.to_checksum_address("0x" + "aa" * 20)
+TOKEN = to_checksum_address("0x" + "aa" * 20)
 PROBE = 0x1234_5678_9ABC
 
 
@@ -324,37 +309,24 @@ def _mapping_key(holder: str, slot: int) -> str:
     return "0x" + keccak(encode(["address", "uint256"], [holder, slot])).hex()
 
 
-class FiatTokenProvider(RecordingProvider):
+class FiatTokenNode(SimulateNode):
     """A token whose balances live at storage slot 9: ``balanceOf`` answers
     the overridden value only when the stateDiff key is the slot-9 entry."""
 
-    def make_request(self, method, params):
-        self.payloads.append(params)
-        results = []
-        for block in params[0]["blockStateCalls"]:
-            diff = block.get("stateOverrides", {}).get(TOKEN, {}).get("stateDiff", {})
-            for call in block["calls"]:
-                holder = Web3.to_checksum_address("0x" + call["input"][-40:])
-                value = int(diff.get(_mapping_key(holder, 9), "0x0"), 16)
-                results.append(
-                    {
-                        "status": "0x1",
-                        "returnData": "0x" + value.to_bytes(32, "big").hex(),
-                        "gasUsed": "0x0",
-                        "logs": [],
-                    }
-                )
-        return {"result": [{"calls": results}]}
+    def answer(self, _index, block, call):
+        diff = block.get("stateOverrides", {}).get(TOKEN, {}).get("stateDiff", {})
+        holder = to_checksum_address("0x" + call["input"][-40:])
+        return ok_result(int(diff.get(_mapping_key(holder, 9), "0x0"), 16))
 
 
 def test_with_erc20_balance_overrides_the_mapping_entry_and_keeps_other_fields():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.with_state_override(TOKEN, balance=hex(1))
     sim.with_erc20_balance(TOKEN, PAYER, 5, slot=9)
     sim.with_erc20_balance(TOKEN, ALPHA, 7, slot=9)
     sim.observe(_read())
     sim.run()
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["stateOverrides"][TOKEN] == {
         "balance": hex(1),
         "stateDiff": {
@@ -365,7 +337,7 @@ def test_with_erc20_balance_overrides_the_mapping_entry_and_keeps_other_fields()
 
 
 def test_same_block_state_overrides_compose_without_mutating_inputs():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     initial_state = {STORAGE_A: VALUE_A}
     sim.with_state_override(TOKEN, state=initial_state, balance=hex(1))
     sim.with_erc20_balance(TOKEN, PAYER, 5, slot=9)
@@ -375,7 +347,7 @@ def test_same_block_state_overrides_compose_without_mutating_inputs():
     sim.observe(_read())
     sim.run()
 
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["stateOverrides"][TOKEN] == {
         "state": {
             STORAGE_A: VALUE_A,
@@ -388,43 +360,41 @@ def test_same_block_state_overrides_compose_without_mutating_inputs():
 
 
 def test_same_block_state_replaces_an_earlier_state_diff():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.with_erc20_balance(TOKEN, PAYER, 5, slot=9)
     sim.with_state_override(TOKEN, state={STORAGE_B: VALUE_B})
     sim.observe(_read())
     sim.run()
 
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["stateOverrides"][TOKEN] == {"state": {STORAGE_B: VALUE_B}}
 
 
 def test_erc20_balance_slot_batches_every_candidate_in_one_request():
     from ipor_fusion import BalanceSlotNotFoundError, erc20_balance_slot
 
-    web3 = MagicMock()
-    web3.provider = FiatTokenProvider()
-    web3.eth.get_block.return_value = {"timestamp": BASELINE}
-    assert erc20_balance_slot(web3, TOKEN, block=100) == 9
-    assert len(web3.provider.payloads) == 1
-    (entry,) = web3.provider.payloads[0][0]["blockStateCalls"]
+    node = FiatTokenNode(BASELINE)
+    assert erc20_balance_slot(node, TOKEN, block=100) == 9
+    assert len(node.payloads) == 1
+    (entry,) = node.payloads[0][0]["blockStateCalls"]
     assert len(entry["calls"]) == 33
     assert len(entry["stateOverrides"][TOKEN]["stateDiff"]) == 33
     holders = [call["input"][-40:] for call in entry["calls"]]
     assert len(set(holders)) == 33
 
     with pytest.raises(BalanceSlotNotFoundError, match="no balances mapping slot"):
-        erc20_balance_slot(web3, TOKEN, block=100, max_slot=8)
-    assert len(web3.provider.payloads) == 2
-    (entry,) = web3.provider.payloads[1][0]["blockStateCalls"]
+        erc20_balance_slot(node, TOKEN, block=100, max_slot=8)
+    assert len(node.payloads) == 2
+    (entry,) = node.payloads[1][0]["blockStateCalls"]
     assert len(entry["calls"]) == 9
 
     with pytest.raises(ValueError, match="max_slot must be non-negative"):
-        erc20_balance_slot(web3, TOKEN, block=100, max_slot=-1)
-    assert len(web3.provider.payloads) == 2
+        erc20_balance_slot(node, TOKEN, block=100, max_slot=-1)
+    assert len(node.payloads) == 2
 
 
 def test_override_provider_sees_each_sent_block_and_survives_a_swap():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     seen: list[int] = []
 
     def first(n: int) -> dict:
@@ -443,7 +413,7 @@ def test_override_provider_sees_each_sent_block_and_survives_a_swap():
     sim.with_state_override(PAYER, balance=hex(7))
     sim.observe(_read())
     sim.run()
-    entries = _sent_blocks(provider)
+    entries = _sent_blocks(node)
     assert seen == [0, 1]
     assert [e["stateOverrides"][PAYER]["balance"] for e in entries] == [
         hex(100),
@@ -471,7 +441,7 @@ def _built_transaction(**overrides) -> dict:
 
 
 def test_add_transaction_sends_every_field_and_counts_as_execute():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     key = "0x" + "ab" * 32
     sim.add_transaction(
         _built_transaction(
@@ -484,36 +454,11 @@ def test_add_transaction_sends_every_field_and_counts_as_execute():
         label="proposal",
     )
     sim.observe(_read())
-    provider.make_request = MagicMock(
-        wraps=provider.make_request,
-        side_effect=lambda method, params: (
-            provider.payloads.append(params)
-            or {
-                "result": [
-                    {
-                        "calls": [
-                            {
-                                "status": "0x1",
-                                "returnData": "0x",
-                                "gasUsed": "0x10",
-                                "logs": [],
-                            },
-                            {
-                                "status": "0x1",
-                                "returnData": "0x" + "00" * 32,
-                                "gasUsed": "0x1",
-                                "logs": [],
-                            },
-                        ]
-                    }
-                ]
-            }
-        ),
-    )
+    _answer(node, _ok(0x10), _ok(0x1))
 
     result = sim.run()
 
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["calls"][0] == {
         "from": ALPHA,
         "to": VAULT,
@@ -533,24 +478,9 @@ def test_add_transaction_sends_every_field_and_counts_as_execute():
 
 
 def test_add_transaction_failure_marks_the_run_unsuccessful():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.add_transaction(_built_transaction())
-    provider.make_request = MagicMock(
-        return_value={
-            "result": [
-                {
-                    "calls": [
-                        {
-                            "status": "0x0",
-                            "returnData": "0x",
-                            "gasUsed": "0x5",
-                            "logs": [],
-                        }
-                    ]
-                }
-            ]
-        }
-    )
+    _answer(node, _REVERTED | {"returnData": "0x"})
 
     result = sim.run()
 
@@ -558,25 +488,27 @@ def test_add_transaction_failure_marks_the_run_unsuccessful():
     assert not result.all_success
 
 
-_NOPE = Web3.to_hex(
+_NOPE = to_hex(
     function_signature_to_4byte_selector("Error(string)") + encode(["string"], ["nope"])
 )
 
 
-def _answer(provider: RecordingProvider, *succeeded: bool) -> None:
-    """Answer the run with one call result per flag, a revert where it is false."""
-    calls = [
-        {"status": "0x1" if ok else "0x0", "returnData": "0x" if ok else _NOPE}
-        | {"gasUsed": "0x5", "logs": []}
-        for ok in succeeded
-    ]
-    provider.make_request = MagicMock(return_value={"result": [{"calls": calls}]})
+_REVERTED = {"status": "0x0", "returnData": _NOPE, "gasUsed": "0x5", "logs": []}
+
+
+def _ok(gas_used: int = 5) -> dict:
+    return ok_result() | {"gasUsed": hex(gas_used)}
+
+
+def _answer(node: SimulateNode, *results: dict) -> None:
+    """Answer the run's calls with ``results``, in order."""
+    node.results = list(results)
 
 
 def test_an_execute_free_run_fails_when_a_call_reverts():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.add_call(Call(to=PAYER, data=b"\x01"), from_=PAYER, label="setup")
-    _answer(provider, False)
+    _answer(node, _REVERTED)
 
     result = sim.run()
 
@@ -587,10 +519,10 @@ def test_an_execute_free_run_fails_when_a_call_reverts():
 
 
 def test_an_observation_only_run_succeeds_when_every_read_does():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.observe(_read())
     sim.observe(_read())
-    _answer(provider, True, True)
+    _answer(node, _ok(), _ok())
 
     result = sim.run()
 
@@ -599,10 +531,10 @@ def test_an_observation_only_run_succeeds_when_every_read_does():
 
 
 def test_a_reverted_read_does_not_fail_a_successful_execute():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     sim.execute([FuseAction(PAYER, b"\xaa")])
     sim.observe(_read())
-    _answer(provider, True, False)
+    _answer(node, _ok(), _REVERTED)
 
     result = sim.run()
 
@@ -612,13 +544,13 @@ def test_a_reverted_read_does_not_fail_a_successful_execute():
 
 
 def test_add_transaction_accepts_input_and_hex_quantities():
-    sim, provider = _simulator()
+    sim, node = _simulator()
     tx = _built_transaction(nonce="0x7")
     tx["input"] = tx.pop("data")
     sim.add_transaction(tx)
     sim.run()
 
-    (entry,) = _sent_blocks(provider)
+    (entry,) = _sent_blocks(node)
     assert entry["calls"][0]["input"] == "0x1234"
     assert entry["calls"][0]["nonce"] == "0x7"
     assert "data" not in entry["calls"][0]
@@ -643,7 +575,7 @@ def test_add_transaction_rejects_what_it_cannot_send_faithfully(transaction, mes
 
 
 def test_a_simulator_without_vault_or_alpha_observes_but_cannot_execute():
-    sim = VaultSimulator(MagicMock(), block=100)
+    sim = VaultSimulator(SimulateNode(), block=100)
     call = Call(to=PAYER, data=b"\x01")
     with pytest.raises(ValueError, match="vault= and alpha="):
         sim.execute([])
@@ -659,12 +591,10 @@ _REQUEST_FIXTURE = Path(__file__).parent / "fixtures" / "simulate_v1_request.jso
 def test_a_rich_run_sends_the_pinned_request_bytes():
     """Every queuing and override path, serialized: the eth_simulateV1 request
     is pinned byte for byte, key order included."""
-    token = Web3.to_checksum_address("0x" + "44" * 20)
+    token = to_checksum_address("0x" + "44" * 20)
     slot_1, slot_2, word = "0x" + "01" * 32, "0x" + "02" * 32, "0x" + "ff" * 32
-    web3 = MagicMock()
-    web3.provider = RecordingProvider()
-    web3.eth.get_block.return_value = {"timestamp": BASELINE}
-    sim = VaultSimulator(web3, vault=VAULT, alpha=ALPHA, block=100, validation=True)
+    node = SimulateNode(BASELINE)
+    sim = VaultSimulator(node, vault=VAULT, alpha=ALPHA, block=100, validation=True)
     read = Call(to=VAULT, data=b"\x01\x02\x03\x04", output_types=["uint256"])
     sim.with_state_override(PAYER, balance=hex(10**18), nonce=hex(7))
     sim.with_state_override(token, state={slot_1: word})
@@ -702,7 +632,7 @@ def test_a_rich_run_sends_the_pinned_request_bytes():
 
     sim.run()
 
-    sent = json.dumps(web3.provider.payloads[0])
+    sent = json.dumps(node.payloads[0])
     assert sent == _REQUEST_FIXTURE.read_text().strip()
 
 

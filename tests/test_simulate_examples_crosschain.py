@@ -29,6 +29,7 @@ from _foundry import (
     git_revision,
 )
 from _live import unavailable
+from eth_utils import to_checksum_address
 from test_simulate_crosschain_hyperevm import (
     CORE_LIBRARIES,
     DISPATCHER_CONTRACT,
@@ -37,7 +38,6 @@ from test_simulate_crosschain_hyperevm import (
     FUSE_CONTRACTS,
     FUSE_SOURCE_REVISION,
 )
-from web3 import Web3
 
 MODULE = "crosschain_ccip_usdc_arbitrum_hyperevm.py"
 CONTRACTS_DIR = "IPOR_FUSION_CONTRACTS_DIR"
@@ -90,22 +90,22 @@ def _libraries(mod) -> dict[str, str]:
 
 
 @pytest.mark.parametrize(
-    ("web3_fixture", "block_attr"),
+    ("rpc_fixture", "block_attr"),
     (
-        ("web3_arb", "ARBITRUM_PINNED_BLOCK"),
-        ("web3_hyperevm", "HYPEREVM_PINNED_BLOCK"),
+        ("rpc_arb", "ARBITRUM_PINNED_BLOCK"),
+        ("rpc_hyperevm", "HYPEREVM_PINNED_BLOCK"),
     ),
 )
 def test_deployed_contracts_are_the_release_build(
-    request, load_example, release_artifacts, web3_fixture, block_attr
+    request, load_example, release_artifacts, rpc_fixture, block_attr
 ):
     mod = load_example(MODULE)
-    web3 = request.getfixturevalue(web3_fixture)
+    rpc = request.getfixturevalue(rpc_fixture)
     block = getattr(mod, block_attr)
     libraries = _libraries(mod)
 
     def deployed(address: str) -> bytes:
-        return bytes(web3.eth.get_code(Web3.to_checksum_address(address), block))
+        return bytes(rpc.get_code(to_checksum_address(address), block))
 
     contracts = {
         FACTORY_CONTRACT: mod.CCIP_FACTORY,
@@ -136,7 +136,7 @@ def test_deployed_contracts_are_the_release_build(
 
 
 def test_crosschain_ccip_usdc_arbitrum_hyperevm_simulation(
-    web3_arb, web3_hyperevm, load_example, release_artifacts
+    rpc_arb, rpc_hyperevm, load_example, release_artifacts
 ):
     mod = load_example(MODULE)
     libraries = _libraries(mod)
@@ -145,7 +145,7 @@ def test_crosschain_ccip_usdc_arbitrum_hyperevm_simulation(
         dispatcher=release_artifacts[DISPATCHER_CONTRACT].link(libraries).creation_code,
     )
 
-    numbers = mod.run_simulation(web3_arb, web3_hyperevm, codes)
+    numbers = mod.run_simulation(rpc_arb, rpc_hyperevm, codes)
 
     assert numbers["vault_usdc_after_deposit"] == mod.DEPOSIT_AMOUNT
     assert numbers["sent"] == mod.SUPPLY_AMOUNT

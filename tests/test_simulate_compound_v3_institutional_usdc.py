@@ -24,7 +24,7 @@ from constants import (
 )
 from eth_abi.abi import encode
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address, to_hex
 
 from ipor_fusion import (
     ERC20,
@@ -43,17 +43,18 @@ from ipor_fusion import (
     erc20_balance_slot,
 )
 from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.types import MAX_UINT256, Amount, ChainId, MarketId
 
 PINNED_BLOCK = 26_348_000  # after the last of the four fuses was deployed
 
-FACTORY = Web3.to_checksum_address("0xcd05909C4A1F8E501e4ED554cEF4Ed5E48D9b852")
-COMET = Web3.to_checksum_address("0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C")
-COMET_REWARDS = Web3.to_checksum_address("0x561e8E1E7EB56f558922C198A3C228545093f32d")
+FACTORY = to_checksum_address("0xcd05909C4A1F8E501e4ED554cEF4Ed5E48D9b852")
+COMET = to_checksum_address("0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C")
+COMET_REWARDS = to_checksum_address("0x561e8E1E7EB56f558922C198A3C228545093f32d")
 # Governor of both the Comet and its CometRewards.
-GOVERNOR = Web3.to_checksum_address("0x4f05f11CA5De8946958d58aD765f16755f23b113")
-COMP = Web3.to_checksum_address("0xc00e94Cb662C3520282E6f5717214004A7f26888")
-OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+GOVERNOR = to_checksum_address("0x4f05f11CA5De8946958d58aD765f16755f23b113")
+COMP = to_checksum_address("0xc00e94Cb662C3520282E6f5717214004A7f26888")
+OWNER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 
 MARKET = IporFusionMarkets.COMPOUND_V3_INSTITUTIONAL_USDC
 ERC20_MARKET = IporFusionMarkets.ERC20_VAULT_BALANCE
@@ -125,9 +126,9 @@ class _Vault:
 
 
 def _user_basic_key(account: ChecksumAddress) -> str:
-    return Web3.keccak(
-        encode(["address", "uint256"], [account, COMET_USER_BASIC_SLOT])
-    ).to_0x_hex()
+    return to_hex(
+        keccak(encode(["address", "uint256"], [account, COMET_USER_BASIC_SLOT]))
+    )
 
 
 def _granted(*tokens: ChecksumAddress) -> list[bytes]:
@@ -135,16 +136,14 @@ def _granted(*tokens: ChecksumAddress) -> list[bytes]:
 
 
 def _clone_vault(
-    web3: Web3,
+    rpc: RpcClient,
     underlying: ChecksumAddress,
     deposit: Amount,
     substrates: list[bytes],
 ) -> _Vault:
     """A new vault in the batch: market 57 wired, ``deposit`` of the underlying
     deposited by the alpha, who holds every role the scenarios need."""
-    ctx = Web3Context(web3=web3, chain_id=ChainId(1), signer=OWNER).at_block(
-        PINNED_BLOCK
-    )
+    ctx = Web3Context(rpc=rpc, chain_id=ChainId(1), signer=OWNER).at_block(PINNED_BLOCK)
     factory = FusionFactory(FACTORY)
     args = {
         "asset_name": "Compound V3 Institutional (simulation)",
@@ -160,7 +159,7 @@ def _clone_vault(
     rewards = RewardsManager(preview.rewards_manager)
 
     sim = VaultSimulator(
-        web3=web3, vault=vault.address, alpha=ANVIL_WALLET, block=hex(PINNED_BLOCK)
+        rpc=rpc, vault=vault.address, alpha=ANVIL_WALLET, block=hex(PINNED_BLOCK)
     )
     sim.add_call(factory.clone(**args), from_=OWNER, label="clone", gas=CLONE_GAS)
 
@@ -180,17 +179,17 @@ def _clone_vault(
     sim.add_call(rewards.add_reward_fuses([CLAIM.address]), from_=OWNER)
 
     token = ERC20(underlying)
-    slot = erc20_balance_slot(web3, underlying, block=PINNED_BLOCK)
+    slot = erc20_balance_slot(rpc, underlying, block=PINNED_BLOCK)
     sim.with_erc20_balance(underlying, ANVIL_WALLET, deposit, slot=slot)
     sim.add_call(token.approve(vault.address, deposit), from_=ANVIL_WALLET)
     sim.add_call(vault.deposit(deposit, ANVIL_WALLET), from_=ANVIL_WALLET)
     return _Vault(sim, vault, rewards)
 
 
-def _clone_borrowing_vault(web3: Web3) -> _Vault:
+def _clone_borrowing_vault(rpc: RpcClient) -> _Vault:
     """A WETH vault that values its borrowed USDC through the ERC20 market."""
     setup = _clone_vault(
-        web3,
+        rpc,
         ETHEREUM_WETH,
         WETH_COLLATERAL,
         _granted(ETHEREUM_WETH, ETHEREUM_USDC),
@@ -211,7 +210,7 @@ def _clone_borrowing_vault(web3: Web3) -> _Vault:
 
 
 def _revert_selector(signature: str) -> str:
-    return bytes(Web3.keccak(text=signature)[:4]).hex()
+    return bytes(keccak(text=signature)[:4]).hex()
 
 
 @pytest.mark.parametrize(
@@ -223,21 +222,21 @@ def _revert_selector(signature: str) -> str:
     ],
 )
 def test_deployed_fuse_is_bound_to_market_57_and_its_comet(
-    web3_eth, fuse: ChecksumAddress, market: MarketId
+    rpc_eth, fuse: ChecksumAddress, market: MarketId
 ):
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(1)).at_block(PINNED_BLOCK)
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(1)).at_block(PINNED_BLOCK)
     assert _Fuse(fuse).market_id().call(ctx) == market
-    assert Web3.to_checksum_address(_Fuse(fuse).comet().call(ctx)) == COMET
+    assert to_checksum_address(_Fuse(fuse).comet().call(ctx)) == COMET
 
 
-def test_deployed_claim_fuse_is_bound_to_the_market_rewards(web3_eth):
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(1)).at_block(PINNED_BLOCK)
+def test_deployed_claim_fuse_is_bound_to_the_market_rewards(rpc_eth):
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(1)).at_block(PINNED_BLOCK)
     bound = _Fuse(CLAIM.address).comet_rewards().call(ctx)
-    assert Web3.to_checksum_address(bound) == COMET_REWARDS
+    assert to_checksum_address(bound) == COMET_REWARDS
 
 
-def test_simulate_supply_and_withdraw_usdc_with_nav_at_each_step(web3_eth):
-    setup = _clone_vault(web3_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
+def test_simulate_supply_and_withdraw_usdc_with_nav_at_each_step(rpc_eth):
+    setup = _clone_vault(rpc_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
     sim, vault = setup.sim, setup.vault
     part = Amount(USDC_DEPOSIT * 40 // 100)
 
@@ -275,8 +274,8 @@ def test_simulate_supply_and_withdraw_usdc_with_nav_at_each_step(web3_eth):
     assert abs(total_after_exit.value - USDC_DEPOSIT) <= USDC_TOLERANCE
 
 
-def test_simulate_borrow_repay_and_withdraw_collateral_with_nav_at_each_step(web3_eth):
-    setup = _clone_borrowing_vault(web3_eth)
+def test_simulate_borrow_repay_and_withdraw_collateral_with_nav_at_each_step(rpc_eth):
+    setup = _clone_borrowing_vault(rpc_eth)
     sim, vault = setup.sim, setup.vault
     partial_repay = Amount(USDC_BORROW // 4)
 
@@ -305,7 +304,7 @@ def test_simulate_borrow_repay_and_withdraw_collateral_with_nav_at_each_step(web
         USDC.address,
         ANVIL_WALLET,
         USDC_REPAY_TOP_UP,
-        slot=erc20_balance_slot(web3_eth, USDC.address, block=PINNED_BLOCK),
+        slot=erc20_balance_slot(rpc_eth, USDC.address, block=PINNED_BLOCK),
     )
     sim.next_block(time_shift_seconds=ONE_HOUR_SECONDS)
     debt_after_interest = sim.observe(READER.borrow_balance_of(vault.address))
@@ -358,8 +357,8 @@ def test_simulate_borrow_repay_and_withdraw_collateral_with_nav_at_each_step(web
     assert market_after_exit.value == 0
 
 
-def test_simulate_borrow_above_the_collateral_factor_reverts(web3_eth):
-    setup = _clone_borrowing_vault(web3_eth)
+def test_simulate_borrow_above_the_collateral_factor_reverts(rpc_eth):
+    setup = _clone_borrowing_vault(rpc_eth)
     sim = setup.sim
     sim.execute([SUPPLY.supply(asset=ETHEREUM_WETH, amount=WETH_COLLATERAL)])
     sim.execute([BORROW.borrow(amount=USDC_OVER_BORROW)])
@@ -371,8 +370,8 @@ def test_simulate_borrow_above_the_collateral_factor_reverts(web3_eth):
     assert payload[:4].hex() == _revert_selector("NotCollateralized()")
 
 
-def test_simulate_supply_of_an_ungranted_asset_reverts(web3_eth):
-    setup = _clone_vault(web3_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
+def test_simulate_supply_of_an_ungranted_asset_reverts(rpc_eth):
+    setup = _clone_vault(rpc_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
     setup.sim.execute([SUPPLY.supply(asset=ETHEREUM_WETH, amount=Amount(1))])
 
     result = setup.sim.run()
@@ -384,9 +383,9 @@ def test_simulate_supply_of_an_ungranted_asset_reverts(web3_eth):
     )
 
 
-def test_simulate_borrow_without_the_base_token_substrate_reverts(web3_eth):
+def test_simulate_borrow_without_the_base_token_substrate_reverts(rpc_eth):
     setup = _clone_vault(
-        web3_eth, ETHEREUM_WETH, WETH_COLLATERAL, _granted(ETHEREUM_WETH)
+        rpc_eth, ETHEREUM_WETH, WETH_COLLATERAL, _granted(ETHEREUM_WETH)
     )
     sim = setup.sim
     sim.execute([SUPPLY.supply(asset=ETHEREUM_WETH, amount=WETH_COLLATERAL)])
@@ -401,8 +400,8 @@ def test_simulate_borrow_without_the_base_token_substrate_reverts(web3_eth):
     )
 
 
-def test_simulate_claim_reverts_while_the_market_has_no_reward_token(web3_eth):
-    setup = _clone_vault(web3_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
+def test_simulate_claim_reverts_while_the_market_has_no_reward_token(rpc_eth):
+    setup = _clone_vault(rpc_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
     setup.sim.execute_call(setup.rewards.claim_rewards([CLAIM.claim(comet=COMET)]))
 
     result = setup.sim.run()
@@ -412,13 +411,13 @@ def test_simulate_claim_reverts_while_the_market_has_no_reward_token(web3_eth):
     assert payload[:4].hex() == _revert_selector("NotSupported(address)")
 
 
-def test_simulate_claim_pays_the_rewards_manager_once_rewards_are_configured(web3_eth):
+def test_simulate_claim_pays_the_rewards_manager_once_rewards_are_configured(rpc_eth):
     """The Comet accrues nothing at the pinned block (both tracking speeds are 0)
     and has no reward token, so the simulation stands in for both: the governor
     configures COMP and the vault's accrued tracking comes from a storage override.
     What it proves is the fuse's path, from the manager through the vault's context
     to `claimTo`, and that the reward lands on the manager."""
-    setup = _clone_vault(web3_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
+    setup = _clone_vault(rpc_eth, ETHEREUM_USDC, USDC_DEPOSIT, _granted(ETHEREUM_USDC))
     sim, vault, rewards = setup.sim, setup.vault, setup.rewards
     comp = ERC20(COMP)
 
@@ -433,7 +432,7 @@ def test_simulate_claim_pays_the_rewards_manager_once_rewards_are_configured(web
         COMP,
         COMET_REWARDS,
         EXPECTED_COMP_REWARD,
-        slot=erc20_balance_slot(web3_eth, COMP, block=PINNED_BLOCK),
+        slot=erc20_balance_slot(rpc_eth, COMP, block=PINNED_BLOCK),
     )
     accrued = sim.observe(_Comet(COMET).base_tracking_accrued(vault.address))
     sim.add_call(

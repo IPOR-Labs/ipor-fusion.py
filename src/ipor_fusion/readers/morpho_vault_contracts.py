@@ -10,21 +10,21 @@ from typing import NewType, TypeVar
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress, HexStr
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.exceptions import BlockNotFound
-from web3.types import BlockIdentifier, LogReceipt, Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import Multicall3
-from ipor_fusion.errors import BlockNotCanonicalError, LogScanError
+from ipor_fusion.core.rpc_types import BlockId, RpcLog
+from ipor_fusion.errors import BlockNotCanonicalError, BlockNotFoundError, LogScanError
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     ZERO_ADDRESS,
     Decimals,
     MorphoBlueMarketId,
+    Timestamp,
     morpho_market_id_bytes,
     parse_morpho_market_id,
 )
@@ -32,20 +32,20 @@ from ipor_fusion.types import (
 # A Vault V2 cap key: keccak256 of the cap's id data.
 VaultV2CapId = NewType("VaultV2CapId", bytes)
 
-SET_IS_ALLOCATOR = bytes(Web3.keccak(text="SetIsAllocator(address,bool)"))
-SET_IS_SENTINEL = bytes(Web3.keccak(text="SetIsSentinel(address,bool)"))
+SET_IS_ALLOCATOR = bytes(keccak(text="SetIsAllocator(address,bool)"))
+SET_IS_SENTINEL = bytes(keccak(text="SetIsSentinel(address,bool)"))
 # Vault V2: an increase names the cap id in topic 1, a decrease (which also
 # indexes its sender) in topic 2; both carry (bytes idData, uint256 cap).
 CAP_ID_TOPIC: Mapping[bytes, int] = {
-    bytes(Web3.keccak(text="IncreaseAbsoluteCap(bytes32,bytes,uint256)")): 1,
-    bytes(Web3.keccak(text="IncreaseRelativeCap(bytes32,bytes,uint256)")): 1,
-    bytes(Web3.keccak(text="DecreaseAbsoluteCap(address,bytes32,bytes,uint256)")): 2,
-    bytes(Web3.keccak(text="DecreaseRelativeCap(address,bytes32,bytes,uint256)")): 2,
+    bytes(keccak(text="IncreaseAbsoluteCap(bytes32,bytes,uint256)")): 1,
+    bytes(keccak(text="IncreaseRelativeCap(bytes32,bytes,uint256)")): 1,
+    bytes(keccak(text="DecreaseAbsoluteCap(address,bytes32,bytes,uint256)")): 2,
+    bytes(keccak(text="DecreaseRelativeCap(address,bytes32,bytes,uint256)")): 2,
 }
 
 
 def checksum(value: str) -> ChecksumAddress:
-    return Web3.to_checksum_address(value)
+    return to_checksum_address(value)
 
 
 def optional_address(value: ChecksumAddress) -> ChecksumAddress | None:
@@ -212,7 +212,7 @@ def snapshot(ctx: Web3Context, read: Callable[[Web3Context, Timestamp], T]) -> T
     if number is None or block.get("hash") is None:
         raise ValueError("a pending block has no number or hash to pin a snapshot to")
     block_hash = HexBytes(block["hash"])
-    at: BlockIdentifier = HexStr(block_hash.to_0x_hex()) if by_hash else number
+    at: BlockId = HexStr(block_hash.to_0x_hex()) if by_hash else number
     pinned = ctx.at_block(at)
     try:
         result = read(pinned, Timestamp(block["timestamp"]))
@@ -228,7 +228,7 @@ def _check_canonical(
 ) -> None:
     try:
         canonical = HexBytes(ctx.at_block(number).get_block()["hash"])
-    except BlockNotFound:  # a reorg shortened the chain below it
+    except BlockNotFoundError:  # a reorg shortened the chain below it
         canonical = None
     if canonical != block_hash:
         raise BlockNotCanonicalError(
@@ -237,9 +237,8 @@ def _check_canonical(
         ) from cause
 
 
-def _is_hash(block: BlockIdentifier) -> bool:
+def _is_hash(block: BlockId) -> bool:
     if isinstance(block, bytes):
-        # web3 right-pads shorter bytes into a hash of another block.
         if len(block) != 32:
             raise ValueError(f"a block hash is 32 bytes, not {len(block)}")
         return True
@@ -251,7 +250,7 @@ def _is_hash(block: BlockIdentifier) -> bool:
 
 def vault_logs(
     ctx: Web3Context, vault: ChecksumAddress, topics: Iterable[bytes]
-) -> tuple[list[LogReceipt], str | None]:
+) -> tuple[list[RpcLog], str | None]:
     """Every log of ``vault`` whose topic 0 is one of ``topics``, and ``None``;
     or no log and why, when the scan could not finish (a provider that caps
     `eth_getLogs` at a few thousand blocks, on an old vault): what the
@@ -265,11 +264,11 @@ def vault_logs(
         return [], str(exc)
 
 
-def _topic(log: LogReceipt, index: int) -> bytes:
+def _topic(log: RpcLog, index: int) -> bytes:
     return bytes(HexBytes(log["topics"][index]))
 
 
-def logged_accounts(logs: Iterable[LogReceipt], topic0: bytes) -> list[ChecksumAddress]:
+def logged_accounts(logs: Iterable[RpcLog], topic0: bytes) -> list[ChecksumAddress]:
     """The accounts the logs with ``topic0`` index in topic 1, once each, in
     address order."""
     accounts = {
@@ -280,7 +279,7 @@ def logged_accounts(logs: Iterable[LogReceipt], topic0: bytes) -> list[ChecksumA
     return sorted(accounts)
 
 
-def logged_caps(logs: Iterable[LogReceipt]) -> dict[VaultV2CapId, bytes]:
+def logged_caps(logs: Iterable[RpcLog]) -> dict[VaultV2CapId, bytes]:
     """Every cap id the Vault V2 cap events name, with the id data they
     carry. An entry whose data does not decode or does not hash to its id
     is not a cap of this vault and is dropped."""
@@ -294,7 +293,7 @@ def logged_caps(logs: Iterable[LogReceipt]) -> dict[VaultV2CapId, bytes]:
             (id_data, _cap) = decode(["bytes", "uint256"], bytes(log["data"]))
         except (DecodingError, OverflowError):
             continue
-        if bytes(Web3.keccak(id_data)) == cap_id:
+        if bytes(keccak(id_data)) == cap_id:
             caps[cap_id] = id_data
     return caps
 

@@ -5,15 +5,15 @@ simulated revert. Skipped without an archive ``BASE_PROVIDER_URL`` that serves
 
 from _live import archive_context
 from constants import BASE_AAVE_V3_SUPPLY_FUSE
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import AaveV3SupplyFuse, preflight_execute
 from ipor_fusion.types import Amount, parse_plasma_vault_address
 
 VAULT = parse_plasma_vault_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
-ALPHA = Web3.to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
-STRANGER = Web3.to_checksum_address("0x" + "12" * 20)
-WETH = Web3.to_checksum_address("0x4200000000000000000000000000000000000006")
+ALPHA = to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
+STRANGER = to_checksum_address("0x" + "12" * 20)
+WETH = to_checksum_address("0x4200000000000000000000000000000000000006")
 BLOCK = 52973779
 
 
@@ -23,7 +23,7 @@ def _action():
     )
 
 
-def test_the_alpha_passes_the_static_checks(web3_base):
+def test_the_alpha_passes_the_static_checks(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     result = preflight_execute(
         ctx, VAULT, [_action()], sender=ALPHA, simulate=False, fuse_whitelist=False
@@ -37,7 +37,7 @@ def test_the_alpha_passes_the_static_checks(web3_base):
     assert [f.check for f in result.findings] == ["simulation_skipped"]
 
 
-def test_a_deprecated_fuse_is_flagged_with_its_replacement(web3_base):
+def test_a_deprecated_fuse_is_flagged_with_its_replacement(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     result = preflight_execute(ctx, VAULT, [_action()], sender=ALPHA, simulate=False)
 
@@ -50,7 +50,7 @@ def test_a_deprecated_fuse_is_flagged_with_its_replacement(web3_base):
     assert "use 0x26fD6EF391E98C78CfCA27e00c3d15be4D941625" in finding.message
 
 
-def test_a_stranger_is_refused_and_the_simulation_reverts(web3_base):
+def test_a_stranger_is_refused_and_the_simulation_reverts(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     result = preflight_execute(
         ctx, VAULT, [_action()], sender=STRANGER, fuse_whitelist=False

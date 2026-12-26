@@ -72,6 +72,11 @@ alt="Release">
   </tr>
 </table>
 
+> **Upgrading from 4.x?** 5.0 replaces web3 with the SDK's own `RpcClient`:
+> `ctx.web3` is `ctx.rpc`, and an `except` clause that names a web3 exception no
+> longer catches anything the SDK raises. A `private_key` needs the `signer` extra. See
+> [MIGRATION_5.md](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/MIGRATION_5.md).
+
 > **Upgrading from 3.x?** 4.0 breaks 3.x SDK code at run time: wrappers are
 > built from an address alone and every execution takes the context
 > (`.call(ctx)`, `.send(ctx)`), chain-reading methods are `read_*(ctx, ...)`, the
@@ -85,8 +90,12 @@ alt="Release">
 ### Install
 
 ```bash
-pip install ipor-fusion
+pip install 'ipor-fusion[signer]'
 ```
+
+The `signer` extra installs `eth-account`, which signs with a private key. Reading,
+simulating and building calldata or transactions for an external signer need only
+`pip install ipor-fusion`.
 
 ### Connect and execute
 
@@ -96,10 +105,10 @@ from ipor_fusion import (
     Amount,
     PlasmaVault,
     Web3Context,
+    parse_checksum_address,
     parse_fuse_address,
     parse_plasma_vault_address,
 )
-from web3 import Web3
 
 # 1. Create a Web3 context with your provider and private key
 ctx = Web3Context.from_url(
@@ -113,7 +122,7 @@ vault = PlasmaVault(parse_plasma_vault_address("0xVAULT_ADDRESS"))
 # 3. Build a fuse action (e.g. supply USDC to Aave V3)
 fuse = AaveV3SupplyFuse(parse_fuse_address("0xFUSE_ADDRESS"))
 action = fuse.supply(
-    asset=Web3.to_checksum_address("0xUSDC_ADDRESS"),
+    asset=parse_checksum_address("0xUSDC_ADDRESS"),
     amount=Amount(1_000_000),  # 1 USDC (6 decimals)
 )
 
@@ -142,11 +151,11 @@ must read the chain to answer are named `read_*` and take it first
 from ipor_fusion import VaultSimulator
 
 total = vault.total_assets().call(ctx)          # eth_call -> Amount
-receipt = vault.execute([action]).send(ctx)     # signed tx -> TxReceipt
+receipt = vault.execute([action]).send(ctx)     # signed tx -> RpcReceipt
 payload = vault.execute([action]).calldata   # raw bytes for an external signer
 
 # Simulate first via eth_simulateV1 (no local node); alpha is the account allowed to call execute()
-sim = VaultSimulator(ctx.web3, vault=vault.address, alpha=Web3.to_checksum_address("0xALPHA"))
+sim = VaultSimulator(ctx.rpc, vault=vault.address, alpha=parse_checksum_address("0xALPHA"))
 before = sim.observe(vault.total_assets())      # SimulationObservation[Amount]
 sim.execute([action])
 after = sim.observe(vault.total_assets())
@@ -160,18 +169,16 @@ node, or whose receipt wait fails, raises `TransactionOutcomeUnknown`
 (`TransactionTimeout` when the wait timed out), never a `requests` exception; a
 node's error answer to the post is covered below. Its `tx_hash` is the transaction
 to look up before sending again, and its `nonce` the one to resend with;
-`TransactionError` means it landed and reverted. On a provider that posts once,
-as a `Web3Context.from_url` context's does, a node's error answer to the post
-that web3 raises as a plain `Web3RPCError` raises `TransactionRejected` with the
-same two fields; it is also a `Web3RPCError`, so an existing handler still
-catches it, unless a handler for `IporFusionError` (its other base) comes first. The answer is usually a refusal but does not prove one, so look up
-its `tx_hash` before sending again too. An answer web3 raises as a subclass
-(`MethodUnavailable`, `RequestTimedOut`, `TransactionNotFound`, ...) propagates
-unchanged, as before; a `RequestTimedOut` or `TransactionNotFound` may follow a
-post the node took, so look the transaction up (the signer's nonce) before
-sending again. An "already known" answer (the whole message, as Geth, Erigon,
-Nethermind, Reth or Besu word it) means the node holds this very transaction:
-`.send(ctx)` waits for its receipt as after an accepted post.
+`TransactionError` means it landed and reverted. A node's error answer to the
+post raises `TransactionRejected` with the same two fields and the answer's
+`message`, `code` and `data`; it is also an `RpcResponseError`. The answer is
+usually a refusal but does not prove one, so look up its `tx_hash` before sending
+again too. An answer that says nothing about the transaction (a timeout,
+"transaction not found", a body that is not JSON-RPC) raises
+`TransactionOutcomeUnknown`, and a node that lacks the method
+`RpcMethodUnavailableError`. An "already known" answer (the whole message, as Geth,
+Erigon, Nethermind, Reth or Besu word it) means the node holds this very
+transaction: `.send(ctx)` waits for its receipt as after an accepted post.
 
 Read a batch back from calldata, e.g. to review a multisig transaction:
 
@@ -213,11 +220,11 @@ it is zero or too small to be worth the gas:
 ```python
 from ipor_fusion import MorphoBlueMarketId, MorphoReader
 
-morpho = MorphoReader(Web3.to_checksum_address("0xMORPHO_BLUE"))
+morpho = MorphoReader(parse_checksum_address("0xMORPHO_BLUE"))
 market_id = MorphoBlueMarketId("0xMARKET_ID")
 requested = Amount(50_000_000_000)
 
-at_block = ctx.at_block(ctx.web3.eth.block_number)
+at_block = ctx.at_block(ctx.rpc.block_number())
 position = morpho.read_position_breakdown(at_block, market_id, vault.address)
 market = morpho.market(market_id).call(at_block)
 liquidity = market.total_supply_assets - market.total_borrow_assets
@@ -377,9 +384,10 @@ Reverts on the deploy-and-configure path, keyed by selector so a failed transact
 | `0x9996b315` | `AddressEmptyCode(address)` | `execute()` touched a market with no balance fuse | `add_balance_fuse(market_id, balance_fuse)` before the first `execute` on that market |
 | `0x4bf4de4e` | `HandlerNotFound()` | A protocol called back into the vault during `execute()` (a flash loan) and no handler is registered for its address and selector | `update_callback_handler(handler, sender, selector)` before the first `execute` that triggers the callback |
 | `0x068ca9d8` | `AccessManagedUnauthorized(address)` | The caller lacks the role the function requires: `FUSE_MANAGER` for `add_fuses`, `grant_market_substrates`, `add_balance_fuse`, `update_callback_handler`; `ALPHA` for `execute`; `WHITELIST` for `deposit` and `mint` on a private vault | Check first with `AccessManager.can_call(caller, target, selector).call(ctx)` (a closed target or a missing role answers `immediate=False, delay=0`; a role with an execution delay answers its `delay`). `AccessManager.grant_role(role, account, Period(0))` from the role's admin (`OWNER` grants `ATOMIST`, `ATOMIST` grants the rest); for a reverting `deposit`, whitelist the depositor or convert the vault to public |
-| `ValueError: Private key required for sending transactions` | SDK, before any transaction | `.send(ctx)` on a `Web3Context` without a key | `Web3Context.from_url(url, private_key=...)` or `Web3Context(w3, chain_id, signer=..., private_key=...)` |
-| `TransactionOutcomeUnknown`, `TransactionTimeout` | SDK, after the transaction was posted | The post or the receipt wait failed; the transaction may still land. On a provider that repeats the post, a node's rejection arrives as `TransactionOutcomeUnknown`, with the rejection as `exc.__cause__` | Look up `exc.tx_hash` with `ctx.web3.eth.get_transaction_receipt` (or compare the signer's nonce) before sending again; a resend with `nonce=exc.nonce` lets at most one of them land, and while the first is pending a node typically accepts it only at higher fees |
-| `TransactionRejected` | SDK, the node's answer to the post | On a provider that posts once, the node answered the post with an error that web3 raises as a plain `Web3RPCError`, usually a refusal ("nonce too low", "insufficient funds"); also a `Web3RPCError`, with the answer in `exc.rpc_response`. A class web3 picks for the answer (`MethodUnavailable`, `RequestTimedOut`, `TransactionNotFound`) propagates unchanged; an "already known" answer is no error, `send` waits for the receipt | Look up `exc.tx_hash` first: a gateway may answer with an error after forwarding the post, or "nonce too low" after its repeat landed. If it did not land, fix the cause and send again |
+| `ImportError: A private key requires extra dependencies.` | SDK, building a `Web3Context` | `private_key=` without the `signer` extra | `pip install 'ipor-fusion[signer]'` |
+| `ValueError: Private key required for sending transactions` | SDK, before any transaction | `.send(ctx)` on a `Web3Context` without a key | `Web3Context.from_url(url, private_key=...)` or `Web3Context(RpcClient(url), chain_id, signer=..., private_key=...)` |
+| `TransactionOutcomeUnknown`, `TransactionTimeout` | SDK, after the transaction was posted | The post or the receipt wait failed, or the node's answer to the post does not say what became of it (a timeout, "transaction not found", no JSON-RPC); the transaction may still land | Look up `exc.tx_hash` with `ctx.rpc.get_transaction_receipt` (or compare the signer's nonce) before sending again; a resend with `nonce=exc.nonce` lets at most one of them land, and while the first is pending a node typically accepts it only at higher fees |
+| `TransactionRejected` | SDK, the node's answer to the post | The node answered the post with an error, usually a refusal ("nonce too low", "insufficient funds"); also an `RpcResponseError`, with the answer in `exc.message`, `exc.code` and `exc.data`. A node without the method raises `RpcMethodUnavailableError`; an "already known" answer is no error, `send` waits for the receipt | Look up `exc.tx_hash` first: a gateway may answer with an error after forwarding the post, or "nonce too low" after its repeat landed. If it did not land, fix the cause and send again |
 
 `clone()` grants the owner only `Roles.OWNER_ROLE` (1). OWNER grants `Roles.ATOMIST_ROLE` (100), which administers `Roles.FUSE_MANAGER_ROLE` (300, configuration), `Roles.ALPHA_ROLE` (200, `execute`) and `Roles.WHITELIST_ROLE` (800, `deposit` on a private vault).
 
@@ -491,9 +499,8 @@ release; adding one does not.
   stay in `ipor_fusion.errors`, and the `vault info` document's HyperCore blocks
   (`HyperCoreJson`, ...) stay with the document.
 - **Third-party types** are not re-exported: import `ChecksumAddress` and
-  `HexAddress` from `eth_typing`, and `BlockIdentifier`, `Timestamp` and `TxParams`
-  from `web3.types`. The SDK's own types (`ChainId`, `Amount`, `PlasmaVaultAddress`,
-  ...) come from `ipor_fusion` or `ipor_fusion.types`; a preview feature's ids
+  `HexAddress` from `eth_typing`. The SDK's own types (`ChainId`, `Amount`,
+  `PlasmaVaultAddress`, `Timestamp`, `BlockId`, `RpcReceipt`, ...) come from `ipor_fusion` or `ipor_fusion.types`; a preview feature's ids
   (`CommandId`, `HyperCoreAsset`, ...) come from its subpackage.
 
 `tests/test_public_api.py` snapshots every `__all__` and the names each public
@@ -507,7 +514,7 @@ The SDK uses a **fuse adapter pattern**:
 
 - **Fuses** encode protocol-specific calls into `FuseAction` objects (pure calldata, no state)
 - **PlasmaVault** batches and executes `FuseAction` sequences on-chain via `execute()`; a batch is atomic
-- **Web3Context** manages provider connections, signing, and transaction dispatch
+- **Web3Context** manages the node connection (an `RpcClient`), signing, and transaction dispatch
 - **Call** is the lazy result of every wrapper method: `.call(ctx)`, `.send(ctx)`, `.calldata`, or feed it to `VaultSimulator`
 
 ```
@@ -518,7 +525,8 @@ Fuse.method()  -->  FuseAction  -->  PlasmaVault.execute([actions])  -->  Call  
 
 | Module | Purpose |
 |--------|---------|
-| `Web3Context` | Provider connection, signing, tx dispatch, gas estimation |
+| `Web3Context` | Node connection, signing, tx dispatch, gas estimation |
+| `RpcClient` | The JSON-RPC client under it (`ctx.rpc`): the methods the SDK calls, over HTTP; override `request` for another transport |
 | `Call` | Pre-encoded contract call; `.call(ctx)`, `.send(ctx)`, `.calldata`, `.build_transaction(ctx)` |
 | `PlasmaVault` | ERC-4626 vault — execute, deposit, withdraw, previews, fuse, market, fee and limit configuration |
 | `VaultSimulator` | Batch `execute` + reads through `eth_simulateV1`, multi-block, no local node |
@@ -634,7 +642,7 @@ with an override:
 ```toml
 [project]
 dependencies = [
-    "ipor-fusion>=4.2,<5",
+    "ipor-fusion>=4.2,<6",
     "hyperliquid-python-sdk==0.24.0",
 ]
 

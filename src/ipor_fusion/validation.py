@@ -14,7 +14,6 @@ from dataclasses import dataclass, field, replace
 from typing import Protocol, TypeVar, runtime_checkable
 
 from eth_typing import ChecksumAddress
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.plasma_vault import BalanceFuse
@@ -49,6 +48,7 @@ from ipor_fusion.types import (
     MarketId,
     PlasmaVaultAddress,
     Shares,
+    Timestamp,
 )
 from ipor_fusion.types import Check as Check
 from ipor_fusion.types import Severity as Severity

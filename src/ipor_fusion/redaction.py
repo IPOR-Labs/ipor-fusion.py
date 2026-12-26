@@ -1,7 +1,7 @@
 """Removes provider URLs from text meant for a person or a log.
 
 RPC provider URLs carry API keys in the path, the query string or the userinfo,
-and requests and web3 quote them in their exception messages.
+and requests quotes them in its exception messages.
 """
 
 from __future__ import annotations

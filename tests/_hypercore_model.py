@@ -17,8 +17,7 @@ from typing import Any
 
 from eth_abi import encode
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion import AccountOverride, StateOverrideProvider
 from ipor_fusion.readers.hypercore import (
@@ -29,7 +28,7 @@ from ipor_fusion.readers.hypercore import (
     HyperCoreTokenInfo,
 )
 
-HYPERCORE_SHADOW_CORE_WRITER = Web3.to_checksum_address(
+HYPERCORE_SHADOW_CORE_WRITER = to_checksum_address(
     "0x4444444444444444444444444444444444444444"
 )
 _PRECOMPILES = (
@@ -51,7 +50,7 @@ def hypercore_shadow_address(precompile: int) -> ChecksumAddress:
     """Ordinary EVM address corresponding to a HyperCore read precompile."""
     if precompile not in _PRECOMPILES:
         raise ValueError(f"unsupported HyperCore precompile: {precompile:#x}")
-    return Web3.to_checksum_address(f"0x{precompile + 0x100:040x}")
+    return to_checksum_address(f"0x{precompile + 0x100:040x}")
 
 
 def _abi(types: list[str], values: tuple[Any, ...]) -> bytes:
@@ -236,10 +235,10 @@ def market55_model(vault: ChecksumAddress) -> HyperCoreSimulationModel:
                 name="USDC",
                 spots=(),
                 deployer_trading_fee_share=0,
-                deployer=Web3.to_checksum_address(
+                deployer=to_checksum_address(
                     "0x0000000000000000000000000000000000000000"
                 ),
-                evm_contract=Web3.to_checksum_address(
+                evm_contract=to_checksum_address(
                     "0x6B9E773128f453f5c2C60935Ee2DE2CBc5390A24"
                 ),
                 sz_decimals=8,

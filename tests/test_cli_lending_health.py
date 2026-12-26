@@ -8,11 +8,10 @@ import requests
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware, sequenced
 from _validation import validate
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.exceptions import ContractLogicError, Web3RPCError, Web3ValueError
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.cli.vault_markets_view import _index_lending_health
+from ipor_fusion.errors import ContractRevertError, RpcResponseError
 from ipor_fusion.fuses.euler_v2 import euler_substrate
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3Reader
@@ -51,16 +50,16 @@ from ipor_fusion.types import (
     MorphoBlueMarketId,
 )
 
-VAULT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-ORACLE_ADDR = Web3.to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
-TOKEN_A = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
-TOKEN_B = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
-IRM_ADDR = Web3.to_checksum_address("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
+VAULT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+ORACLE_ADDR = to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
+TOKEN_A = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+TOKEN_B = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+IRM_ADDR = to_checksum_address("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
 MORPHO_MARKET_ID = MorphoBlueMarketId("a" * 64)
 
-AAVE_V4_SPOKE = Web3.to_checksum_address("0x17905db0e4a3514467539956c084180616ae7b8d")
-AAVE_V4_SPOKE_B = Web3.to_checksum_address("0x" + "5b" * 20)
-AAVE_V4_ORACLE = Web3.to_checksum_address("0xaBaf048fD7675Ea34a84332371ffd5D55E322A47")
+AAVE_V4_SPOKE = to_checksum_address("0x17905db0e4a3514467539956c084180616ae7b8d")
+AAVE_V4_SPOKE_B = to_checksum_address("0x" + "5b" * 20)
+AAVE_V4_ORACLE = to_checksum_address("0xaBaf048fD7675Ea34a84332371ffd5D55E322A47")
 _SELECTOR_ACCOUNT_DATA = function_signature_to_4byte_selector(
     "getUserAccountData(address)"
 )
@@ -111,7 +110,7 @@ def _make_morpho_reader():
 
 def _make_aave_reader():
     ctx = MagicMock()
-    pool = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
+    pool = to_checksum_address("0x2222222222222222222222222222222222222222")
     return AaveV3Reader(pool), ctx
 
 
@@ -539,14 +538,14 @@ class TestComputeMorphoMarketHealth:
 
     def test_position_read_failure_is_unreadable(self):
         reader, ctx = _make_morpho_reader()
-        ctx.call.side_effect = Web3RPCError("RPC error")
+        ctx.call.side_effect = RpcResponseError("RPC error", -32000)
 
         result = _compute_morpho_market_health(
             ctx, reader, MORPHO_MARKET_ID, VAULT_ADDR, 14, "MORPHO"
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
     def test_market_data_failure_is_unreadable(self):
         reader, ctx = _make_morpho_reader()
@@ -554,7 +553,7 @@ class TestComputeMorphoMarketHealth:
         ctx.call.side_effect = sequenced(
             [
                 encode(["uint256", "uint128", "uint128"], [0, 100, 1000]),
-                Web3RPCError("market read failed"),
+                RpcResponseError("market read failed", -32000),
             ]
         )
 
@@ -563,7 +562,7 @@ class TestComputeMorphoMarketHealth:
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
 
 # ── Aave V3 health computation ───────────────────────────────────────
@@ -665,12 +664,12 @@ class TestComputeAaveMarketHealth:
 
     def test_reader_failure_is_unreadable(self):
         reader, ctx = _make_aave_reader()
-        ctx.call.side_effect = Web3RPCError("RPC error")
+        ctx.call.side_effect = RpcResponseError("RPC error", -32000)
 
         result = _compute_aave_market_health(ctx, reader, VAULT_ADDR, 1, "AAVE_V3")
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
 
 class TestComputeAaveV4MarketHealth:
@@ -722,14 +721,14 @@ class TestComputeAaveV4MarketHealth:
 
     def test_read_failure_is_unreadable(self):
         ctx = MagicMock()
-        ctx.call.side_effect = Web3RPCError("RPC error")
+        ctx.call.side_effect = RpcResponseError("RPC error", -32000)
 
         result = _compute_aave_v4_market_health(
             ctx, AAVE_V4_SPOKE, VAULT_ADDR, 49, "AAVE_V4"
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert "read failed: Web3RPCError" in result.reason
+        assert "read failed: RpcResponseError" in result.reason
 
 
 # ── fetch_vault_lending_health integration ───────────────────────────
@@ -766,9 +765,9 @@ class TestFetchVaultLendingHealth:
         row per market, each from its own Pool — never one Pool's figures
         repeated under another market's label."""
         pools = {
-            IporFusionMarkets.AAVE_V3: Web3.to_checksum_address("0x" + "a1" * 20),
-            IporFusionMarkets.AAVE_V3_LIDO: Web3.to_checksum_address("0x" + "a2" * 20),
-            IporFusionMarkets.SPARK_LEND: Web3.to_checksum_address("0x" + "a3" * 20),
+            IporFusionMarkets.AAVE_V3: to_checksum_address("0x" + "a1" * 20),
+            IporFusionMarkets.AAVE_V3_LIDO: to_checksum_address("0x" + "a2" * 20),
+            IporFusionMarkets.SPARK_LEND: to_checksum_address("0x" + "a3" * 20),
         }
         health_factor_wad = {
             pools[IporFusionMarkets.AAVE_V3]: 1_057_200_000_000_000_000,
@@ -895,7 +894,7 @@ class TestFetchVaultLendingHealth:
         assert unreadable.protocol == "aave_v3"
         assert not result.is_complete
 
-    @pytest.mark.parametrize("error", [TypeError("bug"), Web3ValueError("bug")])
+    @pytest.mark.parametrize("error", [TypeError("bug"), ValueError("bug")])
     def test_a_programming_error_is_not_swallowed(self, error):
         ctx = MagicMock()
         ctx.call.side_effect = error
@@ -916,7 +915,7 @@ class TestHealthCheckLendingWarnings:
     def test_lending_warnings_in_health_check(self):
         from ipor_fusion.vault_data import VaultData
 
-        addr = Web3.to_checksum_address("0x" + "11" * 20)
+        addr = to_checksum_address("0x" + "11" * 20)
         lending = VaultLendingHealth(
             markets=[
                 LendingMarketHealth(
@@ -967,7 +966,7 @@ class TestHealthCheckLendingWarnings:
     def test_healthy_lending_in_ok(self):
         from ipor_fusion.vault_data import VaultData
 
-        addr = Web3.to_checksum_address("0x" + "11" * 20)
+        addr = to_checksum_address("0x" + "11" * 20)
         lending = VaultLendingHealth(
             markets=[
                 LendingMarketHealth(
@@ -1017,7 +1016,7 @@ class TestHealthCheckLendingWarnings:
     def test_no_lending_health_no_warnings(self):
         from ipor_fusion.vault_data import VaultData
 
-        addr = Web3.to_checksum_address("0x" + "11" * 20)
+        addr = to_checksum_address("0x" + "11" * 20)
 
         data = VaultData(
             vault=VAULT_ADDR,
@@ -1064,7 +1063,7 @@ class TestOrphanFuseMarketsHealthCheck:
     ):
         from ipor_fusion.vault_data import VaultData
 
-        addr = Web3.to_checksum_address("0x" + "11" * 20)
+        addr = to_checksum_address("0x" + "11" * 20)
         return VaultData(
             vault=VAULT_ADDR,
             chain_id=ChainId(1),
@@ -1103,7 +1102,7 @@ class TestOrphanFuseMarketsHealthCheck:
         fuse_addr = "0x" + "aa" * 20
         balance_fuse = BalanceFuse(
             market_id=IporFusionMarkets.ERC20_VAULT_BALANCE,
-            fuse=Web3.to_checksum_address("0x" + "bb" * 20),
+            fuse=to_checksum_address("0x" + "bb" * 20),
         )
         data = self._make_data(
             fuse_markets={fuse_addr: IporFusionMarkets.MORPHO},
@@ -1146,7 +1145,7 @@ class TestOrphanFuseMarketsHealthCheck:
 
         morpho_lim = 41
         bf = BalanceFuse(
-            market_id=morpho_lim, fuse=Web3.to_checksum_address("0x" + "bb" * 20)
+            market_id=morpho_lim, fuse=to_checksum_address("0x" + "bb" * 20)
         )
         non_underlying = "0x" + "22" * 20
         data = self._make_data(
@@ -1175,7 +1174,7 @@ class TestOrphanFuseMarketsHealthCheck:
 
         bf = BalanceFuse(
             market_id=IporFusionMarkets.AAVE_V3,
-            fuse=Web3.to_checksum_address("0x" + "bb" * 20),
+            fuse=to_checksum_address("0x" + "bb" * 20),
         )
         underlying = "0x" + "11" * 20  # matches _make_data asset
         data = self._make_data(
@@ -1200,7 +1199,7 @@ class TestOrphanFuseMarketsHealthCheck:
 
         bf = BalanceFuse(
             market_id=IporFusionMarkets.AAVE_V3,
-            fuse=Web3.to_checksum_address("0x" + "bb" * 20),
+            fuse=to_checksum_address("0x" + "bb" * 20),
         )
         data = self._make_data(
             fuse_markets=None,
@@ -1218,11 +1217,11 @@ class TestOrphanFuseMarketsHealthCheck:
 
         bf = BalanceFuse(
             market_id=IporFusionMarkets.EULER_V2,
-            fuse=Web3.to_checksum_address("0x" + "bb" * 20),
+            fuse=to_checksum_address("0x" + "bb" * 20),
         )
         erc20_bf = BalanceFuse(
             market_id=IporFusionMarkets.ERC20_VAULT_BALANCE,
-            fuse=Web3.to_checksum_address("0x" + "cc" * 20),
+            fuse=to_checksum_address("0x" + "cc" * 20),
         )
         data = self._make_data(
             fuse_markets=None,
@@ -1242,14 +1241,10 @@ class TestOrphanFuseMarketsHealthCheck:
 # Live reads of vault 0x3e212F13…93bF ("TESS cbETH (Base) Loop Vault") at Base
 # block 52995835: sub-account 0x01 owes eWETH-36 against ecbETH-5, USD unit
 # of account, 97% liquidation LTV.
-EULER_VAULT = Web3.to_checksum_address("0x3e212F136244465d8E524Fb658E6Daa1fb0593bF")
-EULER_SUB_ACCOUNT = Web3.to_checksum_address(
-    "0x3e212f136244465d8e524fb658e6daa1fb0593be"
-)
-EULER_COLLATERAL = Web3.to_checksum_address(
-    "0x60c61a47804283a514bfcdf163138b7528720d0f"
-)
-EULER_BORROW = Web3.to_checksum_address("0xdc4efb20ce286b421f6361734a2a006a1f24af8d")
+EULER_VAULT = to_checksum_address("0x3e212F136244465d8E524Fb658E6Daa1fb0593bF")
+EULER_SUB_ACCOUNT = to_checksum_address("0x3e212f136244465d8e524fb658e6daa1fb0593be")
+EULER_COLLATERAL = to_checksum_address("0x60c61a47804283a514bfcdf163138b7528720d0f")
+EULER_BORROW = to_checksum_address("0xdc4efb20ce286b421f6361734a2a006a1f24af8d")
 EULER_DEBT = 1_686_324_901_840_101_461_983
 EULER_ADJUSTED_COLLATERAL = 4_740_289_721_451_937_074_302_855
 EULER_LIABILITY = 4_050_377_393_812_968_788_103_822
@@ -1276,7 +1271,7 @@ EULER_SUBSTRATES = [
     ),
 ]
 EULER_ACCOUNT = _EulerV2Account(EULER_SUB_ACCOUNT, (EULER_BORROW,))
-EULER_POOL = Web3.to_checksum_address("0x" + "15" * 20)
+EULER_POOL = to_checksum_address("0x" + "15" * 20)
 # EulerFuseLib.swapPoolSubstrateToBytes32 on sub-account 1, plus the collateral
 # and borrow bytes the contracts ignore: pool<<96 | 1<<88 | 1<<80 | 1<<72 | 1<<64.
 EULER_POOL_ENTRY = (
@@ -1295,7 +1290,7 @@ def _pool_static_params(
     if empty:
         return b""
     if borrow_vaults is None:
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
     return encode(
         ["(address,address,address,address,address,address)"],
         [
@@ -1335,11 +1330,11 @@ def _euler_ctx(
         assert to == EULER_BORROW
         if selector == _SELECTOR_DEBT_OF:
             (account,) = decode(["address"], data[4:])
-            assert Web3.to_checksum_address(account) == EULER_SUB_ACCOUNT
+            assert to_checksum_address(account) == EULER_SUB_ACCOUNT
             return encode(["uint256"], [debt])
         if selector == _SELECTOR_LIQUIDITY_FULL:
             if liquidity_reverts:
-                raise ContractLogicError("E_NoLiability")
+                raise ContractRevertError("E_NoLiability")
             return encode(
                 ["address[]", "uint256[]", "uint256"],
                 [[EULER_COLLATERAL], [adjusted], liability],
@@ -1357,8 +1352,8 @@ def _euler_ctx(
     ctx = MagicMock()
     ctx.debt_reads = []
     ctx.call.side_effect = multicall_aware(recording)
-    ctx.web3.eth.get_code.return_value = pool_code
-    ctx.web3.eth.get_code.side_effect = code_error
+    ctx.rpc.get_code.return_value = pool_code
+    ctx.rpc.get_code.side_effect = code_error
     return ctx
 
 
@@ -1416,14 +1411,14 @@ class TestEulerV2Health:
 
     def test_failed_debt_read_is_unreadable(self):
         ctx = MagicMock()
-        ctx.call.side_effect = Web3RPCError("rpc down")
+        ctx.call.side_effect = RpcResponseError("rpc down", -32000)
 
         result = _compute_euler_v2_account_health(
             ctx, EULER_ACCOUNT, MarketId(11), "EULER_V2"
         )
 
         assert isinstance(result, UnreadableLendingMarket)
-        assert result.reason == "debt read failed: Web3RPCError"
+        assert result.reason == "debt read failed: RpcResponseError"
 
     def test_failed_liquidity_read_is_unreadable(self):
         result = _compute_euler_v2_account_health(
@@ -1472,7 +1467,7 @@ class TestEulerV2Health:
         assert result.is_complete
         assert ctx.debt_reads == [EULER_BORROW]
         assert result.unaccounted_debts == []
-        ctx.web3.eth.get_code.assert_not_called()
+        ctx.rpc.get_code.assert_not_called()
 
     @pytest.mark.parametrize(
         "rows",
@@ -1508,7 +1503,7 @@ class TestEulerV2Health:
             ):
                 debt_batches.append(data)
                 if len(debt_batches) == 1:
-                    raise Web3RPCError("debt read failed")
+                    raise RpcResponseError("debt read failed", -32000)
             return reads(to, data, block)
 
         ctx.call.side_effect = failing_first_debt_batch
@@ -1563,8 +1558,8 @@ class TestEulerV2Health:
         [
             {},
             {"pool_empty": True},
-            {"code_error": Web3RPCError("getCode failed")},
-            {"pool_error": Web3RPCError("batch failed")},
+            {"code_error": RpcResponseError("getCode failed", -32000)},
+            {"pool_error": RpcResponseError("batch failed", -32000)},
             {"pool_error": requests.ReadTimeout("batch timed out")},
         ],
         ids=[
@@ -1593,7 +1588,7 @@ class TestEulerV2Health:
 
     def test_granted_borrow_vaults_are_read_once(self):
         """Two rows of one vault that differ only in flags read its debt once."""
-        many = [Web3.to_checksum_address(f"0x{i:040x}") for i in range(0x1000, 0x1064)]
+        many = [to_checksum_address(f"0x{i:040x}") for i in range(0x1000, 0x1064)]
         rows = [
             euler_substrate(
                 euler_vault=v, is_collateral=False, can_borrow=True, sub_account=1
@@ -1711,12 +1706,12 @@ class TestUnsupportedBorrowMarkets:
 
 # ── Compound V3 ─────────────────────────────────────────────────────────
 
-COMET = Web3.to_checksum_address("0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C")
-COMET_WETH = Web3.to_checksum_address("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2")
-COMET_WBTC = Web3.to_checksum_address("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599")
-COMET_WETH_FEED = Web3.to_checksum_address("0x" + "1" * 40)
-COMET_WBTC_FEED = Web3.to_checksum_address("0x" + "2" * 40)
-COMET_BASE_FEED = Web3.to_checksum_address("0x" + "3" * 40)
+COMET = to_checksum_address("0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C")
+COMET_WETH = to_checksum_address("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2")
+COMET_WBTC = to_checksum_address("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599")
+COMET_WETH_FEED = to_checksum_address("0x" + "1" * 40)
+COMET_WBTC_FEED = to_checksum_address("0x" + "2" * 40)
+COMET_BASE_FEED = to_checksum_address("0x" + "3" * 40)
 
 
 def _comet_ctx(
@@ -1752,9 +1747,9 @@ def _comet_ctx(
             return encode(["uint256"], [debt])
         if selector == function_signature_to_4byte_selector("getPrice(address)"):
             (raw_feed,) = decode(["address"], data[4:])
-            feed = Web3.to_checksum_address(raw_feed)
+            feed = to_checksum_address(raw_feed)
             if feed == broken_feed:
-                raise ContractLogicError("BadPrice")
+                raise ContractRevertError("BadPrice")
             return encode(["uint256"], [prices[feed]])
         if selector == function_signature_to_4byte_selector("getAssetInfo(uint8)"):
             (index,) = decode(["uint8"], data[4:])
@@ -1767,7 +1762,7 @@ def _comet_ctx(
             "collateralBalanceOf(address,address)"
         )
         (_, asset) = decode(["address", "address"], data[4:])
-        checksum = Web3.to_checksum_address(asset)
+        checksum = to_checksum_address(asset)
         return encode(["uint128"], [next(x[4] for x in listings if x[0] == checksum)])
 
     ctx = MagicMock()

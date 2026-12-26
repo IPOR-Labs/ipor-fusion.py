@@ -22,8 +22,7 @@ from typing import TypeVar
 import pytest
 from _live import hypercore_context
 from click.testing import CliRunner
-from web3 import Web3
-from web3.exceptions import ContractLogicError
+from eth_utils import to_checksum_address
 
 from ipor_fusion import ERC20, PlasmaVault, UnsupportedContractVersionError
 from ipor_fusion.cli import vault_cmd
@@ -32,6 +31,7 @@ from ipor_fusion.cli.main import cli
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.fuses.hypercore import (
     NATIVE_PERP_DEX,
     SPOT_DEX,
@@ -63,11 +63,11 @@ from ipor_fusion.types import MarketId
 CONTRACTS = json.loads(
     (Path(__file__).parent / "fixtures" / "hypercore_official.json").read_text()
 )["contracts"]
-VAULT = Web3.to_checksum_address("0x41C46C328036FA7865d5CB15d531D7C5120f05C8")
-USDC = Web3.to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f")
+VAULT = to_checksum_address("0x41C46C328036FA7865d5CB15d531D7C5120f05C8")
+USDC = to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f")
 # the vault's alpha, which also holds shares
-SIGNER = Web3.to_checksum_address("0x3F48E1FfC0Ea0b1f908770Ec3372eA0F50dA2af2")
-PILOT_READER = Web3.to_checksum_address("0x83F54bc9eA4Dd19cb579Daa70368562C7a7534C4")
+SIGNER = to_checksum_address("0x3F48E1FfC0Ea0b1f908770Ec3372eA0F50dA2af2")
+PILOT_READER = to_checksum_address("0x83F54bc9eA4Dd19cb579Daa70368562C7a7534C4")
 LIVE_MARKET = MarketId(55)
 # The vault's other grants can change at any time: the tests name only USDC
 # (spot token 0) and this perp market.
@@ -84,7 +84,7 @@ cancel_fuse = HyperCoreCancelFuse(CONTRACTS["HyperCoreCancelFuse"])
 @pytest.fixture(scope="module")
 def ctx() -> Web3Context:
     pinned = hypercore_context("HYPEREVM_PROVIDER_URL")
-    return Web3Context(pinned.web3, 999, signer=SIGNER).at_block(pinned.default_block)
+    return Web3Context(pinned.rpc, 999, signer=SIGNER).at_block(pinned.default_block)
 
 
 @pytest.fixture(scope="module")
@@ -255,8 +255,8 @@ def _dry_run(ctx: Web3Context, call: Call) -> int:
     """``eth_call`` then ``eth_estimateGas`` from the signer at the pinned
     block. A CoreWriter action can still be dropped after both succeed."""
     tx = {"from": SIGNER, "to": call.to, "data": call.calldata}
-    ctx.web3.eth.call(tx, block_identifier=ctx.default_block)
-    return ctx.web3.eth.estimate_gas(tx, block_identifier=ctx.default_block)
+    ctx.rpc.call(tx, block=ctx.default_block)
+    return ctx.rpc.estimate_gas(tx, block=ctx.default_block)
 
 
 def _skip_if_pending(ctx: Web3Context, pending: HyperCorePendingReader) -> None:
@@ -364,5 +364,5 @@ def test_redeem_pays_only_from_evm_usdc(ctx: Web3Context, vault: PlasmaVault):
     idle = ERC20(USDC).balance_of(VAULT).call(ctx)
     if shares == 0 or vault.convert_to_assets(shares).call(ctx) <= idle:
         pytest.skip("the signer's position is covered by the vault's EVM USDC")
-    with pytest.raises(ContractLogicError, match="exceeds balance"):
+    with pytest.raises(ContractRevertError, match="exceeds balance"):
         _dry_run(ctx, vault.redeem(shares, SIGNER, SIGNER))

@@ -28,20 +28,24 @@ import pytest
 from _chain_recording import Replay
 from _multicall import multicall_aware
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector, keccak
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from web3 import Web3
-from web3.exceptions import BlockNotFound, ContractLogicError
-from web3.types import BlockNumber, LogReceipt, Timestamp
 
 from ipor_fusion import MorphoVaultNotFoundError, read_morpho_vault
 from ipor_fusion.cache import NullCache
 from ipor_fusion.cli.market_cmd import _print_vault_v1 as print_vault_v1
 from ipor_fusion.cli.market_cmd import _print_vault_v2 as print_vault_v2
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.errors import BlockNotCanonicalError, LogScanError, MorphoApiError
+from ipor_fusion.core.rpc_types import RpcLog
+from ipor_fusion.errors import (
+    BlockNotCanonicalError,
+    BlockNotFoundError,
+    ContractRevertError,
+    LogScanError,
+    MorphoApiError,
+)
 from ipor_fusion.market_info import morpho_market_assets
 from ipor_fusion.morpho_api import (
     VaultV1Info,
@@ -71,13 +75,14 @@ from ipor_fusion.types import (
     ChainId,
     Fee,
     Shares,
+    Timestamp,
     parse_morpho_market_id,
 )
 
 PROPERTY = settings(max_examples=300, derandomize=True, deadline=None)
 
 addresses = st.binary(min_size=20, max_size=20).map(
-    lambda raw: Web3.to_checksum_address("0x" + raw.hex())
+    lambda raw: to_checksum_address("0x" + raw.hex())
 )
 uint256 = st.one_of(st.sampled_from([0, 1, 2**256 - 1]), st.integers(0, 2**256 - 1))
 id_data = st.one_of(
@@ -87,12 +92,12 @@ id_data = st.one_of(
 cap_topics = st.sampled_from(sorted(CAP_ID_TOPIC))
 
 
-def _log(topics: list[bytes], data: bytes) -> LogReceipt:
+def _log(topics: list[bytes], data: bytes) -> RpcLog:
     return {
-        "address": Web3.to_checksum_address("0x" + "11" * 20),
+        "address": to_checksum_address("0x" + "11" * 20),
         "topics": [HexBytes(t) for t in topics],
         "data": HexBytes(data),
-        "blockNumber": BlockNumber(1),
+        "blockNumber": 1,
         "logIndex": 0,
         "transactionHash": HexBytes(b"\0" * 32),
         "transactionIndex": 0,
@@ -101,7 +106,7 @@ def _log(topics: list[bytes], data: bytes) -> LogReceipt:
     }
 
 
-def _cap_log(topic0: bytes, cap_id: bytes, data: bytes, sender: bytes) -> LogReceipt:
+def _cap_log(topic0: bytes, cap_id: bytes, data: bytes, sender: bytes) -> RpcLog:
     # A decrease indexes its sender before the cap id.
     if CAP_ID_TOPIC[topic0] == 2:
         return _log([topic0, sender.rjust(32, b"\0"), cap_id], data)
@@ -189,10 +194,10 @@ def test_a_market_cap_decodes_to_its_market_and_morpho_blue_id(
     )
     assert cap.market_id == expected_id
     params = MorphoMarketParams(
-        loan_token=Web3.to_checksum_address(loan),
-        collateral_token=Web3.to_checksum_address(collateral),
-        oracle=Web3.to_checksum_address(oracle),
-        irm=Web3.to_checksum_address(irm),
+        loan_token=to_checksum_address(loan),
+        collateral_token=to_checksum_address(collateral),
+        oracle=to_checksum_address(oracle),
+        irm=to_checksum_address(irm),
         lltv=lltv,
     )
     assert morpho_blue_market_id(params) == expected_id
@@ -252,13 +257,13 @@ def test_role_events_list_each_indexed_account_once_in_order(
 
 def test_an_address_that_is_no_morpho_vault_is_refused() -> None:
     def revert(to: str, data: bytes) -> bytes:
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
 
     ctx = _replayed("vault_v1")
     ctx.call = multicall_aware(revert)
 
     with pytest.raises(MorphoVaultNotFoundError, match="neither a MetaMorpho V1"):
-        read_morpho_vault(ctx, Web3.to_checksum_address("0x" + "33" * 20))
+        read_morpho_vault(ctx, to_checksum_address("0x" + "33" * 20))
 
 
 @pytest.mark.parametrize(
@@ -307,7 +312,7 @@ def test_a_rejected_query_without_a_graphql_body_reports_the_reason(
     )
 
     with pytest.warns(FutureWarning), pytest.raises(MorphoApiError) as raised:
-        fetch_vault(Web3.to_checksum_address("0x" + "33" * 20), ChainId(1))
+        fetch_vault(to_checksum_address("0x" + "33" * 20), ChainId(1))
 
     assert str(raised.value) == "Morpho API rejected the query (HTTP 502): Bad Gateway"
 
@@ -315,8 +320,8 @@ def test_a_rejected_query_without_a_graphql_body_reports_the_reason(
 # ── Replayed vaults: what the reader assembles against what the vault reports ──
 
 RECORDINGS = Path(__file__).parent / "fixtures" / "market_golden" / "chain"
-STEAK_USDC = Web3.to_checksum_address("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB")
-YEARN_OG_V2 = Web3.to_checksum_address("0xB885F6d448dA7E2C642Ec31190B629E40E87B069")
+STEAK_USDC = to_checksum_address("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB")
+YEARN_OG_V2 = to_checksum_address("0xB885F6d448dA7E2C642Ec31190B629E40E87B069")
 
 
 def _replayed(
@@ -327,12 +332,12 @@ def _replayed(
 
     def answer(to: str, data: bytes) -> bytes:
         if fail(to, data):
-            raise ContractLogicError("execution reverted")
+            raise ContractRevertError("execution reverted")
         return replay.call(to, data)
 
-    web3 = MagicMock()
-    web3.eth.get_block = replay.get_block
-    ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
+    rpc = MagicMock()
+    rpc.get_block = replay.get_block
+    ctx = Web3Context(rpc=rpc, chain_id=ChainId(1), cache=NullCache())
     ctx.call = multicall_aware(answer)
     setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
     return ctx
@@ -377,15 +382,15 @@ def test_a_read_the_snapshot_depends_on_fails_it_instead_of_dropping_data(
     selector = _selector(signature)
     ctx = _replayed(name, lambda _to, data: bytes(data[:4]) == selector)
 
-    with pytest.raises(ContractLogicError):
-        read_morpho_vault(ctx, Web3.to_checksum_address(vault))
+    with pytest.raises(ContractRevertError):
+        read_morpho_vault(ctx, to_checksum_address(vault))
 
 
 def test_a_public_allocator_with_only_a_fee_is_reported() -> None:
     fee_of = _selector("fee(address)")
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx = _replayed("vault_v1")
-    allocator = Web3.to_checksum_address("0xfd32fA2ca22c76dD6E550706Ad913FC6CE91c75D")
+    allocator = to_checksum_address("0xfd32fA2ca22c76dD6E550706Ad913FC6CE91c75D")
 
     def answer(to: str, data: bytes) -> bytes:
         if to == allocator:  # a fee; no admin and no flow cap
@@ -393,7 +398,7 @@ def test_a_public_allocator_with_only_a_fee_is_reported() -> None:
             return encode(["uint256", "uint256"], [fee, 0])
         if bytes(data[:4]) == _selector("isAllocator(address)"):
             (account,) = decode(["address"], bytes(data[4:]))
-            granted = Web3.to_checksum_address(account) != allocator
+            granted = to_checksum_address(account) != allocator
             return encode(["bool"], [granted and replay.call(to, data) != bytes(32)])
         return replay.call(to, data)
 
@@ -448,17 +453,17 @@ def test_every_read_of_a_snapshot_is_pinned_to_one_block(name: str, vault: str) 
     answer = multicall_aware(replay.call)
     blocks: list[object] = []
 
-    def eth_call(tx: dict[str, object], block_identifier: object) -> HexBytes:
-        blocks.append(block_identifier)
+    def eth_call(tx: dict[str, object], block: object) -> HexBytes:
+        blocks.append(block)
         return answer(str(tx["to"]), bytes(tx["data"]))
 
-    web3 = MagicMock()
-    web3.eth.call = eth_call
-    web3.eth.get_block = replay.get_block
-    ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
+    rpc = MagicMock()
+    rpc.call = eth_call
+    rpc.get_block = replay.get_block
+    ctx = Web3Context(rpc=rpc, chain_id=ChainId(1), cache=NullCache())
     setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
 
-    read_morpho_vault(ctx, Web3.to_checksum_address(vault))
+    read_morpho_vault(ctx, to_checksum_address(vault))
 
     assert set(blocks) == {replay.block}
 
@@ -466,7 +471,7 @@ def test_every_read_of_a_snapshot_is_pinned_to_one_block(name: str, vault: str) 
 def test_an_idle_market_with_no_collateral_token_is_readable() -> None:
     """An idle market's collateral is the zero address, which answers
     nothing: its decimals cannot be required."""
-    loan = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+    loan = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
 
     def answer(to: str, data: bytes) -> bytes:
         if to != loan:
@@ -475,7 +480,7 @@ def test_an_idle_market_with_no_collateral_token_is_readable() -> None:
             return encode(["string"], ["USDC"])
         return encode(["uint8"], [6])
 
-    ctx = Web3Context(web3=MagicMock(), chain_id=ChainId(1), cache=NullCache())
+    ctx = Web3Context(rpc=MagicMock(), chain_id=ChainId(1), cache=NullCache())
     ctx.call = multicall_aware(answer)
     params = MorphoMarketParams(
         loan_token=loan,
@@ -499,8 +504,8 @@ def _hash_pinned(
     answer = multicall_aware(replay.call)
     blocks: list[object] = []
 
-    def eth_call(tx: dict[str, object], block_identifier: object) -> HexBytes:
-        blocks.append(block_identifier)
+    def eth_call(tx: dict[str, object], block: object) -> HexBytes:
+        blocks.append(block)
         return answer(str(tx["to"]), bytes(tx["data"]))
 
     def get_block(block: object) -> dict[str, object]:
@@ -509,10 +514,10 @@ def _hash_pinned(
             header["hash"] = canonical(block)
         return header
 
-    web3 = MagicMock()
-    web3.eth.call = eth_call
-    web3.eth.get_block = get_block
-    ctx = Web3Context(web3=web3, chain_id=ChainId(1), cache=NullCache())
+    rpc = MagicMock()
+    rpc.call = eth_call
+    rpc.get_block = get_block
+    ctx = Web3Context(rpc=rpc, chain_id=ChainId(1), cache=NullCache())
     setattr(ctx, "get_logs", replay.get_logs)  # noqa: B010
     return ctx.at_block(replay.hash.to_0x_hex()), blocks
 
@@ -532,16 +537,16 @@ def test_a_read_that_fails_because_its_block_left_the_chain_says_so() -> None:
     """The vault a reorg removed answers nothing: not a wrong address."""
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx, _ = _hash_pinned(replay, lambda _n: HexBytes(b"\x01" * 32))
-    ctx.web3.eth.call = MagicMock(side_effect=ContractLogicError("reverted"))
+    ctx.rpc.call = MagicMock(side_effect=ContractRevertError("reverted"))
 
     with pytest.raises(BlockNotCanonicalError) as raised:
         read_morpho_vault(ctx, STEAK_USDC)
 
-    assert isinstance(raised.value.__cause__, ContractLogicError)
+    assert isinstance(raised.value.__cause__, ContractRevertError)
 
 
 def test_bytes_shorter_than_a_block_hash_are_refused() -> None:
-    """web3 would right-pad them into the hash of some other block."""
+    """rpc would right-pad them into the hash of some other block."""
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx, _ = _hash_pinned(replay, lambda _n: replay.hash)
 
@@ -583,7 +588,7 @@ def test_a_pending_block_cannot_be_pinned(missing: str) -> None:
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx = _replayed("vault_v1")
     pending = {**replay.get_block(), missing: None}
-    setattr(ctx.web3.eth, "get_block", lambda *_: pending)  # noqa: B010
+    setattr(ctx.rpc, "get_block", lambda *_: pending)  # noqa: B010
 
     with pytest.raises(ValueError, match="pending block"):
         read_morpho_vault(ctx.at_block("pending"), STEAK_USDC)
@@ -593,7 +598,7 @@ def test_a_pending_block_cannot_be_pinned(missing: str) -> None:
 def test_decimals_a_uint8_cannot_hold_are_refused(whose: str) -> None:
     """An amount is never scaled by 10**400 a malformed token chose."""
     replay = Replay(RECORDINGS / "vault_v2.json")
-    asset = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+    asset = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
     target = YEARN_OG_V2 if whose == "vault" else asset
 
     def answer(to: str, data: bytes) -> bytes:
@@ -613,7 +618,7 @@ def test_an_adapter_whose_real_assets_revert_fails_the_read() -> None:
     real_assets = _selector("realAssets()")
     ctx = _replayed("vault_v2", lambda _to, data: bytes(data[:4]) == real_assets)
 
-    with pytest.raises(ContractLogicError):
+    with pytest.raises(ContractRevertError):
         read_morpho_vault(ctx, YEARN_OG_V2)
 
 
@@ -638,7 +643,7 @@ def test_a_v2_share_price_stays_within_uint256(
     always fit in a uint256: convertToAssets reverts on either. Where not even
     one share unit's worth fits, the vault cannot price a share either."""
     replay = Replay(RECORDINGS / "vault_v2.json")
-    usdc = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+    usdc = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
     convert = _selector("convertToAssets(uint256)")
     exact = Fraction(str(1.25 if price is None else price or 1.25))
 
@@ -651,7 +656,7 @@ def test_a_v2_share_price_stays_within_uint256(
             (shares,) = decode(["uint256"], bytes(data[4:]))
             assets = int(shares * exact * 10**asset_decimals // 10**share_decimals)
             if shares >= 2**256 or assets >= 2**256:
-                raise ContractLogicError("panic: arithmetic overflow")
+                raise ContractRevertError("panic: arithmetic overflow")
             return encode(["uint256"], [assets])
         return replay.call(to, data)
 
@@ -659,7 +664,7 @@ def test_a_v2_share_price_stays_within_uint256(
     ctx.call = multicall_aware(answer)
 
     if price is None:
-        with pytest.raises(ContractLogicError, match="overflow"):
+        with pytest.raises(ContractRevertError, match="overflow"):
             read_morpho_vault(ctx, YEARN_OG_V2)
         return
     info = read_morpho_vault(ctx, YEARN_OG_V2)
@@ -710,7 +715,7 @@ def test_accrued_interest_keeps_liquidity_and_mints_the_fee_as_shares(
 
 
 def test_an_unprefixed_block_hash_is_called_with_its_0x() -> None:
-    """web3 sends a hash without 0x to eth_call as is; RPCs refuse it."""
+    """rpc sends a hash without 0x to eth_call as is; RPCs refuse it."""
     replay = Replay(RECORDINGS / "vault_v1.json")
     ctx, blocks = _hash_pinned(replay, lambda _n: replay.hash)
 
@@ -720,10 +725,10 @@ def test_an_unprefixed_block_hash_is_called_with_its_0x() -> None:
 
 
 def test_short_hash_bytes_are_refused_before_any_request() -> None:
-    """web3 would right-pad them and ask for another block's header."""
+    """rpc would right-pad them and ask for another block's header."""
     ctx = _replayed("vault_v1")
     asked = MagicMock()
-    setattr(ctx.web3.eth, "get_block", asked)  # noqa: B010
+    setattr(ctx.rpc, "get_block", asked)  # noqa: B010
 
     with pytest.raises(ValueError, match="32 bytes, not 31"):
         read_morpho_vault(ctx.at_block(b"\x01" * 31), STEAK_USDC)
@@ -737,7 +742,7 @@ def test_a_snapshot_at_a_number_reorged_out_raises() -> None:
     replay = Replay(RECORDINGS / "vault_v1.json")
     headers = iter([replay.get_block(), {**replay.get_block(), "hash": b"\x01" * 32}])
     ctx = _replayed("vault_v1")
-    setattr(ctx.web3.eth, "get_block", lambda *_: next(headers))  # noqa: B010
+    setattr(ctx.rpc, "get_block", lambda *_: next(headers))  # noqa: B010
 
     with pytest.raises(BlockNotCanonicalError, match="read again"):
         read_morpho_vault(ctx.at_block(replay.block), STEAK_USDC)
@@ -750,10 +755,10 @@ def test_a_chain_shortened_below_the_snapshot_is_a_reorg() -> None:
 
     def get_block(block: object) -> dict[str, object]:
         if isinstance(block, int):
-            raise BlockNotFound(f"block {block} not found")
+            raise BlockNotFoundError(f"block {block} not found")
         return header
 
-    setattr(ctx.web3.eth, "get_block", get_block)  # noqa: B010
+    setattr(ctx.rpc, "get_block", get_block)  # noqa: B010
 
     with pytest.raises(BlockNotCanonicalError):
         read_morpho_vault(ctx, STEAK_USDC)
@@ -764,7 +769,7 @@ def _without_events(name: str) -> Web3Context:
     that caps eth_getLogs at a few thousand blocks."""
     ctx = _replayed(name)
 
-    def get_logs(*_: object, **__: object) -> list[LogReceipt]:
+    def get_logs(*_: object, **__: object) -> list[RpcLog]:
         raise LogScanError(
             "eth_getLogs scan incomplete: over the budget",
             address=ZERO_ADDRESS,
@@ -782,8 +787,8 @@ def test_a_v2_without_its_events_keeps_every_cap_its_adapters_allocate_under(
 ) -> None:
     """The adapters' own getters name every cap holding an allocation: a cap
     id built wrong would read as all zeros and silently drop out."""
-    full = read_morpho_vault(_replayed(name), Web3.to_checksum_address(vault))
-    degraded = read_morpho_vault(_without_events(name), Web3.to_checksum_address(vault))
+    full = read_morpho_vault(_replayed(name), to_checksum_address(vault))
+    degraded = read_morpho_vault(_without_events(name), to_checksum_address(vault))
 
     assert isinstance(full, VaultV2Info) and isinstance(degraded, VaultV2Info)
     allocated = {c.cap_id for c in full.caps if c.allocation}

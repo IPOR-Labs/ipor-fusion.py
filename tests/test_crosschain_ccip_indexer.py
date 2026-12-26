@@ -8,8 +8,7 @@ import pytest
 import requests
 from eth_abi import decode
 from eth_utils import function_signature_to_4byte_selector as selector
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.crosschain import (
     INDEXER_URLS,
@@ -21,9 +20,9 @@ from ipor_fusion.crosschain import (
 )
 from ipor_fusion.crosschain.ccip import indexer as indexer_module
 
-OFF_RAMP = Web3.to_checksum_address("0x99bf17a320a981710f9b53c0c0b27219c1121d8d")
-RESOLVER = Web3.to_checksum_address("0x2CaAfd3B4Cf606220580c885Bd2B448FB93dC03b")
-EXECUTOR = Web3.to_checksum_address("0x6608d995bbde874de5292bfd289643c88d176ed3")
+OFF_RAMP = to_checksum_address("0x99bf17a320a981710f9b53c0c0b27219c1121d8d")
+RESOLVER = to_checksum_address("0x2CaAfd3B4Cf606220580c885Bd2B448FB93dC03b")
+EXECUTOR = to_checksum_address("0x6608d995bbde874de5292bfd289643c88d176ed3")
 ENCODED = b"\x01" + bytes(range(60))
 MESSAGE_ID = keccak(ENCODED)
 CCV_DATA = bytes.fromhex("e9a05a20") + (2).to_bytes(2, "big") + b"\xab\xcd"

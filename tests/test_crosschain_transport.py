@@ -5,7 +5,6 @@ provider driving ``CrosschainSimulator.relay`` across two chains."""
 from __future__ import annotations
 
 from dataclasses import replace
-from unittest.mock import MagicMock
 
 import pytest
 from _crosschain import (
@@ -28,14 +27,14 @@ from _crosschain import (
     ccip_transport,
     stargate_transport,
 )
+from _simulate import SimulateNode, ok_result
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector, keccak
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from test_crosschain_encoding import (
     _packet_bytes,
     ccip_message_sent_log,
     encode_message_v1,
 )
-from web3 import Web3
 
 from ipor_fusion import SimulationRunError
 from ipor_fusion.core.contract import Call
@@ -618,8 +617,8 @@ class TestCcipTransport:
 
 CHAIN_A = ChainId(1)
 CHAIN_B = ChainId(2)
-RECEIVER = Web3.to_checksum_address("0x4444444444444444444444444444444444444444")
-SENDER = Web3.to_checksum_address("0x5555555555555555555555555555555555555555")
+RECEIVER = to_checksum_address("0x4444444444444444444444444444444444444444")
+SENDER = to_checksum_address("0x5555555555555555555555555555555555555555")
 
 
 class ScriptedTransport(CrosschainTransport):
@@ -680,35 +679,16 @@ def _message_log(dst: int, message_id: bytes) -> dict:
     }
 
 
-class ScriptedProvider:
-    """Answers eth_simulateV1 with canned logs per (chain, call index) and records payloads."""
+class ScriptedNode(SimulateNode):
+    """Answers each simulated call with canned logs per (chain, call index)."""
 
     def __init__(self, chain_id: int, script: dict[int, list[dict]]):
-        self.chain_id = chain_id
+        super().__init__()
+        self.chain = chain_id
         self.script = script
-        self.payloads: list = []
 
-    def make_request(self, method, params):
-        assert method == "eth_simulateV1"
-        self.payloads.append(params)
-        calls = [c for block in params[0]["blockStateCalls"] for c in block["calls"]]
-        results = [
-            {
-                "status": "0x1",
-                "returnData": "0x" + (32).to_bytes(32, "big").hex(),
-                "gasUsed": "0x5208",
-                "logs": self.script.get(i, []),
-            }
-            for i in range(len(calls))
-        ]
-        return {"result": [{"calls": results}]}
-
-
-def _web3(chain_id: int, script: dict[int, list[dict]]):
-    web3 = MagicMock()
-    web3.provider = ScriptedProvider(chain_id, script)
-    web3.eth.get_block.return_value = {"timestamp": 1_790_000_000}
-    return web3
+    def answer(self, index, _block, _call):
+        return ok_result(32, self.script.get(index, []))
 
 
 class TestCrosschainSimulator:
@@ -718,13 +698,11 @@ class TestCrosschainSimulator:
     def test_relay_round_trips_and_deduplicates(self, max_rounds, settles):
         m1, m2 = b"\x01" * 32, b"\x02" * 32
         # Chain A: its first call emits m1 -> B. Chain B: delivering m1 (its first call) emits m2 -> A.
-        web3_a = _web3(CHAIN_A, {0: [_message_log(CHAIN_B, m1)]})
-        web3_b = _web3(CHAIN_B, {0: [_message_log(CHAIN_A, m2)]})
+        rpc_a = ScriptedNode(CHAIN_A, {0: [_message_log(CHAIN_B, m1)]})
+        rpc_b = ScriptedNode(CHAIN_B, {0: [_message_log(CHAIN_A, m2)]})
         sim = CrosschainSimulator(ScriptedTransport())
-        chain_a = sim.add_chain(
-            CHAIN_A, web3_a, block=100, vault=RECEIVER, alpha=SENDER
-        )
-        sim.add_chain(CHAIN_B, web3_b, block=200)
+        chain_a = sim.add_chain(CHAIN_A, rpc_a, block=100, vault=RECEIVER, alpha=SENDER)
+        sim.add_chain(CHAIN_B, rpc_b, block=200)
         sim.fund_native(CHAIN_B, RECEIVER, 10**18)
         chain_a.add_call(Call(to=RECEIVER, data=b"\x00"), from_=SENDER, label="kick")
         probe = sim.observe(
@@ -751,13 +729,11 @@ class TestCrosschainSimulator:
         assert labels_a == ["kick", "probe", "deliver:02"]
         # Chain A ran twice (kick, then with the delivery); chain B once. Every
         # replay re-sent the full call list and the native override reached B.
-        assert len(web3_a.provider.payloads) == 2
-        assert len(web3_b.provider.payloads) == 1
-        overrides = web3_b.provider.payloads[0][0]["blockStateCalls"][0][
-            "stateOverrides"
-        ]
+        assert len(rpc_a.payloads) == 2
+        assert len(rpc_b.payloads) == 1
+        overrides = rpc_b.payloads[0][0]["blockStateCalls"][0]["stateOverrides"]
         assert overrides[RECEIVER] == {"balance": hex(10**18)}
-        (delivery,) = web3_b.provider.payloads[0][0]["blockStateCalls"][0]["calls"]
+        (delivery,) = rpc_b.payloads[0][0]["blockStateCalls"][0]["calls"]
         assert delivery["gas"] == hex(50_000)
         assert sim.results is results or dict(sim.results) == results
         assert (
@@ -767,34 +743,25 @@ class TestCrosschainSimulator:
     def test_relay_gives_up_on_endless_traffic(self):
         counter = iter(range(1, 100))
 
-        class Endless(ScriptedProvider):
-            def make_request(self, method, params):
-                n = next(counter)
-                self.script = {
-                    0: [
-                        _message_log(
-                            CHAIN_B if self.chain_id == CHAIN_A else CHAIN_A,
-                            bytes([n]) * 32,
-                        )
-                    ]
-                }
-                return super().make_request(method, params)
+        class Endless(ScriptedNode):
+            def answer(self, index, block, call):
+                target = CHAIN_B if self.chain == CHAIN_A else CHAIN_A
+                logs = [_message_log(target, bytes([next(counter)]) * 32)]
+                return ok_result(32, logs if index == 0 else ())
 
-        web3_a, web3_b = _web3(CHAIN_A, {}), _web3(CHAIN_B, {})
-        web3_a.provider = Endless(CHAIN_A, {})
-        web3_b.provider = Endless(CHAIN_B, {})
+        rpc_a, rpc_b = Endless(CHAIN_A, {}), Endless(CHAIN_B, {})
         sim = CrosschainSimulator(ScriptedTransport())
-        sim.add_chain(CHAIN_A, web3_a, block=100).add_call(
+        sim.add_chain(CHAIN_A, rpc_a, block=100).add_call(
             Call(to=RECEIVER, data=b""), from_=SENDER
         )
-        sim.add_chain(CHAIN_B, web3_b, block=200)
+        sim.add_chain(CHAIN_B, rpc_b, block=200)
         with pytest.raises(SimulationRunError, match="did not settle within 3 rounds"):
             sim.relay(max_rounds=3)
 
     def test_message_to_missing_chain_is_an_error(self):
-        web3_a = _web3(CHAIN_A, {0: [_message_log(CHAIN_B, b"\x09" * 32)]})
+        rpc_a = ScriptedNode(CHAIN_A, {0: [_message_log(CHAIN_B, b"\x09" * 32)]})
         sim = CrosschainSimulator(ScriptedTransport())
-        sim.add_chain(CHAIN_A, web3_a, block=100).add_call(
+        sim.add_chain(CHAIN_A, rpc_a, block=100).add_call(
             Call(to=RECEIVER, data=b""), from_=SENDER
         )
         with pytest.raises(ValueError, match="was not added to the simulator"):
@@ -803,12 +770,12 @@ class TestCrosschainSimulator:
     def test_add_chain_validation_and_empty_relay(self):
         sim = CrosschainSimulator(ScriptedTransport())
         with pytest.raises(ValueError, match="requires a numeric block pin"):
-            sim.add_chain(CHAIN_A, _web3(CHAIN_A, {}), block="latest")
+            sim.add_chain(CHAIN_A, ScriptedNode(CHAIN_A, {}), block="latest")
         with pytest.raises(ValueError, match="not configured on the transport"):
-            sim.add_chain(ChainId(3), _web3(3, {}), block=300)
-        sim.add_chain(CHAIN_A, _web3(CHAIN_A, {}), block=100)
+            sim.add_chain(ChainId(3), ScriptedNode(3, {}), block=300)
+        sim.add_chain(CHAIN_A, ScriptedNode(CHAIN_A, {}), block=100)
         with pytest.raises(ValueError, match="already added"):
-            sim.add_chain(CHAIN_A, _web3(CHAIN_A, {}), block=100)
+            sim.add_chain(CHAIN_A, ScriptedNode(CHAIN_A, {}), block=100)
         assert sim.chain(CHAIN_A).has_calls is False
         assert sim.relay(max_rounds=0) == {}
         sim.chain(CHAIN_A).add_call(Call(to=RECEIVER, data=b""), from_=SENDER)
@@ -863,44 +830,20 @@ class TestSyntheticTokenSource:
             "0x" + keccak(encode(["address", "uint256"], [STARGATE_EXECUTOR, 0])).hex()
         )
 
-        class TokenProvider(ScriptedProvider):
+        class TokenNode(SimulateNode):
             """USDC with its balances at slot 0; answers the slot probe."""
 
-            def make_request(self, method, params):
-                self.payloads.append(params)
-                results = []
-                for block in params[0]["blockStateCalls"]:
-                    diff = (
-                        block.get("stateOverrides", {})
-                        .get(BASE_USDC, {})
-                        .get("stateDiff", {})
-                    )
-                    for call in block["calls"]:
-                        value = 0
-                        if len(call["input"]) == 2 + 8 + 64:  # balanceOf(address)
-                            holder = Web3.to_checksum_address(
-                                "0x" + call["input"][-40:]
-                            )
-                            probe_key = (
-                                "0x"
-                                + keccak(
-                                    encode(["address", "uint256"], [holder, 0])
-                                ).hex()
-                            )
-                            value = int(diff.get(probe_key, "0x0"), 16)
-                        results.append(
-                            {
-                                "status": "0x1",
-                                "returnData": "0x" + value.to_bytes(32, "big").hex(),
-                                "gasUsed": "0x0",
-                                "logs": [],
-                            }
-                        )
-                return {"result": [{"calls": results}]}
+            def answer(self, _index, block, call):
+                if len(call["input"]) != 2 + 8 + 64:  # not balanceOf(address)
+                    return ok_result(0)
+                overrides = block.get("stateOverrides", {}).get(BASE_USDC, {})
+                holder = to_checksum_address("0x" + call["input"][-40:])
+                key = keccak(encode(["address", "uint256"], [holder, 0])).hex()
+                return ok_result(
+                    int(overrides.get("stateDiff", {}).get("0x" + key, "0x0"), 16)
+                )
 
-        web3 = MagicMock()
-        web3.provider = TokenProvider(BASE, {})
-        web3.eth.get_block.return_value = {"timestamp": 1_790_000_000}
+        rpc = TokenNode()
         transport = CcipTransport(
             [
                 CcipChain(
@@ -912,12 +855,12 @@ class TestSyntheticTokenSource:
                 )
             ]
         )
-        sim = CrosschainSimulator(transport).add_chain(BASE, web3, block=1)
+        sim = CrosschainSimulator(transport).add_chain(BASE, rpc, block=1)
         sim.next_block()
         sim.with_erc20_balance(BASE_USDC, STARGATE_EXECUTOR, 42, slot=0)
         sim.observe(Call(to=BASE_USDC, data=b"\x00" * 4, output_types=["uint256"]))
         sim.run()
-        entry = web3.provider.payloads[-1][0]["blockStateCalls"][0]
+        entry = rpc.payloads[-1][0]["blockStateCalls"][0]
         assert entry["stateOverrides"][BASE_USDC]["stateDiff"] == {
             synthetic_key: "0x" + (2**96).to_bytes(32, "big").hex(),
             second_holder_key: "0x" + (42).to_bytes(32, "big").hex(),

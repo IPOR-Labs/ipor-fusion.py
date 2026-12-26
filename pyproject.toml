@@ -33,18 +33,19 @@ classifiers = [
 ]
 dependencies = [
     "certifi>=2026.10.19",
-    "eth-account>=0.13,<1",
     "eth-typing>=6.0.0,<7",
     "eth-abi>=5.1.0,<6",
+    # The backend of `eth_utils.keccak`, which installs none itself.
+    "eth-hash[pycryptodome]>=0.7,<1",
     "eth-utils>=6.0.0,<7",
     "hexbytes>=1.2.0,<2",
     "requests>=2.31.0,<3",
     "urllib3>=1.21.1,<3",
-    "web3>=7.7.0,<8",
 ]
 
 [project.optional-dependencies]
 cli = ["click>=8.0,<9", "requests>=2.31.0,<3", "pydantic>=2.10,<3"]
+signer = ["eth-account>=0.13,<1"]
 mcp = ["mcp[cli]>=1.0,<2", "click>=8.0,<9", "requests>=2.31.0,<3", "pydantic>=2.10,<3"]
 
 [project.urls]
@@ -65,6 +66,9 @@ dev = [
     "ruff>=0.14,<1",
     "pyright==1.1.411",
     "hypothesis==6.170.15",
+    "packaging>=24.0",
+    # The reference `RpcClient` is tested against.
+    "web3>=7.7.0,<8",
 ]
 
 [tool.uv]
@@ -107,11 +111,11 @@ typeCheckingMode = "basic"
 # matches `uv run pyright`/CI without per-developer interpreter config.
 venvPath = "."
 venv = ".venv"
-# eth_*/web3 stub frictions:
+# Relaxed rules:
 #   reportPrivateImportUsage      — eth_utils.keccak / eth_abi.decode are public API
 #                                   but missing from the stubs' __all__.
-#   reportTypedDictNotRequiredAccess — web3 TxData["input"] is always present at
-#                                   runtime but typed NotRequired.
+#   reportTypedDictNotRequiredAccess — `TransactionParams` keys are all optional;
+#                                   the SDK reads the ones it has set or checked.
 reportPrivateImportUsage = false
 reportTypedDictNotRequiredAccess = false
 # A `# type: ignore` or `# pyright: ignore` that suppresses nothing is an error.
@@ -124,7 +128,7 @@ reportArgumentType = false
 # argument and leave no parameter or return partially unknown, so a bare
 # `tuple`, `list[dict]` or `Call` cannot reach a signature. The other
 # reportUnknown* rules stay off: what they still flag is isinstance narrowing
-# of JSON and the eth_abi/web3 stubs, which only casts would silence.
+# of JSON and the eth_abi stubs, which only casts would silence.
 executionEnvironments = [
   { root = "src", reportArgumentType = "error", reportMissingTypeArgument = "error", reportUnknownParameterType = "error" },
   { root = "examples", reportArgumentType = "error", reportMissingTypeArgument = "error", reportUnknownParameterType = "error" },
@@ -190,3 +194,4 @@ packages = ["src/ipor_fusion"]
 [tool.hatch.build.targets.wheel.force-include]
 "CHANGELOG.md" = "ipor_fusion/CHANGELOG.md"
 "MIGRATION_4.md" = "ipor_fusion/MIGRATION_4.md"
+"MIGRATION_5.md" = "ipor_fusion/MIGRATION_5.md"

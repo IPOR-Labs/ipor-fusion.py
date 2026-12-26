@@ -5,18 +5,18 @@ from typing import Literal, TypedDict
 from eth_abi import decode, encode
 from eth_abi.exceptions import InsufficientDataBytes
 from eth_typing import ChecksumAddress
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import LogReceipt, Timestamp
 
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.plasma_vault import PlasmaVault
+from ipor_fusion.core.rpc_types import RpcLog
 from ipor_fusion.errors import (
     ContractNotFoundError,
+    ContractRevertError,
     EmptyCallResultError,
     NotPlasmaVaultError,
     OwnerNotFoundError,
@@ -28,6 +28,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     RoleId,
     ScheduleId,
+    Timestamp,
 )
 
 
@@ -228,7 +229,7 @@ class AccessManager(ContractWrapper):
         """The id `schedule` and `get_schedule` use for ``caller`` calling
         ``target`` with ``data``, computed offline as the manager does."""
         return ScheduleId(
-            Web3.keccak(encode(["address", "address", "bytes"], [caller, target, data]))
+            keccak(encode(["address", "address", "bytes"], [caller, target, data]))
         )
 
     def schedule(
@@ -283,7 +284,7 @@ class AccessManager(ContractWrapper):
                 "read_call_plan does not plan calls on the access manager itself:"
                 " their authorization is function-specific"
             )
-        block = ctx.web3.eth.get_block(ctx.default_block)
+        block = ctx.rpc.get_block(ctx.default_block)
         ctx = ctx.at_block(block["number"])
         selector = bytes(call.data[:4])
         permission = self.can_call(caller, call.to, selector).call(ctx)
@@ -400,7 +401,7 @@ class AccessManager(ContractWrapper):
     def _resolve_role_accounts(
         self,
         ctx: Web3Context,
-        events: list[LogReceipt],
+        events: list[RpcLog],
         predicate: "Callable[[RoleId, ChecksumAddress], bool]",
     ) -> list[RoleAccount]:
         # A re-granted (role, account) emits multiple RoleGranted events; the
@@ -410,7 +411,7 @@ class AccessManager(ContractWrapper):
             (raw_role,) = decode(["uint64"], event["topics"][1])
             (raw_account,) = decode(["address"], event["topics"][2])
             role_id = RoleId(raw_role)
-            account = Web3.to_checksum_address(raw_account)
+            account = to_checksum_address(raw_account)
             if predicate(role_id, account):
                 candidates[(role_id, account)] = None
 
@@ -428,9 +429,9 @@ class AccessManager(ContractWrapper):
             if status.is_member
         ]
 
-    def _get_grant_role_events(self, ctx: Web3Context) -> list[LogReceipt]:
+    def _get_grant_role_events(self, ctx: Web3Context) -> list[RpcLog]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="RoleGranted(uint64,address,uint32,uint48,bool)")
+            keccak(text="RoleGranted(uint64,address,uint32,uint48,bool)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])
@@ -445,13 +446,13 @@ def resolve_access_manager(ctx: Web3Context, vault: ChecksumAddress) -> AccessMa
     of ctx.default_block), and NotPlasmaVaultError when the contract does not
     expose getAccessManagerAddress(): an empty eth_call return
     (EmptyCallResultError), return data too short to decode
-    (InsufficientDataBytes) or a revert (ContractLogicError).
+    (InsufficientDataBytes) or a revert (ContractRevertError).
     Provider/transport errors propagate unchanged.
     """
-    checksum = Web3.to_checksum_address(vault)
+    checksum = to_checksum_address(vault)
     # Same block as the eth_call below, or a pre-deployment pin would pass
     # this guard and get misdiagnosed as "not a vault".
-    code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
+    code = ctx.rpc.get_code(checksum, block=ctx.default_block)
     if code in {b"", b"\x00"}:
         block_note = (
             f" at block {ctx.default_block}" if ctx.default_block != "latest" else ""
@@ -465,7 +466,7 @@ def resolve_access_manager(ctx: Web3Context, vault: ChecksumAddress) -> AccessMa
             .get_access_manager_address()
             .call(ctx)
         )
-    except (EmptyCallResultError, InsufficientDataBytes, ContractLogicError) as exc:
+    except (EmptyCallResultError, InsufficientDataBytes, ContractRevertError) as exc:
         raise NotPlasmaVaultError(
             f"Address {checksum} on chain {ctx.chain_id} does not appear "
             f"to be a Plasma Vault."

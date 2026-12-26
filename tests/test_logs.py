@@ -8,8 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
-from web3 import Web3
-from web3.exceptions import Web3RPCError
+from eth_utils import to_checksum_address
 
 from ipor_fusion.chains import GET_LOGS_RANGE_HINTS
 from ipor_fusion.core import logs as logs_mod
@@ -19,9 +18,9 @@ from ipor_fusion.core.logs import (
     find_creation_block,
     get_logs_adaptive,
 )
-from ipor_fusion.errors import IporFusionError, LogScanError
+from ipor_fusion.errors import IporFusionError, LogScanError, RpcResponseError
 
-ADDRESS = Web3.to_checksum_address("0x" + "11" * 20)
+ADDRESS = to_checksum_address("0x" + "11" * 20)
 TOPICS: list[str | list[str]] = ["0x" + "aa" * 32]
 HEAD = 1_000
 CREATED = 600
@@ -31,12 +30,11 @@ EVENT_BLOCKS = [600, 601, 650, 777, 899, 900, 999, 1_000]
 Rejection = Callable[[int, int], Exception | None]
 
 
-class _FakeEth:
-    """`web3.eth` stand-in: code from CREATED on, one log per EVENT_BLOCKS
+class _FakeRpc:
+    """`RpcClient` stand-in: code from CREATED on, one log per EVENT_BLOCKS
     entry, and a pluggable rejection rule per requested range."""
 
     def __init__(self, reject: Rejection | None = None, created: int = CREATED):
-        self.block_number = HEAD
         self.created = created
         self.reject = reject or (lambda _low, _high: None)
         self.ranges: list[tuple[int, int]] = []
@@ -46,8 +44,8 @@ class _FakeEth:
     def get_logs(self, params: dict[str, Any]) -> list[dict[str, Any]]:
         low, high = params["fromBlock"], params["toBlock"]
         if high == "latest":
-            high = self.block_number
-        assert params["address"] == ADDRESS
+            high = HEAD
+        assert params["address"] == [ADDRESS]
         assert params["topics"] == TOPICS
         with self._lock:
             self.ranges.append((low, high))
@@ -56,23 +54,20 @@ class _FakeEth:
             raise error
         return [{"blockNumber": b} for b in EVENT_BLOCKS if low <= b <= high]
 
-    def get_code(self, address: str, block_identifier: int) -> bytes:
+    def get_code(self, address: str, block: int) -> bytes:
         self.code_reads += 1
-        return b"\x60\x80" if block_identifier >= self.created else b""
+        return b"\x60\x80" if block >= self.created else b""
+
+    def block_number(self) -> int:
+        return HEAD
 
     def get_block(self, block: Any) -> dict[str, int]:
         return {"number": HEAD - 5}
 
 
-def _web3(eth: _FakeEth) -> Any:
-    web3 = MagicMock()
-    web3.eth = eth
-    return web3
-
-
 def _cap(size: int, message: str) -> Rejection:
     def reject(low: int, high: int) -> Exception | None:
-        return Web3RPCError(message) if high - low + 1 > size else None
+        return RpcResponseError(message, -32000) if high - low + 1 > size else None
 
     return reject
 
@@ -105,84 +100,83 @@ def _no_sleep():
 
 class TestWholeRange:
     def test_one_request_when_the_provider_serves_the_whole_range(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert eth.ranges == [(0, HEAD)]
-        assert eth.code_reads == 0
+        assert rpc.ranges == [(0, HEAD)]
+        assert rpc.code_reads == 0
 
     def test_explicit_range_is_used_as_given(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 650, 900)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, 650, 900)
 
         assert _blocks(result) == [650, 777, 899, 900]
-        assert eth.ranges == [(650, 900)]
-        assert eth.code_reads == 0
+        assert rpc.ranges == [(650, 900)]
+        assert rpc.code_reads == 0
 
     def test_block_tag_resolves_through_get_block(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
-        get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 0, "finalized")
+        get_logs_adaptive(rpc, ADDRESS, TOPICS, 0, "finalized")
 
-        assert eth.ranges == [(0, HEAD - 5)]
+        assert rpc.ranges == [(0, HEAD - 5)]
 
     def test_cached_creation_after_the_range_is_empty(self):
-        eth = _FakeEth()
-        web3 = _web3(eth)
-        get_logs_adaptive(web3, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_000)
-        calls = len(eth.ranges)
+        rpc = _FakeRpc()
+        get_logs_adaptive(rpc, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_000)
+        calls = len(rpc.ranges)
 
         assert (
             get_logs_adaptive(
-                web3, ADDRESS, TOPICS, None, 500, chain_id=1, chunk_hint=10
+                rpc, ADDRESS, TOPICS, None, 500, chain_id=1, chunk_hint=10
             )
             == []
         )
-        assert len(eth.ranges) == calls
+        assert len(rpc.ranges) == calls
 
     def test_empty_explicit_range(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
-        assert get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 700, 600) == []
-        assert eth.ranges == []
+        assert get_logs_adaptive(rpc, ADDRESS, TOPICS, 700, 600) == []
+        assert rpc.ranges == []
 
 
 class TestRejectedRanges:
     def test_range_cap_pages_from_creation(self):
-        eth = _FakeEth(reject=_cap(100, "query exceeds max block range 100"))
+        rpc = _FakeRpc(reject=_cap(100, "query exceeds max block range 100"))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, max_workers=4)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, max_workers=4)
 
         assert _blocks(result) == EVENT_BLOCKS
-        accepted = [r for r in eth.ranges if r[1] - r[0] + 1 <= 100]
+        accepted = [r for r in rpc.ranges if r[1] - r[0] + 1 <= 100]
         assert all(low >= CREATED for low, _ in accepted)
         _assert_tiles(accepted, CREATED, HEAD)
         # whole range, then the cap read off the message: no halving steps
-        assert len(eth.ranges) - len(accepted) == 1
+        assert len(rpc.ranges) - len(accepted) == 1
 
     def test_alchemy_suggested_hex_range(self):
         message = (
             "You can make eth_getLogs requests with up to a 2K block range. "
             "Based on your parameters, this block range should work: [0x258, 0x2bb]"
         )
-        eth = _FakeEth(reject=_cap(100, message))
+        rpc = _FakeRpc(reject=_cap(100, message))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert max(high - low + 1 for low, high in eth.ranges[1:]) == 100
+        assert max(high - low + 1 for low, high in rpc.ranges[1:]) == 100
 
     def test_suggested_decimal_range(self):
         message = "query exceeds max results 20000, retry with the range 600-649"
-        eth = _FakeEth(reject=_cap(50, message))
+        rpc = _FakeRpc(reject=_cap(50, message))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert max(high - low + 1 for low, high in eth.ranges[1:]) == 50
+        assert max(high - low + 1 for low, high in rpc.ranges[1:]) == 50
 
     def test_proxy_reported_range_cap(self):
         message = str(
@@ -192,29 +186,29 @@ class TestRejectedRanges:
                 "data": {"details": {"requestRange": 401, "maxAllowedRange": 40}},
             }
         )
-        eth = _FakeEth(reject=_cap(40, message))
+        rpc = _FakeRpc(reject=_cap(40, message))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 600, 1_000)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, 600, 1_000)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert eth.ranges[1] == (600, 639)
+        assert rpc.ranges[1] == (600, 639)
 
     def test_unparsed_rejection_halves(self):
-        eth = _FakeEth(reject=_cap(30, "Response is too big"))
+        rpc = _FakeRpc(reject=_cap(30, "Response is too big"))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS)
 
         assert _blocks(result) == EVENT_BLOCKS
-        sizes = [high - low + 1 for low, high in eth.ranges]
+        sizes = [high - low + 1 for low, high in rpc.ranges]
         assert sizes[:3] == [HEAD + 1, HEAD - CREATED + 1, (HEAD - CREATED + 1) // 2]
 
     def test_suggestion_not_smaller_than_the_page_halves_instead(self):
-        eth = _FakeEth(reject=_cap(100, "max block range 5000"))
+        rpc = _FakeRpc(reject=_cap(100, "max block range 5000"))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 600, 1_000)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, 600, 1_000)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert eth.ranges[1] == (600, 799)
+        assert rpc.ranges[1] == (600, 799)
 
     def test_http_error_body_is_parsed(self):
         def reject(low: int, high: int) -> Exception | None:
@@ -228,12 +222,12 @@ class TestRejectedRanges:
             )
             return requests.HTTPError("400 Client Error for url: x", response=response)
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert len([r for r in eth.ranges if r[1] - r[0] + 1 > 100]) == 1
+        assert len([r for r in rpc.ranges if r[1] - r[0] + 1 > 100]) == 1
 
     def test_read_timeout_splits_the_range(self):
         def reject(low: int, high: int) -> Exception | None:
@@ -241,141 +235,140 @@ class TestRejectedRanges:
                 return requests.ReadTimeout("read timed out")
             return None
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
-        assert _blocks(get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)) == EVENT_BLOCKS
+        assert _blocks(get_logs_adaptive(rpc, ADDRESS, TOPICS)) == EVENT_BLOCKS
 
 
 class TestChunkHint:
     def test_hint_skips_the_whole_range_attempt(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, chunk_hint=100)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, chunk_hint=100)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert eth.ranges[0] == (CREATED, CREATED + 99)
-        assert all(high - low + 1 <= 100 for low, high in eth.ranges)
-        _assert_tiles(eth.ranges, CREATED, HEAD)
+        assert rpc.ranges[0] == (CREATED, CREATED + 99)
+        assert all(high - low + 1 <= 100 for low, high in rpc.ranges)
+        _assert_tiles(rpc.ranges, CREATED, HEAD)
 
 
 class TestCreationBlock:
     def test_binary_search(self):
-        eth = _FakeEth(created=437)
+        rpc = _FakeRpc(created=437)
 
-        assert find_creation_block(_web3(eth), ADDRESS, HEAD) == 437
+        assert find_creation_block(rpc, ADDRESS, HEAD) == 437
 
     def test_no_code_at_the_bound(self):
-        assert find_creation_block(_web3(_FakeEth()), ADDRESS, 10) is None
+        assert find_creation_block(_FakeRpc(), ADDRESS, 10) is None
 
     def test_cached_per_chain_and_address(self):
-        eth = _FakeEth()
-        web3 = _web3(eth)
+        rpc = _FakeRpc()
 
-        get_logs_adaptive(web3, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_000)
-        reads = eth.code_reads
-        get_logs_adaptive(web3, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_000)
+        get_logs_adaptive(rpc, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_000)
+        reads = rpc.code_reads
+        get_logs_adaptive(rpc, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_000)
 
         assert reads > 0
-        assert eth.code_reads == reads
+        assert rpc.code_reads == reads
 
     def test_no_code_is_not_cached(self):
-        eth = _FakeEth(created=HEAD + 1)
-        web3 = _web3(eth)
+        rpc = _FakeRpc(created=HEAD + 1)
 
-        get_logs_adaptive(web3, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_001)
+        get_logs_adaptive(rpc, ADDRESS, TOPICS, chain_id=1, chunk_hint=1_001)
 
-        assert eth.ranges[0] == (0, HEAD)
+        assert rpc.ranges[0] == (0, HEAD)
         assert logs_mod._creation_blocks == {}
 
     def test_unavailable_history_scans_from_genesis(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
-        def no_history(address: str, block_identifier: int) -> bytes:
-            raise Web3RPCError("missing trie node")
+        def no_history(address: str, block: int) -> bytes:
+            raise RpcResponseError("missing trie node", -32000)
 
-        eth.get_code = no_history
+        rpc.get_code = no_history
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, chunk_hint=500)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, chunk_hint=500)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert eth.ranges[0] == (0, 499)
+        assert rpc.ranges[0] == (0, 499)
 
 
 class TestNoPartialResults:
     def test_single_block_rejection_raises(self):
         def reject(low: int, high: int) -> Exception | None:
-            return Web3RPCError("boom") if low <= 777 <= high else None
+            return RpcResponseError("boom", -32000) if low <= 777 <= high else None
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
         with pytest.raises(LogScanError, match="rejected block 777") as info:
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, chunk_hint=50)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, chunk_hint=50)
 
         assert info.value.address == ADDRESS
         assert info.value.from_block == 777
 
     def test_failure_on_the_first_page_raises(self):
-        eth = _FakeEth(reject=lambda _low, _high: Web3RPCError("nope"))
+        rpc = _FakeRpc(reject=lambda _low, _high: RpcResponseError("nope", -32000))
 
         with pytest.raises(LogScanError):
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 990, 1_000)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, 990, 1_000)
 
     def test_time_budget_raises(self):
-        eth = _FakeEth()
+        rpc = _FakeRpc()
 
         with pytest.raises(LogScanError, match="timed out after 0s"):
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, timeout_s=0)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, timeout_s=0)
 
     def test_request_budget_refuses_up_front(self):
-        eth = _FakeEth(reject=_cap(10, "query exceeds max block range 10"))
+        rpc = _FakeRpc(reject=_cap(10, "query exceeds max block range 10"))
 
         with pytest.raises(LogScanError, match="over the budget of 20"):
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, max_requests=20)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, max_requests=20)
 
         # whole range, then the first page; the other 40 pages never sent
-        assert len(eth.ranges) == 2
+        assert len(rpc.ranges) == 2
 
     def test_request_budget_counts_retries_and_splits(self):
-        eth = _FakeEth(reject=_cap(10, "Response is too big"))
+        rpc = _FakeRpc(reject=_cap(10, "Response is too big"))
 
         with pytest.raises(LogScanError, match="budget of 5 spent"):
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, max_requests=5)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, max_requests=5)
 
-        assert len(eth.ranges) == 5
+        assert len(rpc.ranges) == 5
 
     def test_unbounded_budget(self):
-        eth = _FakeEth(reject=_cap(1, "max block range 1"))
+        rpc = _FakeRpc(reject=_cap(1, "max block range 1"))
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, max_requests=None)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS, max_requests=None)
 
         assert _blocks(result) == EVENT_BLOCKS
 
     def test_pages_are_capped(self):
-        eth = _FakeEth(reject=lambda _l, _h: None)
-        eth.block_number = 3_500_000
+        rpc = _FakeRpc(reject=lambda _l, _h: None)
         with patch.object(logs_mod, "MAX_LOG_PAGE_BLOCKS", 1_000_000):
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 0, 3_500_000)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, 0, 3_500_000)
 
-        assert max(high - low + 1 for low, high in eth.ranges) == 1_000_000
+        assert max(high - low + 1 for low, high in rpc.ranges) == 1_000_000
 
     def test_unexpected_errors_propagate(self):
         def reject(low: int, high: int) -> Exception | None:
             return KeyError("bug") if low > CREATED else None
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
         with pytest.raises(KeyError):
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, chunk_hint=100)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, chunk_hint=100)
 
     @pytest.mark.parametrize(
         "quoted",
         ["https://rpc.example/v2/SECRETKEY", "/v2/SECRETKEY?apikey=SECRETKEY"],
     )
     def test_error_names_no_provider_url(self, quoted):
-        eth = _FakeEth(reject=lambda _l, _h: Web3RPCError(f"bad for url: {quoted}"))
+        rpc = _FakeRpc(
+            reject=lambda _l, _h: RpcResponseError(f"bad for url: {quoted}", -32000)
+        )
 
         with pytest.raises(LogScanError) as info:
-            get_logs_adaptive(_web3(eth), ADDRESS, TOPICS, 999, 1_000)
+            get_logs_adaptive(rpc, ADDRESS, TOPICS, 999, 1_000)
 
         assert "SECRETKEY" not in str(info.value)
 
@@ -395,9 +388,7 @@ class TestNoPartialResults:
             return None
 
         with pytest.raises(LogScanError) as info:
-            get_logs_adaptive(
-                _web3(_FakeEth(reject=reject)), ADDRESS, TOPICS, 999, 1_000
-            )
+            get_logs_adaptive(_FakeRpc(reject=reject), ADDRESS, TOPICS, 999, 1_000)
 
         assert "SECRETKEY" not in str(info.value)
 
@@ -411,14 +402,18 @@ class TestTransientErrors:
 
         def reject(low: int, high: int) -> Exception | None:
             attempts["n"] += 1
-            return Web3RPCError("429 Too Many Requests") if attempts["n"] <= 2 else None
+            return (
+                RpcResponseError("429 Too Many Requests", -32000)
+                if attempts["n"] <= 2
+                else None
+            )
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
-        result = get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)
+        result = get_logs_adaptive(rpc, ADDRESS, TOPICS)
 
         assert _blocks(result) == EVENT_BLOCKS
-        assert eth.ranges == [(0, HEAD)] * 3
+        assert rpc.ranges == [(0, HEAD)] * 3
 
     def test_connection_drop_retries(self):
         attempts = {"n": 0}
@@ -427,10 +422,10 @@ class TestTransientErrors:
             attempts["n"] += 1
             return requests.ConnectionError("reset") if attempts["n"] == 1 else None
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
-        assert _blocks(get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)) == EVENT_BLOCKS
-        assert eth.ranges == [(0, HEAD)] * 2
+        assert _blocks(get_logs_adaptive(rpc, ADDRESS, TOPICS)) == EVENT_BLOCKS
+        assert rpc.ranges == [(0, HEAD)] * 2
 
     def test_http_503_retries(self):
         attempts = {"n": 0}
@@ -443,15 +438,15 @@ class TestTransientErrors:
             response.status_code = 503
             return requests.HTTPError("503", response=response)
 
-        eth = _FakeEth(reject=reject)
+        rpc = _FakeRpc(reject=reject)
 
-        assert _blocks(get_logs_adaptive(_web3(eth), ADDRESS, TOPICS)) == EVENT_BLOCKS
+        assert _blocks(get_logs_adaptive(rpc, ADDRESS, TOPICS)) == EVENT_BLOCKS
 
 
 class TestWeb3Context:
     def test_get_logs_passes_chain_hint_and_budget(self):
-        web3 = MagicMock()
-        ctx = Web3Context(web3, chain_id=130, log_scan_timeout_s=12.0)
+        rpc = MagicMock()
+        ctx = Web3Context(rpc, chain_id=130, log_scan_timeout_s=12.0)
 
         with patch(
             "ipor_fusion.core.context.get_logs_adaptive", return_value=[]
@@ -459,7 +454,7 @@ class TestWeb3Context:
             ctx.get_logs(ADDRESS, TOPICS, to_block=900)
 
         scan.assert_called_once_with(
-            web3,
+            rpc,
             ADDRESS,
             TOPICS,
             None,
@@ -481,12 +476,8 @@ class TestWeb3Context:
         assert scan.call_args.kwargs["chunk_hint"] is None
 
     def test_from_url_passes_the_log_scan_timeout(self):
-        with (
-            patch.object(Web3, "HTTPProvider") as provider,
-            patch("ipor_fusion.core.context.Web3") as web3_cls,
-        ):
-            web3_cls.HTTPProvider = provider
-            web3_cls.return_value.eth.chain_id = 1
+        with patch("ipor_fusion.core.context.RpcClient") as rpc_cls:
+            rpc_cls.return_value.chain_id.return_value = 1
             ctx = Web3Context.from_url("https://rpc.example", log_scan_timeout_s=5)
 
         assert ctx.log_scan_timeout_s == 5

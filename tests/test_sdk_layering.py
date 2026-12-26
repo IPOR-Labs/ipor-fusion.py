@@ -95,3 +95,39 @@ def test_core_imports_neither_fuses_nor_crosschain(path: Path) -> None:
         if name.startswith(("ipor_fusion.fuses", "ipor_fusion.crosschain"))
     ]
     assert not offenders, f"core/{path.name} imports {offenders}"
+
+
+def _imported_packages(source: str) -> set[str]:
+    """Top-level packages ``source`` imports, wherever in the file."""
+    names: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            names.append(node.module or "")
+        elif isinstance(node, ast.Import):
+            names.extend(alias.name for alias in node.names)
+    return {name.split(".")[0] for name in names}
+
+
+def test_the_sdk_does_not_import_web3() -> None:
+    """`RpcClient` is the transport; web3 is only what the tests compare it with."""
+    root = Path(core_pkg.__file__).parent.parent
+    sources = list(root.rglob("*.py"))
+    assert sources
+    offenders = [
+        path.relative_to(root).as_posix()
+        for path in sources
+        if "web3" in _imported_packages(path.read_text())
+    ]
+    assert offenders == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import web3",
+        "from web3.types import Wei",
+        "def f():\n    import web3.exceptions as e",
+    ],
+)
+def test_the_web3_check_sees_every_form_of_import(source: str) -> None:
+    assert "web3" in _imported_packages(source)

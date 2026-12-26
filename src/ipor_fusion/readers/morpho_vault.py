@@ -21,7 +21,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.multicall import BatchValue, Multicall3
@@ -57,7 +56,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     vault_logs,
 )
 from ipor_fusion.readers.morpho_vault_v2 import read_pinned_vault_v2, read_vault_v2
-from ipor_fusion.types import ZERO_ADDRESS, Amount, MorphoBlueMarketId
+from ipor_fusion.types import ZERO_ADDRESS, Amount, MorphoBlueMarketId, Timestamp
 
 __all__ = ["read_meta_morpho_v1", "read_morpho_vault", "read_vault_v2"]
 

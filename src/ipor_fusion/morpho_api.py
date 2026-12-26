@@ -21,9 +21,7 @@ from urllib.request import Request, urlopen
 
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
-from web3.types import Timestamp
+from eth_utils import is_address, keccak, to_checksum_address
 
 from ipor_fusion.errors import MorphoApiError
 from ipor_fusion.types import (
@@ -31,6 +29,7 @@ from ipor_fusion.types import (
     ChainId,
     Decimals,
     MorphoBlueMarketId,
+    Timestamp,
     parse_morpho_market_id,
 )
 
@@ -41,37 +40,37 @@ MORPHO_API_URL = "https://blue-api.morpho.org/graphql"
 # this contract — the vault must have granted it the ALLOCATOR_ROLE for
 # public reallocation to actually go through.
 PUBLIC_ALLOCATOR_ADDRESSES: dict[ChainId, ChecksumAddress] = {
-    ChainId(1): Web3.to_checksum_address(
+    ChainId(1): to_checksum_address(
         "0xfd32fA2ca22c76dD6E550706Ad913FC6CE91c75D"
     ),  # Ethereum
-    ChainId(10): Web3.to_checksum_address(
+    ChainId(10): to_checksum_address(
         "0x0d68a97324E602E02799CD83B42D337207B40658"
     ),  # OP Mainnet
-    ChainId(137): Web3.to_checksum_address(
+    ChainId(137): to_checksum_address(
         "0xfac15aff53ADd2ff80C2962127C434E8615Df0d3"
     ),  # Polygon
-    ChainId(8453): Web3.to_checksum_address(
+    ChainId(8453): to_checksum_address(
         "0xA090dD1a701408Df1d4d0B85b716c87565f90467"
     ),  # Base
-    ChainId(42161): Web3.to_checksum_address(
+    ChainId(42161): to_checksum_address(
         "0x769583Af5e9D03589F159EbEC31Cc2c23E8C355E"
     ),  # Arbitrum One
-    ChainId(130): Web3.to_checksum_address(
+    ChainId(130): to_checksum_address(
         "0xB0c9a107fA17c779B3378210A7a593e88938C7C9"
     ),  # Unichain
-    ChainId(480): Web3.to_checksum_address(
+    ChainId(480): to_checksum_address(
         "0xef9889B4e443DEd35FA0Bd060f2104Cca94e6A43"
     ),  # World Chain
-    ChainId(143): Web3.to_checksum_address(
+    ChainId(143): to_checksum_address(
         "0xfd70575B732F9482F4197FE1075492e114E97302"
     ),  # Monad
-    ChainId(999): Web3.to_checksum_address(
+    ChainId(999): to_checksum_address(
         "0x517505be22D9068687334e69ae7a02fC77edf4Fc"
     ),  # HyperEVM
-    ChainId(988): Web3.to_checksum_address(
+    ChainId(988): to_checksum_address(
         "0xbCB063D4B6D479b209C186e462828CBACaC82DbE"
     ),  # Stable
-    ChainId(747474): Web3.to_checksum_address(
+    ChainId(747474): to_checksum_address(
         "0x39EB6Da5e88194C82B13491Df2e8B3E213eD2412"
     ),  # Katana
 }
@@ -544,7 +543,7 @@ def fetch_vault(
         FutureWarning,
         stacklevel=2,
     )
-    address = Web3.to_checksum_address(address)
+    address = to_checksum_address(address)
     v2_body = _post_query(
         _VAULT_V2_QUERY, {"address": address, "chainId": chain_id}, timeout
     )
@@ -739,18 +738,18 @@ def _decode_market_v1_id_data(
         decoded_list[6],
     )
     return (
-        Web3.to_checksum_address(loan),
-        Web3.to_checksum_address(collat),
-        Web3.to_checksum_address(oracle),
-        Web3.to_checksum_address(irm),
+        to_checksum_address(loan),
+        to_checksum_address(collat),
+        to_checksum_address(oracle),
+        to_checksum_address(irm),
         int(lltv),
     )
 
 
 def _api_address(value: object) -> ChecksumAddress:
-    if not isinstance(value, str) or not Web3.is_address(value):
+    if not isinstance(value, str) or not is_address(value):
         raise MorphoApiError(f"Morpho API returned an invalid address: {value!r}")
-    return Web3.to_checksum_address(value)
+    return to_checksum_address(value)
 
 
 def _api_optional_address(value: object) -> ChecksumAddress | None:
