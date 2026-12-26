@@ -15,8 +15,7 @@ from dataclasses import dataclass
 
 import requests
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.core.contract import Call
 from ipor_fusion.crosschain.ccip.chainlink import CcipOffRamp
@@ -104,7 +103,7 @@ def _object(value: object, what: str) -> Mapping[str, object]:
 def _address(value: object) -> ChecksumAddress:
     if not isinstance(value, str):
         raise TypeError(f"not an address: {value!r}")
-    return Web3.to_checksum_address(value)
+    return to_checksum_address(value)
 
 
 def _parse_answer(

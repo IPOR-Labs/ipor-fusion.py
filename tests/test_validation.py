@@ -18,10 +18,9 @@ import pytest
 from _multicall import multicall_aware
 from _validation import holding, validate
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hypothesis import given
 from hypothesis import strategies as st
-from web3 import Web3
 from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion import (
@@ -54,7 +53,7 @@ from ipor_fusion.vault_erc20 import (
 
 
 def _addr(suffix: str) -> str:
-    return Web3.to_checksum_address("0x" + suffix.rjust(40, "0"))
+    return to_checksum_address("0x" + suffix.rjust(40, "0"))
 
 
 VAULT = _addr("1111")
@@ -759,7 +758,7 @@ class _Chain:
         self.symbol_reads = 0
 
     def handle(self, to: str, data: bytes) -> bytes:
-        to = Web3.to_checksum_address(to)
+        to = to_checksum_address(to)
         selector, args = data[:4], data[4:]
         if selector == _selector("symbol()"):
             self.symbol_reads += 1
@@ -771,7 +770,7 @@ class _Chain:
             return encode(["uint256"], [shares])
         if to == ORACLE and selector == _selector("getAssetPrice(address)"):
             (token,) = decode(["address"], args)
-            if (price := self.prices.get(Web3.to_checksum_address(token))) is None:
+            if (price := self.prices.get(to_checksum_address(token))) is None:
                 raise ContractLogicError("no price")
             return encode(["uint256", "uint256"], [price, 18])
         if selector == _selector("decimals()") and to in self.balances:

@@ -13,8 +13,7 @@ from _validation import holding, validate
 from click.testing import CliRunner
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion import vault_data, vault_erc20
@@ -100,7 +99,7 @@ from ipor_fusion.vault_reads import _safe_call
 
 VALID_ADDR_LOWER = "0x" + "ab" * 20
 VALID_ADDR_UPPER = "0x" + "AB" * 20
-VALID_CHECKSUM = Web3.to_checksum_address("0x" + "ab" * 20)
+VALID_CHECKSUM = to_checksum_address("0x" + "ab" * 20)
 
 
 def _convert_via_cli(raw_value: str) -> str:
@@ -130,7 +129,7 @@ class TestAddressType:
         assert ADDRESS.convert("ab" * 20, None, None) == VALID_CHECKSUM
 
     def test_valid_checksum_address(self):
-        checksum = Web3.to_checksum_address("0x" + "1a2b3c4d5e" * 4)
+        checksum = to_checksum_address("0x" + "1a2b3c4d5e" * 4)
         assert ADDRESS.convert(checksum, None, None) == checksum
 
     @pytest.mark.parametrize(
@@ -145,7 +144,7 @@ class TestAddressType:
         assert _convert_via_cli(raw) == VALID_CHECKSUM
 
     def test_bad_checksum_mixed_case(self):
-        good = str(Web3.to_checksum_address("0x" + "1a2b3c4d5e" * 4))
+        good = str(to_checksum_address("0x" + "1a2b3c4d5e" * 4))
         bad = miscased(good)
         runner = CliRunner()
 
@@ -1662,9 +1661,9 @@ class TestHealthCheckLendingIntegration:
 # ── Lending Position Breakdown ─────────────────────────────────────────
 
 
-_VAULT_ADDR = Web3.to_checksum_address("0x" + "11" * 20)
-_TOKEN_USDC = Web3.to_checksum_address("0x" + "22" * 20)
-_TOKEN_WETH = Web3.to_checksum_address("0x" + "33" * 20)
+_VAULT_ADDR = to_checksum_address("0x" + "11" * 20)
+_TOKEN_USDC = to_checksum_address("0x" + "22" * 20)
+_TOKEN_WETH = to_checksum_address("0x" + "33" * 20)
 
 
 def _morpho_breakdown(market_id: str = "ab" * 32):
@@ -1681,9 +1680,9 @@ def _morpho_breakdown(market_id: str = "ab" * 32):
 def _aave_breakdown(asset=_TOKEN_USDC, supply=0, variable_debt=0, stable_debt=0):
     return AaveV3PositionBreakdown(
         asset=asset,
-        a_token=Web3.to_checksum_address("0x" + "44" * 20),
-        variable_debt_token=Web3.to_checksum_address("0x" + "55" * 20),
-        stable_debt_token=Web3.to_checksum_address("0x" + "66" * 20),
+        a_token=to_checksum_address("0x" + "44" * 20),
+        variable_debt_token=to_checksum_address("0x" + "55" * 20),
+        stable_debt_token=to_checksum_address("0x" + "66" * 20),
         supply=Amount(supply),
         variable_debt=Amount(variable_debt),
         stable_debt=Amount(stable_debt),
@@ -1885,7 +1884,7 @@ class TestFetcherCollectors:
         addr_bytes = bytes(12) + bytes.fromhex("22" * 20)
         out = _collect_aave_substrate_assets({1: [addr_bytes]})
         assert 1 in out
-        assert out[1] == [Web3.to_checksum_address("0x" + "22" * 20)]
+        assert out[1] == [to_checksum_address("0x" + "22" * 20)]
 
     def test_collect_aave_substrate_assets_filters_non_aave(self):
         addr_bytes = bytes(12) + bytes.fromhex("22" * 20)
@@ -1894,18 +1893,18 @@ class TestFetcherCollectors:
 
 
 _AAVE_POOLS = {
-    IporFusionMarkets.AAVE_V3: Web3.to_checksum_address("0x" + "a1" * 20),
-    IporFusionMarkets.AAVE_V3_LIDO: Web3.to_checksum_address("0x" + "a2" * 20),
-    IporFusionMarkets.SPARK_LEND: Web3.to_checksum_address("0x" + "a3" * 20),
+    IporFusionMarkets.AAVE_V3: to_checksum_address("0x" + "a1" * 20),
+    IporFusionMarkets.AAVE_V3_LIDO: to_checksum_address("0x" + "a2" * 20),
+    IporFusionMarkets.SPARK_LEND: to_checksum_address("0x" + "a3" * 20),
 }
 
 
 class TestFetchAavePools:
     _FUSES = {
-        IporFusionMarkets.AAVE_V3: Web3.to_checksum_address("0x" + "f1" * 20),
-        IporFusionMarkets.AAVE_V3_LIDO: Web3.to_checksum_address("0x" + "f2" * 20),
-        IporFusionMarkets.SPARK_LEND: Web3.to_checksum_address("0x" + "f3" * 20),
-        IporFusionMarkets.MORPHO: Web3.to_checksum_address("0x" + "f4" * 20),
+        IporFusionMarkets.AAVE_V3: to_checksum_address("0x" + "f1" * 20),
+        IporFusionMarkets.AAVE_V3_LIDO: to_checksum_address("0x" + "f2" * 20),
+        IporFusionMarkets.SPARK_LEND: to_checksum_address("0x" + "f3" * 20),
+        IporFusionMarkets.MORPHO: to_checksum_address("0x" + "f4" * 20),
     }
 
     def _balance_fuses(self) -> list[BalanceFuse]:
@@ -1923,7 +1922,7 @@ class TestFetchAavePools:
         """Each Aave fuse names its own provider; each provider answers with
         its market's pool. `bad_fuses` overrides a fuse's getter response."""
         provider_of = {
-            fuse: Web3.to_checksum_address("0x" + "e" * 39 + str(i))
+            fuse: to_checksum_address("0x" + "e" * 39 + str(i))
             for i, fuse in enumerate(self._FUSES.values())
         }
         pool_of = {
@@ -2142,11 +2141,11 @@ class TestBreakdownTokenPrices:
         ctx.call.assert_not_called()
 
     def test_fetch_prices_keys_lowercase_and_skips_unknown(self):
-        oracle_addr = Web3.to_checksum_address("0x" + "0c" * 20)
+        oracle_addr = to_checksum_address("0x" + "0c" * 20)
 
         def handler(_to: str, data: bytes) -> bytes:
             (asset,) = decode(["address"], data[4:])
-            if Web3.to_checksum_address(asset) == _TOKEN_WETH:
+            if to_checksum_address(asset) == _TOKEN_WETH:
                 raise ContractLogicError("no source")
             return encode(["uint256", "uint256"], [123456, 2])
 

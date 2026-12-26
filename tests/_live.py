@@ -14,6 +14,7 @@ from typing import NoReturn
 
 import pytest
 from _rpc_cache import TRANSPORT_ERRORS, with_cache
+from eth_utils import to_checksum_address
 from web3 import Web3
 
 from ipor_fusion import Web3Context
@@ -97,7 +98,7 @@ def archive_context(env_var: str, block: int, contract: str) -> Web3Context:
     failure: str | None = None
     try:
         ctx = Web3Context.from_url(url)
-        code = ctx.web3.eth.get_code(Web3.to_checksum_address(contract), block)
+        code = ctx.web3.eth.get_code(to_checksum_address(contract), block)
     except TRANSPORT_ERRORS as exc:
         failure = type(exc).__name__
     if failure is not None:

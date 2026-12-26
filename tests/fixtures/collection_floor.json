@@ -253,12 +253,32 @@
       "test_no_key_survives_in_text"
     ]
   },
+  "tests/test_rpc_differential.py": {
+    "min_items": 28,
+    "functions": [
+      "test_a_long_extra_data_stays_in_its_field",
+      "test_a_posted_transaction_is_sent_alike",
+      "test_a_refusal_is_classed_alike",
+      "test_a_revert_is_a_revert_to_both",
+      "test_an_absent_block_or_transaction_is_not_found_to_both",
+      "test_blocks_decode_alike",
+      "test_calls_are_sent_and_decoded_alike",
+      "test_deviations_from_web3",
+      "test_logs_decode_alike",
+      "test_only_a_method_that_runs_code_reverts",
+      "test_quantities_decode_alike",
+      "test_receipts_decode_alike",
+      "test_state_reads_decode_alike",
+      "test_transactions_decode_alike"
+    ]
+  },
   "tests/test_sdk_layering.py": {
-    "min_items": 23,
+    "min_items": 24,
     "functions": [
       "test_core_imports_neither_fuses_nor_crosschain",
       "test_core_modules_import_without_the_cli_layer",
-      "test_mcp_server_loads_only_the_cli_config"
+      "test_mcp_server_loads_only_the_cli_config",
+      "test_web3_is_only_the_transport"
     ]
   },
   "tests/test_solidity_mirrors.py": {

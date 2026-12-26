@@ -8,7 +8,7 @@ import time
 
 from eth_account import Account
 from eth_typing import ChecksumAddress, HexStr
-from eth_utils import encode_hex
+from eth_utils import encode_hex, to_checksum_address
 from hexbytes import HexBytes
 from requests import ConnectionError as RequestsConnectionError
 from requests import ConnectTimeout, HTTPError, Timeout
@@ -203,7 +203,7 @@ class Web3Context:
             self._signer = signer
         elif private_key:
             account = Account.from_key(private_key)
-            self._signer = Web3.to_checksum_address(account.address)
+            self._signer = to_checksum_address(account.address)
 
     @property
     def web3(self) -> Web3:

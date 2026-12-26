@@ -24,9 +24,8 @@ from _golden import assert_golden, mcp_tool_text
 from _multicall import multicall_aware
 from click.testing import CliRunner
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from pydantic import BaseModel
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cache import NullCache
@@ -73,7 +72,7 @@ def _selector(signature: str) -> bytes:
 
 def _morpho_blue(to: str, data: bytes) -> bytes:
     """The Morpho Blue singleton and the market's IRM, at the recorded state."""
-    to = Web3.to_checksum_address(to)
+    to = to_checksum_address(to)
     selector = bytes(data[:4])
     if to == morpho_blue_address(CHAIN):
         if selector == _selector("idToMarketParams(bytes32)"):

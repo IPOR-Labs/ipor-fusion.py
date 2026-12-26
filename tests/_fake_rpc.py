@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from _multicall import multicall_aware
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError
 from web3.providers import BaseProvider
 from web3.types import RPCEndpoint, RPCResponse
@@ -39,7 +39,7 @@ class FakeRpc(BaseProvider):
         self._timestamp = timestamp
         self._call = multicall_aware(handler)
         self._storage = {
-            (Web3.to_checksum_address(address), slot): value
+            (to_checksum_address(address), slot): value
             for (address, slot), value in (storage or {}).items()
         }
         self.methods: list[str] = []
@@ -74,7 +74,7 @@ class FakeRpc(BaseProvider):
             return "0x" + bytes(self._call(str(tx["to"]), data)).hex()
         if method == "eth_getStorageAt":
             address, slot, _block = params
-            key = (Web3.to_checksum_address(str(address)), int(str(slot), 16))
+            key = (to_checksum_address(str(address)), int(str(slot), 16))
             return "0x" + self._storage.get(key, bytes(32)).rjust(32, b"\0").hex()
         if method == "eth_getCode":
             return "0x6080"

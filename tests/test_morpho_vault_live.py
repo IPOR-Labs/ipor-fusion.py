@@ -31,8 +31,7 @@ from functools import cache
 import pytest
 from _live import provider_url
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector, keccak
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from web3.exceptions import ContractLogicError
 from web3.types import Timestamp
 
@@ -158,8 +157,8 @@ def _ctx(chain: tuple[str, int]) -> Web3Context:
 
 def _confirms(ctx: Web3Context, vault: str, getter: str, account: str) -> bool:
     return (
-        MorphoVaultContract(Web3.to_checksum_address(vault))
-        .has_role(getter, Web3.to_checksum_address(account))
+        MorphoVaultContract(to_checksum_address(vault))
+        .has_role(getter, to_checksum_address(account))
         .call(ctx)
     )
 
@@ -206,7 +205,7 @@ def test_a_metamorpho_v1_matches_what_it_reports(
     chain: tuple[str, int], address: str
 ) -> None:
     ctx = _ctx(chain)
-    vault_address = Web3.to_checksum_address(address)
+    vault_address = to_checksum_address(address)
     info = read_morpho_vault(ctx, vault_address)
 
     assert isinstance(info, VaultV1Info)
@@ -235,7 +234,7 @@ def test_interest_is_accrued_as_morpho_blue_accrues_it(
     chain: tuple[str, int], address: str
 ) -> None:
     ctx = _ctx(chain)
-    vault = MorphoVaultContract(Web3.to_checksum_address(address))
+    vault = MorphoVaultContract(to_checksum_address(address))
     morpho = vault.address_of("MORPHO").call(ctx)
     reader = MorphoReader(morpho)
     now = Timestamp(ctx.get_block()["timestamp"])
@@ -261,7 +260,7 @@ def test_a_vault_v2_matches_what_it_reports(
     chain: tuple[str, int], address: str, adapter_type: str
 ) -> None:
     ctx = _ctx(chain)
-    info = read_morpho_vault(ctx, Web3.to_checksum_address(address))
+    info = read_morpho_vault(ctx, to_checksum_address(address))
 
     assert isinstance(info, VaultV2Info)
     assert info.caps

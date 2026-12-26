@@ -183,6 +183,10 @@ checkout's default profile), the pending reader included.
 - Dependencies: `>=x,<next-major` ranges in `pyproject.toml`, resolved by
   `uv.lock`; `pyright` is pinned exactly. `certifi` is the deliberate exception: it
   is calendar-versioned, and its floor only forces a CA bundle with recent revocations.
+- web3 is the JSON-RPC transport only. Hashing, checksums and address checks come
+  from `eth_utils`, never from `Web3.*`; `tests/test_sdk_layering.py` lists every
+  module that touches the web3 client and every web3 type and exception in use.
+  Remove an entry with the use it names; do not add one for a helper.
 - Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
   resolution from a package index in the project (`uv lock`, `uv add`, the build
   requirements of `uv build`) take only artifacts uploaded at least 14 days earlier, and refuse an
@@ -334,6 +338,12 @@ checkout's default profile), the pending reader included.
   filter, falling back to the scan on `LogSourceUnavailable`;
   prefer a storage or view read over a scan, as `read_balance_fuses` and
   `read_withdraw_manager_address` do), `plasma_vault`, `access`, `withdraw_manager`, `rewards_manager`, `fee_manager`,
+  `rpc` (`RpcClient`: the SDK's own JSON-RPC client, not used by `Web3Context` yet; it
+  serves only the methods the SDK calls and leaves transport failures as `requests`
+  raises them), `rpc_types` (the shapes it takes and returns) and `rpc_codec` (its
+  parameters and answers: any answer decodes or raises an `RpcError`;
+  `tests/test_rpc_differential.py` compares both with web3 on the same bytes and lists
+  every deliberate difference in `DEVIATIONS`),
   `simulation` (`VaultSimulator`, eth_simulateV1, `erc20_balance_slot` and ERC-20 balance
   overrides), `simulation_result` (the run's records, `SimulatedLog`, and the parsing
   of the node's response), `oracle`, `fusion_factory`,

@@ -5,8 +5,7 @@ import sys
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     AaveV3BorrowFuse,
@@ -40,10 +39,10 @@ from ipor_fusion.types import (
     parse_morpho_market_id,
 )
 
-ASSET = Web3.to_checksum_address("0x" + "aa" * 20)
-VAULT = PlasmaVault(PlasmaVaultAddress(Web3.to_checksum_address("0x" + "11" * 20)))
-AAVE = AaveV3SupplyFuse(FuseAddress(Web3.to_checksum_address("0x" + "22" * 20)))
-MORPHO = MorphoSupplyFuse(FuseAddress(Web3.to_checksum_address("0x" + "33" * 20)))
+ASSET = to_checksum_address("0x" + "aa" * 20)
+VAULT = PlasmaVault(PlasmaVaultAddress(to_checksum_address("0x" + "11" * 20)))
+AAVE = AaveV3SupplyFuse(FuseAddress(to_checksum_address("0x" + "22" * 20)))
+MORPHO = MorphoSupplyFuse(FuseAddress(to_checksum_address("0x" + "33" * 20)))
 MARKET = parse_morpho_market_id("ab" * 32)
 
 
@@ -116,7 +115,7 @@ def test_an_action_decodes_as_its_class():
 def test_inherited_signatures_decode_on_the_subclass():
     assert FluidInstadappStakingFuse.signatures() == StakeFuse.signatures()
     stake = FluidInstadappStakingFuse(
-        FuseAddress(Web3.to_checksum_address("0x" + "44" * 20)), ASSET
+        FuseAddress(to_checksum_address("0x" + "44" * 20)), ASSET
     ).stake()
     assert decode_fuse_action(stake, FluidInstadappStakingFuse).function == "enter"
 
@@ -142,7 +141,7 @@ def test_a_shared_shape_names_every_candidate():
     assert AaveV3SupplyFuse not in candidates
 
 
-_HYPERLEND = FuseAddress(Web3.to_checksum_address("0x" + "55" * 20))
+_HYPERLEND = FuseAddress(to_checksum_address("0x" + "55" * 20))
 
 
 @pytest.mark.parametrize(

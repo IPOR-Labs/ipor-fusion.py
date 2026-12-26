@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from _validation import validate
+from eth_utils import to_checksum_address
 from test_mcp_hypercore import BOUND, FUSE, PENDING, REWARDS_MANAGER, _state
 from test_validation import State
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
@@ -26,7 +26,7 @@ from ipor_fusion.hypercore import (
 from ipor_fusion.types import Amount, Decimals, MarketId, Price
 from ipor_fusion.vault_data import _fetch_hypercore_state
 
-VAULT = Web3.to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
+VAULT = to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
 
 
 def test_text_block_lists_nav_legs_markets_and_pending(capsys):

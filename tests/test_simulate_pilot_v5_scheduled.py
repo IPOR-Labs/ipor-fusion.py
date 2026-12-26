@@ -18,7 +18,7 @@ import logging
 from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
 from constants import ANVIL_WALLET, ARBITRUM_PILOT_SCHEDULED_PLASMA_VAULT
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -36,7 +36,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 PINNED_BLOCK = 268934406  # mirrors anvil.reset_fork(...)
-WHALE_ACCOUNT = Web3.to_checksum_address("0x1F7bc4dA1a0c2e49d7eF542F74CD46a3FE592cb1")
+WHALE_ACCOUNT = to_checksum_address("0x1F7bc4dA1a0c2e49d7eF542F74CD46a3FE592cb1")
 
 
 def _setup_basic(sim, access_manager, owner):
@@ -343,8 +343,8 @@ def test_simulate_transfer(web3_arb):
     owner = access_manager.read_owner(ctx)
 
     amount = 100_000000
-    user_one = Web3.to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
-    user_two = Web3.to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
+    user_one = to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
+    user_two = to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
 
     sim = VaultSimulator(
         web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
@@ -393,8 +393,8 @@ def test_simulate_transfer_from(web3_arb):
     owner = access_manager.read_owner(ctx)
 
     amount = 100_000000
-    user_one = Web3.to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
-    user_two = Web3.to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
+    user_one = to_checksum_address("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266")
+    user_two = to_checksum_address("0x70997970C51812dc3A010C7d01b50e0d17dc79C8")
 
     sim = VaultSimulator(
         web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex

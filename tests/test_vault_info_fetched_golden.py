@@ -20,7 +20,7 @@ from _fake_rpc import FakeRpc
 from _golden import FIXTURES, FrozenDatetime, assert_golden, mcp_tool_text
 from click.testing import CliRunner
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from web3 import Web3
 from web3.exceptions import ContractLogicError
 
@@ -45,7 +45,7 @@ USDC = 10**6
 
 
 def _addr(suffix: str) -> str:
-    return Web3.to_checksum_address("0x" + suffix.rjust(40, "0"))
+    return to_checksum_address("0x" + suffix.rjust(40, "0"))
 
 
 VAULT = parse_plasma_vault_address(_addr("7a017"))
@@ -78,7 +78,7 @@ STORAGE = {
     (
         VAULT,
         int.from_bytes(
-            Web3.keccak(encode(["uint256", "uint256"], [MARKET, _BALANCE_FUSES_SLOT]))
+            keccak(encode(["uint256", "uint256"], [MARKET, _BALANCE_FUSES_SLOT]))
         ),
     ): _word(BALANCE_FUSE),
     (VAULT, _WITHDRAW_MANAGER_SLOT): _word(WITHDRAW_MANAGER),
@@ -144,7 +144,7 @@ _BY_SELECTOR = {
 
 
 def _handler(to: str, data: bytes) -> bytes:
-    answer = _BY_SELECTOR.get((Web3.to_checksum_address(to), data[:4]))
+    answer = _BY_SELECTOR.get((to_checksum_address(to), data[:4]))
     if answer is None:
         raise ContractLogicError("not implemented")
     return answer(data[4:]) if callable(answer) else answer

@@ -17,7 +17,7 @@ from typing import Literal, TypedDict
 from urllib.request import urlopen
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.errors import (
@@ -174,7 +174,7 @@ def _parse(raw: bytes, url: str) -> dict[str, ChecksumAddress]:
     for name, value in body.items():
         if not isinstance(value, str) or not _ADDRESS.fullmatch(value):
             raise AddressRegistryError(f"{url}: {name!r} is not an address: {value!r}")
-        addresses[str(name)] = Web3.to_checksum_address(value)
+        addresses[str(name)] = to_checksum_address(value)
     return addresses
 
 

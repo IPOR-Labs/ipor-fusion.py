@@ -16,7 +16,7 @@ from enum import IntEnum
 
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.types import Amount, CommandId, PlasmaVaultAddress, Shares
@@ -211,7 +211,7 @@ class Command:
         target = self.decode_action_data()[index]
         if not isinstance(target, str):
             raise TypeError(f"action vault decoded as {type(target).__name__}")
-        return Web3.to_checksum_address(target)
+        return to_checksum_address(target)
 
     def decode_action_data(self) -> tuple[object, ...]:
         """The per-action tuple behind ``action_data``

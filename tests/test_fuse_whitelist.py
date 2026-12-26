@@ -7,8 +7,7 @@ import pytest
 from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 import ipor_fusion.preflight as preflight_module
 from ipor_fusion.core.plasma_vault import BalanceFuse
@@ -35,10 +34,10 @@ from ipor_fusion.types import ChainId, FuseAddress, MarketId
 
 
 def _addr(byte: str) -> FuseAddress:
-    return FuseAddress(Web3.to_checksum_address("0x" + byte * 20))
+    return FuseAddress(to_checksum_address("0x" + byte * 20))
 
 
-WHITELIST = FuseWhitelist(Web3.to_checksum_address("0x" + "aa" * 20))
+WHITELIST = FuseWhitelist(to_checksum_address("0x" + "aa" * 20))
 EULER = MarketId(11)
 CUSTOM = MarketId(9001)
 TYPES = {36: "EulerV2BalanceFuse", 41: "EulerV2SupplyFuse", 38: "EulerV2BorrowFuse"}
@@ -49,7 +48,7 @@ SUPPLY = _addr("03")  # active EulerV2SupplyFuse
 BORROW = _addr("04")  # active EulerV2BorrowFuse
 COPY = _addr("05")  # a redeployed copy, not listed
 CUSTOM_FUSE = _addr("06")  # not listed, in a market with nothing listed
-ZERO_ADDRESS = Web3.to_checksum_address("0x" + "00" * 20)
+ZERO_ADDRESS = to_checksum_address("0x" + "00" * 20)
 
 # fuse -> (state, type, timestamp); market -> listed fuses
 LISTED = {
@@ -73,7 +72,7 @@ def _ctx() -> MagicMock:
             return encode(["uint16[]", "string[]"], [list(TYPES), list(TYPES.values())])
         if selector == _sel("getFuseByAddress(address)"):
             (fuse,) = decode(["address"], data[4:])
-            fuse = FuseAddress(Web3.to_checksum_address(fuse))
+            fuse = FuseAddress(to_checksum_address(fuse))
             state, fuse_type, ts = LISTED.get(fuse, (0, 0, 0))
             shown = fuse if state else "0x" + "00" * 20
             return encode(

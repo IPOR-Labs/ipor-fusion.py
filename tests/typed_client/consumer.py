@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import assert_type
 
 from eth_typing import ChecksumAddress
+from eth_utils import to_checksum_address
 from web3 import Web3
 from web3.types import Nonce, Timestamp, TxReceipt
 
@@ -450,7 +451,7 @@ def hypercore_documents_of_the_previous_release(fuse: FuseAddress) -> None:
         "cached_value_wad": 0,
         "effect_kind": "NONE",
         "effect_token_index": HyperCoreTokenIndex(0),
-        "effect_evm_asset": Web3.to_checksum_address("0x" + "00" * 20),
+        "effect_evm_asset": to_checksum_address("0x" + "00" * 20),
         "expected_balance": 0,
         "timeout_at": Timestamp(0),
         "last_order_l1_block": 0,

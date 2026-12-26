@@ -8,10 +8,13 @@ from fractions import Fraction
 import pytest
 from eth_abi import decode, encode
 from eth_abi.tools import get_abi_strategy
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    is_checksum_address,
+    to_checksum_address,
+)
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from web3 import Web3
 
 from ipor_fusion import (
     EulerV2Substrate,
@@ -45,7 +48,7 @@ UINT88_MAX = (1 << 88) - 1  # CrosschainSubstrateLib: chainId in bits 247..160
 UINT128_MAX = (1 << 128) - 1
 UINT256_MAX = (1 << 256) - 1
 
-addresses = st.binary(min_size=20, max_size=20).map(Web3.to_checksum_address)
+addresses = st.binary(min_size=20, max_size=20).map(to_checksum_address)
 nonzero_addresses = addresses.filter(lambda a: int(a, 16) != 0)
 fuse_actions = st.builds(
     FuseAction, fuse=addresses.map(FuseAddress), data=st.binary(max_size=200)
@@ -68,8 +71,7 @@ MARKETS = sorted(
     signature=st.sampled_from(BATCH_SIGNATURES),
 )
 @example(
-    actions=[FuseAction(FuseAddress(Web3.to_checksum_address("0x" + "12" * 20)), b"x")]
-    * 2,
+    actions=[FuseAction(FuseAddress(to_checksum_address("0x" + "12" * 20)), b"x")] * 2,
     signature=BATCH_SIGNATURES[0],
 )
 def test_batch_calldata_round_trips(actions, signature):
@@ -275,7 +277,7 @@ def _euler_pool_word(
     sub_account=st.integers(min_value=0, max_value=0xFF),
 )
 @example(
-    vault=Web3.to_checksum_address("0x" + "12" * 20),
+    vault=to_checksum_address("0x" + "12" * 20),
     is_collateral=True,
     can_borrow=False,
     sub_account=0,
@@ -324,7 +326,7 @@ def test_euler_v2_substrate_decodes_the_solidity_layout(
     # EulerFuseLib.generateSubAccountAddress: the id XORed into the last byte.
     account = substrate.sub_account(plasma_vault)
     vault_bytes = bytes.fromhex(plasma_vault[2:])
-    assert Web3.is_checksum_address(account)
+    assert is_checksum_address(account)
     assert bytes.fromhex(account[2:]) == vault_bytes[:19] + bytes(
         [vault_bytes[19] ^ sub_account_id]
     )
@@ -361,7 +363,7 @@ def test_euler_v2_substrate_round_trips_through_its_bytes(
     padding=st.binary(min_size=8, max_size=8),
 )
 @example(
-    address=Web3.to_checksum_address("0x" + "12" * 20),
+    address=to_checksum_address("0x" + "12" * 20),
     collateral_byte=0,
     borrow_byte=0,
     sub_account_id=0,

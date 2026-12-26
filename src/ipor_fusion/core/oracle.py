@@ -3,8 +3,8 @@ from functools import partial
 
 from eth_abi import decode
 from eth_typing import ChecksumAddress
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.types import LogReceipt
 
@@ -35,14 +35,14 @@ class PriceOracleMiddleware(ContractWrapper):
             "getSourceOfAssetPrice(address)",
             asset,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def chainlink_feed_registry(self) -> Call[ChecksumAddress]:
         return self._view(
             "CHAINLINK_FEED_REGISTRY()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_asset_price(self, asset_address: ChecksumAddress) -> Call[Price]:
@@ -69,8 +69,8 @@ class PriceOracleMiddleware(ContractWrapper):
             (asset, source) = decode(["address", "address"], event["data"])
             sources.append(
                 AssetPriceSource(
-                    asset=Web3.to_checksum_address(asset),
-                    source=Web3.to_checksum_address(source),
+                    asset=to_checksum_address(asset),
+                    source=to_checksum_address(source),
                 )
             )
         return sources
@@ -79,7 +79,7 @@ class PriceOracleMiddleware(ContractWrapper):
         self, ctx: Web3Context
     ) -> list[LogReceipt]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="AssetPriceSourceUpdated(address,address)")
+            keccak(text="AssetPriceSourceUpdated(address,address)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])
@@ -166,7 +166,7 @@ class PriceOracleMiddlewareManager(ContractWrapper):
             "getSourceOfAssetPrice(address)",
             asset,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_asset_price(self, asset_address: ChecksumAddress) -> Call[Price]:
@@ -183,7 +183,7 @@ class PriceOracleMiddlewareManager(ContractWrapper):
         return self._view(
             "getConfiguredAssets()",
             output_types=["address[]"],
-            decoder=lambda lst: [Web3.to_checksum_address(a) for a in lst],
+            decoder=lambda lst: [to_checksum_address(a) for a in lst],
         )
 
     def get_price_oracle_middleware(self) -> Call[ChecksumAddress]:
@@ -191,5 +191,5 @@ class PriceOracleMiddlewareManager(ContractWrapper):
         return self._view(
             "getPriceOracleMiddleware()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )

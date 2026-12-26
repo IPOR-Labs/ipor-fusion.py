@@ -26,8 +26,7 @@ from constants import (
 from eth_abi import encode
 from eth_abi.packed import encode_packed
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -50,16 +49,14 @@ from ipor_fusion.types import Amount, ChainId
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-AERODROME_ROUTER_ADDRESS = Web3.to_checksum_address(
+AERODROME_ROUTER_ADDRESS = to_checksum_address(
     "0xBE6D8F0D05cC4bE24d5167a3eF062215bE6D18a5"
 )
-AERODROME_EXECUTOR = Web3.to_checksum_address(
-    "0x591435c065fCE9713c8B112FCBf5af98b8975cb3"
-)
+AERODROME_EXECUTOR = to_checksum_address("0x591435c065fCE9713c8B112FCBf5af98b8975cb3")
 
-ATOMIST = Web3.to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
-VAULT_ADDRESS = Web3.to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
-WSTETH_HOLDER = Web3.to_checksum_address("0xf0bb20865277aBd641a307eCe5Ee04E79073416C")
+ATOMIST = to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
+VAULT_ADDRESS = to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
+WSTETH_HOLDER = to_checksum_address("0xf0bb20865277aBd641a307eCe5Ee04E79073416C")
 
 INITIAL_DEPOSIT = int(1e18)
 LEVERAGE = 10

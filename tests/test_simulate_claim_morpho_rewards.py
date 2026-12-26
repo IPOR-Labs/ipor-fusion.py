@@ -14,7 +14,7 @@ import logging
 from _simulate import assert_all_success
 from constants import ETHEREUM_MORPHO_CLAIM_FUSE
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -29,16 +29,16 @@ from ipor_fusion.types import ChainId
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-VAULT_ADDRESS = Web3.to_checksum_address("0xe9385eFf3F937FcB0f0085Da9A3F53D6C2B4fB5F")
-ALPHA_ADDRESS = Web3.to_checksum_address("0x6d3BE3f86FB1139d0c9668BD552f05fcB643E6e6")
+VAULT_ADDRESS = to_checksum_address("0xe9385eFf3F937FcB0f0085Da9A3F53D6C2B4fB5F")
+ALPHA_ADDRESS = to_checksum_address("0x6d3BE3f86FB1139d0c9668BD552f05fcB643E6e6")
 PINNED_BLOCK = 23168096  # mirrors anvil.reset_fork(...) in the original test
 
 # Hard-coded rewards distribution from the original test's mocked Morpho API
 # response. Valid only at PINNED_BLOCK — the merkle root rotates frequently.
-REWARDS_TOKEN: ChecksumAddress = Web3.to_checksum_address(
+REWARDS_TOKEN: ChecksumAddress = to_checksum_address(
     "0x58D97B57BB95320F9a05dC918Aef65434969c2B2"
 )
-DISTRIBUTOR: ChecksumAddress = Web3.to_checksum_address(
+DISTRIBUTOR: ChecksumAddress = to_checksum_address(
     "0x330eefa8a787552DC5cAd3C3cA644844B1E61Ddb"
 )
 CLAIMABLE = 4670003019411856706671

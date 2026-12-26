@@ -4,8 +4,7 @@ from dataclasses import dataclass
 
 from eth_abi import encode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from web3.types import Timestamp
 
 from ipor_fusion.chains import CHAIN_NAMES
@@ -27,7 +26,7 @@ from ipor_fusion.types import (
 WAD = 10**18
 SECONDS_PER_YEAR = 365 * 24 * 60 * 60  # matches Morpho IRM YEAR constant
 
-_addr = Web3.to_checksum_address
+_addr = to_checksum_address
 
 # Morpho Blue sits at its CREATE2 address (0xBBBB…EEFFCb) on Ethereum and Base
 # only; every other chain carries an independent deployment. Keyed by chain ID.
@@ -171,7 +170,7 @@ def morpho_blue_market_id(params: MorphoMarketParams) -> MorphoBlueMarketId:
             params.lltv,
         ],
     )
-    return parse_morpho_market_id(Web3.keccak(encoded))
+    return parse_morpho_market_id(keccak(encoded))
 
 
 def _market_decoder(value: tuple[int, int, int, int, int, int]) -> MorphoMarket:
@@ -200,10 +199,10 @@ def _market_params_decoder(
 ) -> MorphoMarketParams:
     loan, collateral, oracle, irm, lltv = value
     return MorphoMarketParams(
-        loan_token=Web3.to_checksum_address(loan),
-        collateral_token=Web3.to_checksum_address(collateral),
-        oracle=Web3.to_checksum_address(oracle),
-        irm=Web3.to_checksum_address(irm),
+        loan_token=to_checksum_address(loan),
+        collateral_token=to_checksum_address(collateral),
+        oracle=to_checksum_address(oracle),
+        irm=to_checksum_address(irm),
         lltv=lltv,
     )
 

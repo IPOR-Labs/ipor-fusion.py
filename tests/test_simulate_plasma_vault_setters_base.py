@@ -22,8 +22,7 @@ import logging
 
 import pytest
 from eth_abi import decode as abi_decode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import Web3Context
 from ipor_fusion.core import PlasmaVault
@@ -32,12 +31,10 @@ LOG = logging.getLogger(__name__)
 
 # Deployed by scripts/smoke_base_deploy.py — recorded deployment addresses
 # for that factory index and stable across runs.
-BASE_PLASMA_VAULT = Web3.to_checksum_address(
-    "0xc4f086a9389c647ffa9b8f255150c3d1fc05d4fd"
-)
-SAMPLE_OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
-SAMPLE_FUSE_A = Web3.to_checksum_address("0x" + "a1" * 20)
-SAMPLE_FUSE_B = Web3.to_checksum_address("0x" + "b2" * 20)
+BASE_PLASMA_VAULT = to_checksum_address("0xc4f086a9389c647ffa9b8f255150c3d1fc05d4fd")
+SAMPLE_OWNER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+SAMPLE_FUSE_A = to_checksum_address("0x" + "a1" * 20)
+SAMPLE_FUSE_B = to_checksum_address("0x" + "b2" * 20)
 
 
 def _bare_vault() -> PlasmaVault:
@@ -53,7 +50,7 @@ def test_add_fuses_calldata_selector_and_roundtrip():
     calldata = _bare_vault().add_fuses(fuses).calldata
     assert calldata[:4] == function_signature_to_4byte_selector("addFuses(address[])")
     (decoded,) = abi_decode(["address[]"], calldata[4:])
-    assert [Web3.to_checksum_address(a) for a in decoded] == fuses
+    assert [to_checksum_address(a) for a in decoded] == fuses
 
 
 def test_add_balance_fuse_calldata_selector_and_roundtrip():
@@ -63,7 +60,7 @@ def test_add_balance_fuse_calldata_selector_and_roundtrip():
     )
     market_id, fuse = abi_decode(["uint256", "address"], calldata[4:])
     assert market_id == 7
-    assert Web3.to_checksum_address(fuse) == SAMPLE_FUSE_A
+    assert to_checksum_address(fuse) == SAMPLE_FUSE_A
 
 
 def test_remove_fuses_calldata_selector_and_roundtrip():
@@ -73,7 +70,7 @@ def test_remove_fuses_calldata_selector_and_roundtrip():
         "removeFuses(address[])"
     )
     (decoded,) = abi_decode(["address[]"], calldata[4:])
-    assert [Web3.to_checksum_address(a) for a in decoded] == fuses
+    assert [to_checksum_address(a) for a in decoded] == fuses
 
 
 def test_remove_balance_fuse_calldata_selector_and_roundtrip():
@@ -83,7 +80,7 @@ def test_remove_balance_fuse_calldata_selector_and_roundtrip():
     )
     market_id, fuse = abi_decode(["uint256", "address"], calldata[4:])
     assert market_id == 7
-    assert Web3.to_checksum_address(fuse) == SAMPLE_FUSE_A
+    assert to_checksum_address(fuse) == SAMPLE_FUSE_A
 
 
 def test_grant_market_substrates_calldata_selector_and_roundtrip():
@@ -126,9 +123,9 @@ def test_configure_instant_withdrawal_fuses_calldata_selector_and_roundtrip():
     assert len(decoded) == 2
     fuse_a, params_a = decoded[0]
     fuse_b, params_b = decoded[1]
-    assert Web3.to_checksum_address(fuse_a) == SAMPLE_FUSE_A
+    assert to_checksum_address(fuse_a) == SAMPLE_FUSE_A
     assert list(params_a) == [sub1]
-    assert Web3.to_checksum_address(fuse_b) == SAMPLE_FUSE_B
+    assert to_checksum_address(fuse_b) == SAMPLE_FUSE_B
     assert list(params_b) == [sub1, sub2]
 
 

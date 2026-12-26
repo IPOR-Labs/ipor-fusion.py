@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 from eth_abi import encode
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.cli import config_store
 from ipor_fusion.cli.config_store import FusionConfig, save_config
@@ -35,13 +35,11 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 MARKET_ID = "ad656d430bb3d8c1469bf45c8ad4ebae1b04be04757c69fa424eec78d7b3f4dc"
-LOAN_TOKEN = Web3.to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
-COLLATERAL_TOKEN = Web3.to_checksum_address(
-    "0xd2af830e8cbdfed6cc11bab697bb25496ed6fa62"
-)
-ORACLE = Web3.to_checksum_address("0x7c65985c35181d51ef7571fa40211b57659b7d80")
-IRM = Web3.to_checksum_address("0x870ac11d48b15db9a138cf899d20f13f79ba00bc")
-VAULT_ADDR = Web3.to_checksum_address("0xf9bddd4a9b3a45f980e11fdde96e16364ddbec49")
+LOAN_TOKEN = to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
+COLLATERAL_TOKEN = to_checksum_address("0xd2af830e8cbdfed6cc11bab697bb25496ed6fa62")
+ORACLE = to_checksum_address("0x7c65985c35181d51ef7571fa40211b57659b7d80")
+IRM = to_checksum_address("0x870ac11d48b15db9a138cf899d20f13f79ba00bc")
+VAULT_ADDR = to_checksum_address("0xf9bddd4a9b3a45f980e11fdde96e16364ddbec49")
 
 
 def _market_raw(supply=1_008_277, borrow=908_170, fee=0):

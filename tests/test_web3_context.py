@@ -15,6 +15,7 @@ import pytest
 import requests
 from eth_abi import encode
 from eth_account import Account
+from eth_utils import is_checksum_address, keccak, to_checksum_address, to_hex
 from hexbytes import HexBytes
 from requests.exceptions import (
     ChunkedEncodingError,
@@ -65,8 +66,8 @@ from ipor_fusion.errors import (
 )
 from ipor_fusion.types import ChainId, parse_tx_hash
 
-ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-TO_ADDR = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
+ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+TO_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")
 
 # A valid Ethereum private key (32 bytes, hex-encoded)
 PRIVATE_KEY = "0x" + "ab" * 32
@@ -101,7 +102,7 @@ class TestConstructor:
         ctx = _make_ctx(private_key=PRIVATE_KEY)
         assert ctx.signer is not None
         # The derived address should be a valid checksum address
-        assert Web3.is_checksum_address(ctx.signer)
+        assert is_checksum_address(ctx.signer)
 
     def test_no_signer_when_neither_provided(self):
         ctx = _make_ctx()
@@ -127,7 +128,7 @@ class TestFromUrl:
         mock_web3_cls.return_value = mock_web3_instance
 
         # to_checksum_address is used when private_key is set
-        mock_web3_cls.to_checksum_address = Web3.to_checksum_address
+        mock_web3_cls.to_checksum_address = to_checksum_address
 
         ctx = Web3Context.from_url(
             "http://localhost:8545",
@@ -206,7 +207,7 @@ class TestFromUrl:
 
         with patch.object(HTTPProvider, "make_request", make_request):
             ctx = Web3Context.from_url("http://localhost:8545")
-            target = Web3.to_checksum_address("0x" + "11" * 20)
+            target = to_checksum_address("0x" + "11" * 20)
             ctx.call(target, b"\x12\x34\x56\x78")
             ctx.call(target, b"\x12\x34\x56\x78")
 
@@ -741,7 +742,7 @@ class TestSendTransport:
         ctx.send(TO_ADDR, b"\x01")
         raw = ctx.web3.eth.send_raw_transaction.call_args.args[0]
         ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(
-            Web3.keccak(raw).to_0x_hex()
+            to_hex(keccak(raw))
         )
 
     @pytest.mark.parametrize(

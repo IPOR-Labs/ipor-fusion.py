@@ -8,9 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import (
     SimulatedCallResult,
@@ -21,7 +20,7 @@ from ipor_fusion import (
 from ipor_fusion.core.contract import Call
 from ipor_fusion.errors import register_custom_errors
 
-TOKEN = Web3.to_checksum_address("0x" + "11" * 20)
+TOKEN = to_checksum_address("0x" + "11" * 20)
 
 _REASON = function_signature_to_4byte_selector("Error(string)") + encode(
     ["string"], ["NotAllowed"]
