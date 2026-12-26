@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.types import Decimals
@@ -49,7 +49,7 @@ class AaveV4SpokeReader(ContractWrapper):
         return self._view(
             "ORACLE()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
 

@@ -6,7 +6,7 @@ from typing import Final, Generic, NotRequired, TypedDict, TypeVar, Unpack
 
 from eth_abi import encode
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
 from web3 import Web3
 from web3.types import BlockIdentifier, Nonce, RPCEndpoint, Timestamp, TxParams
@@ -342,7 +342,7 @@ class VaultSimulator:
         Later fields and ``stateDiff`` slots win. ``state`` replaces storage;
         a later ``stateDiff`` patches it. One call cannot contain both forms.
         """
-        checksum_address = Web3.to_checksum_address(address)
+        checksum_address = to_checksum_address(address)
         current = self._current.state_overrides.get(checksum_address)
         self._current.state_overrides[checksum_address] = _compose_account_overrides(
             current or AccountOverride(), overrides
@@ -476,7 +476,7 @@ class VaultSimulator:
             _Call(
                 to=call.to,
                 data=call.data,
-                from_=Web3.to_checksum_address(from_) if from_ else None,
+                from_=to_checksum_address(from_) if from_ else None,
                 gas=gas,
                 label=label,
                 is_execute=False,
@@ -545,7 +545,7 @@ class VaultSimulator:
             raise ValueError(f"value must be non-negative, got {value}")
         if gas is not None and gas <= 0:
             raise ValueError(f"gas must be positive, got {gas}")
-        sender = Web3.to_checksum_address(from_)
+        sender = to_checksum_address(from_)
         predicted_address = get_create_address(sender, Nonce(nonce))
         self._current.calls.append(
             _Call(
@@ -693,8 +693,8 @@ def _transaction_data(transaction: TxParams) -> bytes | bytearray | str:
 
 def _serialize_transaction(transaction: TxParams, data: HexBytes) -> _SimulatedCall:
     out: _SimulatedCall = {
-        "from": Web3.to_checksum_address(transaction["from"]),
-        "to": Web3.to_checksum_address(transaction["to"]),
+        "from": to_checksum_address(transaction["from"]),
+        "to": to_checksum_address(transaction["to"]),
         "input": data.to_0x_hex(),
     }
     for key in _TRANSACTION_QUANTITIES:
@@ -704,7 +704,7 @@ def _serialize_transaction(transaction: TxParams, data: HexBytes) -> _SimulatedC
     if (access_list := transaction.get("accessList")) is not None:
         out["accessList"] = [
             {
-                "address": Web3.to_checksum_address(entry["address"]),
+                "address": to_checksum_address(entry["address"]),
                 "storageKeys": [HexBytes(k).to_0x_hex() for k in entry["storageKeys"]],
             }
             for entry in access_list
@@ -775,7 +775,7 @@ def erc20_balance_slot(
     sim = VaultSimulator(web3, block=block)
     balances: list[SimulationObservation[int]] = []
     for slot in range(max_slot + 1):
-        holder = Web3.to_checksum_address(
+        holder = to_checksum_address(
             "0x" + keccak(encode(["uint256"], [slot]))[-20:].hex()
         )
         sim.with_erc20_balance(token, holder, probe, slot=slot)

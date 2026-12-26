@@ -15,11 +15,10 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TypeVar
 
-from eth_typing import HexAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_typing import ChecksumAddress, HexAddress
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
-from web3.types import ChecksumAddress, Timestamp
+from web3.types import Timestamp
 
 from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
 from ipor_fusion.chains import ensure_supported_chain
@@ -271,7 +270,7 @@ def resolve_token_symbol(ctx: Web3Context, address: HexAddress) -> str:
     if cached := cache_get(ctx.cache, [key]).get(key):
         return cached
 
-    checksum = Web3.to_checksum_address(address)
+    checksum = to_checksum_address(address)
     code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
     if not code:
         return _NO_CONTRACT
@@ -305,7 +304,7 @@ def resolve_token_decimals(ctx: Web3Context, address: HexAddress) -> Decimals | 
     if (cached := _cached_int(cache_get(ctx.cache, [key]), key)) is not None:
         return Decimals(cached)
 
-    checksum = Web3.to_checksum_address(address)
+    checksum = to_checksum_address(address)
     code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
     if not code:
         return None
@@ -434,7 +433,7 @@ def _fetch_vault_reads(
     batch = Multicall3(ctx).batch()
     asset_decimals = batch.add(asset_erc20.decimals())
     underlying_balance = batch.add(
-        asset_erc20.balance_of(Web3.to_checksum_address(pv.address))
+        asset_erc20.balance_of(to_checksum_address(pv.address))
     )
     symbol = batch.try_add(asset_erc20.symbol())
     price = batch.try_add(oracle.get_asset_price(asset))
@@ -908,9 +907,7 @@ def _token_metadata(
     missing_decimals = sorted(breakdown - decimals.keys())
     if not missing_symbols and not missing_decimals:
         return symbols, decimals
-    tokens = {
-        a: ERC20(Web3.to_checksum_address(a)) for a in breakdown | substrate_addresses
-    }
+    tokens = {a: ERC20(to_checksum_address(a)) for a in breakdown | substrate_addresses}
     batch = Multicall3(ctx).batch()
     symbol_reads = [(a, batch.try_add(tokens[a].symbol())) for a in missing_symbols]
     decimals_reads = [

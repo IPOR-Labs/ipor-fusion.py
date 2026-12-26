@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress, HexAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.erc20 import ERC20
@@ -149,7 +149,7 @@ def _read_tokens(
         ]
     ] = []
     for address in addresses:
-        checksum = Web3.to_checksum_address(address)
+        checksum = to_checksum_address(address)
         token = ERC20(checksum)
         pending.append(
             (

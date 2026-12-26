@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import _encode_calldata
 from ipor_fusion.core.logs import RawLog
@@ -106,7 +106,7 @@ class CrosschainTransport(ABC):
 
 #: The address impersonated to credit delivered tokens when a chain names no
 #: ``token_source``; ``CrosschainSimulator`` funds it by a storage override.
-SYNTHETIC_TOKEN_SOURCE: ChecksumAddress = Web3.to_checksum_address(
+SYNTHETIC_TOKEN_SOURCE: ChecksumAddress = to_checksum_address(
     "0x0000000000000000000000000000000000c0ffee"
 )
 

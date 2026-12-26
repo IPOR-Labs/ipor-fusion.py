@@ -95,3 +95,91 @@ def test_core_imports_neither_fuses_nor_crosschain(path: Path) -> None:
         if name.startswith(("ipor_fusion.fuses", "ipor_fusion.crosschain"))
     ]
     assert not offenders, f"core/{path.name} imports {offenders}"
+
+
+# Every module that touches the web3 client, and what it takes from it. web3 is
+# the JSON-RPC transport only: hashing, checksums and address checks come from
+# eth_utils, and the types and exceptions below are the ones transport answers
+# carry. The comparisons are exact, so a use that goes away leaves its list too.
+WEB3_CLIENT_IMPORTS = {
+    "cli/config_cmd.py": {"web3.Web3"},
+    "core/context.py": {
+        "web3.Web3",
+        "web3.middleware.ExtraDataToPOAMiddleware",
+        "web3.middleware.Web3Middleware",
+        "web3.providers.rpc.utils.ExceptionRetryConfiguration",
+        "web3.providers.rpc.utils.REQUEST_RETRY_ALLOWLIST",
+        "web3.providers.rpc.utils.check_if_retry_on_failure",
+    },
+    "core/logs.py": {"web3.Web3"},
+    "core/simulation.py": {"web3.Web3", "web3.utils.address.get_create_address"},
+    "crosschain/ccip/quote.py": {"web3.Web3"},
+    "crosschain/simulation.py": {"web3.Web3"},
+    "errors.py": {"web3.Web3"},
+    "mcp/server.py": {"web3.Web3"},
+}
+WEB3_EXCEPTIONS = {
+    "BadFunctionCallOutput",
+    "BlockNotFound",
+    "ContractLogicError",
+    "ContractPanicError",
+    "ProviderConnectionError",
+    "TimeExhausted",
+    "Web3Exception",
+    "Web3RPCError",
+}
+WEB3_TYPES = {
+    "BlockIdentifier",
+    "FilterParams",
+    "LogReceipt",
+    "MakeBatchRequestFn",
+    "MakeRequestFn",
+    "Nonce",
+    "RPCEndpoint",
+    "RPCResponse",
+    "Timestamp",
+    "TxParams",
+    "TxReceipt",
+    "Wei",
+}
+
+
+def _web3_uses(source: str) -> tuple[set[str], set[str]]:
+    """The dotted names ``source`` imports from web3, and the attributes it
+    reads off the ``Web3`` class."""
+    imported, attributes = set(), set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            if (node.module or "").split(".")[0] == "web3":
+                imported.update(f"{node.module}.{alias.name}" for alias in node.names)
+        elif isinstance(node, ast.Import):
+            imported.update(
+                alias.name for alias in node.names if alias.name.split(".")[0] == "web3"
+            )
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id == "Web3":
+                attributes.add(node.attr)
+    return imported, attributes
+
+
+def test_web3_is_only_the_transport() -> None:
+    root = Path(core_pkg.__file__).parent.parent
+    clients: dict[str, set[str]] = {}
+    shared: set[str] = set()
+    attributes: set[str] = set()
+    for path in root.rglob("*.py"):
+        imported, used = _web3_uses(path.read_text())
+        attributes |= used
+        typing_only = {
+            name
+            for name in imported
+            if name.startswith(("web3.types.", "web3.exceptions."))
+        }
+        shared |= typing_only
+        if imported - typing_only:
+            clients[path.relative_to(root).as_posix()] = imported - typing_only
+    assert clients == WEB3_CLIENT_IMPORTS
+    assert shared == {f"web3.exceptions.{name}" for name in WEB3_EXCEPTIONS} | {
+        f"web3.types.{name}" for name in WEB3_TYPES
+    }
+    assert attributes == {"HTTPProvider"}, "take helpers from eth_utils"
