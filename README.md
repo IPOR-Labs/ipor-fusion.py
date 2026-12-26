@@ -566,6 +566,16 @@ Euler V2 (market 11) substrates come in two kinds: an eVault entry (`euler_subst
 
 Omitting `abi=` selects `LEGACY` and emits a `FutureWarning`. A future major release will require `abi=`. Code that turns warnings into errors (`-W error`, or pytest's `filterwarnings = error`) fails without it, so pass `abi=` explicitly, `LEGACY` included.
 
+`ERC4626SupplyFuse`, `GearboxSupplyFuse` and `FluidInstadappSupplyFuse` encode for the same deployed contract, `Erc4626SupplyFuse`, and take its ABI revision the same way: `ERC4626SupplyFuse(address, abi=...)`. The number of fields in the deployed fuse's `exit` struct tells the revisions apart. The chain alone does not: several revisions can be deployed on one chain.
+
+| `ERC4626SupplyFuseAbi` | `supply` bounds | `withdraw` bounds | Fields in `exit` |
+|---|---|---|---|
+| `LEGACY` | none | none | 2 |
+| `MIN_SHARES_OUT` | `min_shares_out` | `max_shares_burned` | 3 |
+| `MIN_ASSETS_OUT` | `min_shares_out` | `max_shares_burned`, `min_assets_out` | 4 |
+
+Every bound of the chosen revision is required; pass `0` to go without that protection. Omitting `abi=` selects `LEGACY` and emits a `FutureWarning`, as above.
+
 ### Preview features (`ipor_fusion.crosschain`, `ipor_fusion.hypercore`, `ipor_fusion.hyperlend`)
 
 Not production (see the note at the top) and outside the stable top level:

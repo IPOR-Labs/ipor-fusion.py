@@ -14,6 +14,7 @@ from ipor_fusion import (
     CompoundV3SupplyFuse,
     DecodedFuseAction,
     ERC4626SupplyFuse,
+    ERC4626SupplyFuseAbi,
     Fuse,
     FuseAction,
     MorphoSupplyFuse,
@@ -131,9 +132,9 @@ def test_a_selector_the_class_does_not_encode_is_rejected():
 
 
 def test_a_shared_shape_names_every_candidate():
-    action = ERC4626SupplyFuse(FuseAddress(ASSET)).supply(
-        vault_address=ASSET, amount=Amount(1)
-    )
+    action = ERC4626SupplyFuse(
+        FuseAddress(ASSET), abi=ERC4626SupplyFuseAbi.LEGACY
+    ).supply(vault_address=ASSET, amount=Amount(1))
     candidates = fuse_classes_for(action)
     assert {AaveV3BorrowFuse, CompoundV3SupplyFuse, ERC4626SupplyFuse} <= set(
         candidates

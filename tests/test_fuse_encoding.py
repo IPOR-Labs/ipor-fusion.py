@@ -12,6 +12,7 @@ from web3 import Web3
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
+from ipor_fusion.core.fuse_decoding import fuse_classes_for
 from ipor_fusion.fuses.aave_v3 import AaveV3BorrowFuse, AaveV3SupplyFuse
 from ipor_fusion.fuses.async_action import AsyncActionFuse, AsyncActionSubstrates
 from ipor_fusion.fuses.base import Fuse
@@ -20,7 +21,7 @@ from ipor_fusion.fuses.compound_v3 import (
     CompoundV3ClaimFuse,
     CompoundV3SupplyFuse,
 )
-from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse
+from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse, ERC4626SupplyFuseAbi
 from ipor_fusion.fuses.euler_v2 import (
     EulerSwapDynamicParams,
     EulerSwapInitialState,
@@ -776,7 +777,7 @@ class TestCompoundV3ClaimFuse:
 
 class TestERC4626SupplyFuse:
     def test_supply(self):
-        action = ERC4626SupplyFuse(FUSE_ADDR).supply(
+        action = ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).supply(
             vault_address=VAULT_ADDR, amount=8000
         )
         assert action.data[:4] == _selector("enter((address,uint256))")
@@ -785,10 +786,111 @@ class TestERC4626SupplyFuse:
         assert amount == 8000
 
     def test_withdraw(self):
-        action = ERC4626SupplyFuse(FUSE_ADDR).withdraw(
+        action = ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).withdraw(
             vault_address=VAULT_ADDR, amount=6000
         )
         assert action.data[:4] == _selector("exit((address,uint256))")
+
+
+_ERC4626_FUSES = [ERC4626SupplyFuse, GearboxSupplyFuse, FluidInstadappSupplyFuse]
+_NEWER_ERC4626_ABIS = [
+    ERC4626SupplyFuseAbi.MIN_SHARES_OUT,
+    ERC4626SupplyFuseAbi.MIN_ASSETS_OUT,
+]
+
+
+@pytest.mark.parametrize("cls", _ERC4626_FUSES)
+class TestERC4626SupplyFuseAbi:
+    @pytest.mark.parametrize("abi", _NEWER_ERC4626_ABIS)
+    def test_supply_encodes_min_shares_out(self, cls, abi):
+        action = cls(FUSE_ADDR, abi=abi).supply(
+            vault_address=VAULT_ADDR, amount=8000, min_shares_out=7
+        )
+        assert action.data[:4] == bytes.fromhex("41b11ae7")
+        args = decode(["address", "uint256", "uint256"], action.data[4:])
+        assert args == (VAULT_ADDR_LOW, 8000, 7)
+
+    def test_withdraw_encodes_max_shares_burned(self, cls):
+        action = cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.MIN_SHARES_OUT).withdraw(
+            vault_address=VAULT_ADDR, amount=6000, max_shares_burned=9
+        )
+        assert action.data[:4] == bytes.fromhex("8467bd30")
+        args = decode(["address", "uint256", "uint256"], action.data[4:])
+        assert args == (VAULT_ADDR_LOW, 6000, 9)
+
+    def test_withdraw_encodes_both_bounds(self, cls):
+        action = cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.MIN_ASSETS_OUT).withdraw(
+            vault_address=VAULT_ADDR, amount=6000, max_shares_burned=9, min_assets_out=5
+        )
+        assert action.data[:4] == bytes.fromhex("73ed602f")
+        args = decode(["address", "uint256", "uint256", "uint256"], action.data[4:])
+        assert args == (VAULT_ADDR_LOW, 6000, 9, 5)
+
+    def test_omitted_abi_warns_and_selects_legacy(self, cls):
+        with pytest.warns(FutureWarning, match=f"^{cls.__name__} without abi=") as rec:
+            implicit = cls(FUSE_ADDR)
+        (ours,) = [w for w in rec if "without abi=" in str(w.message)]
+        assert ours.filename == __file__
+        assert implicit == cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY)
+
+    @pytest.mark.parametrize("abi", list(ERC4626SupplyFuseAbi))
+    def test_explicit_abi_warns_nothing(self, cls, abi):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cls(FUSE_ADDR, abi=abi)
+
+
+def test_fuses_sharing_the_erc4626_encoder_stay_unrelated_types():
+    """`isinstance` tells the protocols apart, and the decoder names only them."""
+    fuses = [cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY) for cls in _ERC4626_FUSES]
+    for cls in _ERC4626_FUSES:
+        assert [type(fuse) for fuse in fuses if isinstance(fuse, cls)] == [cls]
+    action = fuses[0].supply(vault_address=VAULT_ADDR, amount=1)
+    candidates = fuse_classes_for(action)
+    assert set(_ERC4626_FUSES) <= set(candidates)
+    assert not [cls for cls in candidates if cls.__name__.startswith("_")]
+
+
+class TestERC4626SupplyFuseBounds:
+    """A bound the revision cannot encode, or one left out, is an error: it is
+    slippage protection, so it is never dropped or defaulted silently."""
+
+    _BOUNDS = {
+        ERC4626SupplyFuseAbi.LEGACY: set(),
+        ERC4626SupplyFuseAbi.MIN_SHARES_OUT: {"min_shares_out", "max_shares_burned"},
+        ERC4626SupplyFuseAbi.MIN_ASSETS_OUT: {
+            "min_shares_out",
+            "max_shares_burned",
+            "min_assets_out",
+        },
+    }
+    _METHODS = {
+        "supply": {"min_shares_out"},
+        "withdraw": {"max_shares_burned", "min_assets_out"},
+    }
+    _CASES = [
+        (abi, method, bound)
+        for abi in ERC4626SupplyFuseAbi
+        for method, bounds in {
+            "supply": ["min_shares_out"],
+            "withdraw": ["max_shares_burned", "min_assets_out"],
+        }.items()
+        for bound in bounds
+    ]
+
+    @pytest.mark.parametrize(("abi", "method", "bound"), _CASES)
+    def test_a_bound_is_required_exactly_where_the_abi_has_it(self, abi, method, bound):
+        encode_action = getattr(ERC4626SupplyFuse(FUSE_ADDR, abi=abi), method)
+        taken = dict.fromkeys(self._BOUNDS[abi] & self._METHODS[method], 0)
+        call = {"vault_address": VAULT_ADDR, "amount": 1}
+        encode_action(**call, **taken)
+        if bound in taken:
+            for bad, message in ((None, f"{bound} is required"), (-1, bound)):
+                with pytest.raises(ValueError, match=message):
+                    encode_action(**call, **(taken | {bound: bad}))
+        else:
+            with pytest.raises(ValueError, match=f"{bound} requires abi="):
+                encode_action(**call, **taken, **{bound: 0})
 
 
 # ── Uniswap V3 ─────────────────────────────────────────────────────────
@@ -1038,7 +1140,7 @@ STAKING_CONTRACT_LOW = str(STAKING_CONTRACT).lower()
 
 class TestGearboxSupplyFuse:
     def setup_method(self):
-        self.fuse = GearboxSupplyFuse(FUSE_ADDR)
+        self.fuse = GearboxSupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY)
 
     def test_supply_returns_single_action(self):
         action = self.fuse.supply(vault_address=VAULT_ADDR, amount=5000)
@@ -1086,7 +1188,7 @@ class TestGearboxStakeFuse:
 
 class TestFluidInstadappSupplyFuse:
     def setup_method(self):
-        self.fuse = FluidInstadappSupplyFuse(FUSE_ADDR)
+        self.fuse = FluidInstadappSupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY)
 
     def test_supply_encoding(self):
         action = self.fuse.supply(vault_address=VAULT_ADDR, amount=2000)
@@ -1489,7 +1591,7 @@ class TestAmountValidation:
     @pytest.mark.parametrize("bad_amount", [0, -1])
     def test_erc4626_supply_rejects_bad_amount(self, bad_amount):
         with pytest.raises(ValueError, match="amount"):
-            ERC4626SupplyFuse(FUSE_ADDR).supply(
+            ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).supply(
                 vault_address=VAULT_ADDR, amount=bad_amount
             )
 
@@ -1618,7 +1720,9 @@ class TestAddressValidation:
 
     def test_erc4626_supply_rejects_zero_address(self):
         with pytest.raises(ValueError, match="vault_address"):
-            ERC4626SupplyFuse(FUSE_ADDR).supply(vault_address=ZERO_ADDR, amount=1000)
+            ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).supply(
+                vault_address=ZERO_ADDR, amount=1000
+            )
 
     def test_uniswap_swap_rejects_zero_token_in(self):
         with pytest.raises(ValueError, match="token_in"):
