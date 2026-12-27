@@ -160,5 +160,23 @@
     "after": "return value",
     "witness": "tests/test_mutation_mcp_witnesses.py::test_block_zero_reaches_tool_as_latest",
     "assertion": "assert blocks == [None]"
+  },
+  {
+    "id": "M19",
+    "path": "src/ipor_fusion/preflight.py",
+    "symbol": "preflight_execute",
+    "before": "actions = list(actions)",
+    "after": "pass",
+    "witness": "tests/test_preflight.py::test_a_generator_of_actions_is_checked_like_a_list",
+    "assertion": "assert from_generator == from_list"
+  },
+  {
+    "id": "M20",
+    "path": "src/ipor_fusion/core/plasma_vault.py",
+    "symbol": "set_minimal_execution_delays_for_roles",
+    "before": "delays = list(delays)",
+    "after": "pass",
+    "witness": "tests/test_one_shot_iterables.py::test_a_generator_encodes_every_item[role-delays]",
+    "assertion": "assert encode(one_shot()).data == encode(items).data"
   }
 ]
