@@ -11,6 +11,7 @@ from web3.exceptions import ContractLogicError, ContractPanicError
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.withdraw_manager import WithdrawManager, WithdrawRequestInfo
+from ipor_fusion.errors import decode_custom_error
 from ipor_fusion.types import Amount, ChainId, Fee, Period, Shares
 
 FAKE_ADDRESS: ChecksumAddress = Web3.to_checksum_address(
@@ -106,6 +107,40 @@ def test_release_funds_timestamp_and_shares(wm, ctx):
 def test_release_funds_shares_without_timestamp_raises(wm):
     with pytest.raises(ValueError, match="timestamp is required"):
         wm.release_funds(shares=Shares(500)).send(ctx)
+
+
+@pytest.mark.parametrize("expected", [0, 500, 2**256 - 1])
+def test_release_funds_with_expected_reserve(wm, expected):
+    call = wm.release_funds(
+        timestamp=1000,
+        shares=Shares(500),
+        expected_shares_to_release=Shares(expected),
+    )
+    # IWithdrawManagerReleaseFunds.releaseFunds
+    selector = Web3.keccak(text="releaseFunds(uint256,uint256,uint256)")[:4]
+    assert call.calldata == selector + encode(["uint256"] * 3, [1000, 500, expected])
+
+
+@pytest.mark.parametrize(
+    ("timestamp", "shares"), [(None, None), (1000, None), (None, Shares(500))]
+)
+@pytest.mark.parametrize("expected", [0, 500])
+def test_release_funds_expected_reserve_needs_both_arguments(
+    wm, timestamp, shares, expected
+):
+    with pytest.raises(ValueError, match="timestamp and shares are required"):
+        wm.release_funds(timestamp, shares, expected_shares_to_release=Shares(expected))
+
+
+def test_reserve_changed_revert_decodes_by_name():
+    selector = Web3.keccak(
+        text="WithdrawManagerSharesToReleaseChanged(uint256,uint256)"
+    )[:4]
+    payload = encode(["uint256", "uint256"], [1, 2])
+    assert (
+        decode_custom_error(selector, payload)
+        == "WithdrawManagerSharesToReleaseChanged(1, 2)"
+    )
 
 
 # ── read-only getters ────────────────────────────────────────────────────────
