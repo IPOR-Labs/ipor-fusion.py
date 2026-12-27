@@ -160,5 +160,14 @@
     "after": "return value",
     "witness": "tests/test_mutation_mcp_witnesses.py::test_block_zero_reaches_tool_as_latest",
     "assertion": "assert blocks == [None]"
+  },
+  {
+    "id": "M22",
+    "path": "src/ipor_fusion/core/withdraw_manager.py",
+    "symbol": "read_pending_requests_info",
+    "before": "request.end_withdraw_window_timestamp - window < release_at",
+    "after": "request.end_withdraw_window_timestamp - window <= release_at",
+    "witness": "tests/test_mutation_pending_requests_witnesses.py::test_request_of_the_last_second_is_not_counted",
+    "assertion": "assert (pending.shares, pending.timestamp) == (0, 999)"
   }
 ]

@@ -8,7 +8,9 @@ from eth_abi import encode
 from eth_typing import BlockNumber, ChecksumAddress
 from web3 import Web3
 from web3.exceptions import ContractLogicError, ContractPanicError
+from web3.types import Timestamp
 
+from ipor_fusion.core import PendingRequestsInfo
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.withdraw_manager import WithdrawManager, WithdrawRequestInfo
 from ipor_fusion.types import Amount, ChainId, Fee, Period, Shares
@@ -23,7 +25,9 @@ FAKE_ACCOUNT: ChecksumAddress = Web3.to_checksum_address(
 
 @pytest.fixture()
 def ctx():
-    return MagicMock()
+    mock = MagicMock()
+    mock.at_block.return_value = mock
+    return mock
 
 
 @pytest.fixture()
@@ -178,9 +182,106 @@ def _event(account: str, amount: int, end_window: int) -> dict:
     }
 
 
+NOW = 1_000_000
+WINDOW = 86_400
+
+
+def _requests(ctx, requests: list[tuple[int, int, int]]) -> None:
+    """Fake chain at timestamp NOW with one request per (shares, start, window),
+    served only by the context pinned to the read block."""
+    accounts = {
+        Web3.to_checksum_address("0x" + f"{index:02x}" * 20): (shares, start, window)
+        for index, (shares, start, window) in enumerate(requests, 1)
+    }
+
+    def answer(_to: str, data: bytes) -> bytes:
+        account = Web3.to_checksum_address(data[-20:])
+        shares, start, window = accounts[account]
+        return encode(
+            ["uint256", "uint256", "bool", "uint256"],
+            [shares, start + window, False, window],
+        )
+
+    pinned = MagicMock()
+    pinned.get_logs.return_value = [
+        _event(account, shares, start + window)
+        for account, (shares, start, window) in accounts.items()
+    ]
+    pinned.call.side_effect = multicall_aware(answer)
+    ctx.get_block.return_value = {"timestamp": NOW, "number": 7}
+    ctx.at_block.return_value = pinned
+    ctx.call.side_effect = AssertionError("read on the unpinned context")
+
+
+@pytest.mark.parametrize(
+    ("start", "covered"),
+    [
+        (NOW - 600, True),
+        (NOW - 2, True),
+        (NOW - 1, False),
+        (NOW, False),
+        (NOW + 3600, False),
+    ],
+)
+def test_pending_shares_are_those_started_before_the_timestamp(wm, ctx, start, covered):
+    _requests(ctx, [(500, start, WINDOW)])
+
+    pending = wm.read_pending_requests_info(ctx)
+
+    assert pending.timestamp == NOW - 1
+    assert pending.shares == Shares(500 if covered else 0)
+    assert [r.shares for r in wm.read_pending_requests(ctx)] == [500]
+
+
+@pytest.mark.parametrize(
+    ("requests", "shares"),
+    [
+        ([], 0),
+        ([(1, NOW - 600, WINDOW), (20, NOW - 1, WINDOW), (300, NOW, WINDOW)], 1),
+        # A window raised past the request's end: the contract never releases it.
+        ([(1, -1, NOW + 500), (20, NOW - 600, WINDOW)], 20),
+        ([(1, 0, NOW + 500)], 1),
+        ([(1, NOW - WINDOW, WINDOW), (20, NOW - WINDOW + 1, WINDOW)], 20),
+    ],
+    ids=[
+        "none",
+        "mixed",
+        "window-longer-than-end",
+        "window-equal-to-end",
+        "ends-at-the-read-block",
+    ],
+)
+def test_pending_shares_sum(wm, ctx, requests, shares):
+    _requests(ctx, requests)
+
+    pending = wm.read_pending_requests_info(ctx)
+
+    assert pending == PendingRequestsInfo(Shares(shares), Timestamp(NOW - 1))
+
+
+@pytest.mark.parametrize(
+    ("default", "resolved"),
+    [
+        (7, None),
+        ("latest", None),
+        ("safe", None),
+        ("0x" + "ab" * 32, None),
+        ("pending", "latest"),
+    ],
+)
+def test_pending_requests_read_one_mined_block(wm, ctx, default, resolved):
+    _requests(ctx, [(500, NOW - 600, WINDOW)])
+    ctx.default_block = default
+
+    wm.read_pending_requests_info(ctx)
+
+    ctx.get_block.assert_called_once_with(resolved)
+    ctx.at_block.assert_called_once_with(7)
+
+
 def test_pending_requests_aggregates_active(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, current_ts + 1000)]
     ctx.call.side_effect = _answer(
         encode(
@@ -196,7 +297,7 @@ def test_pending_requests_aggregates_active(wm, ctx):
 
 def test_pending_requests_skips_expired_events(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, current_ts - 1)]
 
     pending = wm.read_pending_requests_info(ctx)
@@ -206,7 +307,7 @@ def test_pending_requests_skips_expired_events(wm, ctx):
 
 def test_pending_requests_skips_zero_amount_events(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 0, current_ts + 1000)]
 
     pending = wm.read_pending_requests_info(ctx)
@@ -215,7 +316,7 @@ def test_pending_requests_skips_zero_amount_events(wm, ctx):
 
 def test_pending_requests_deduplicates_accounts(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [
         _event(FAKE_ACCOUNT, 100, current_ts + 1000),
         _event(FAKE_ACCOUNT, 200, current_ts + 2000),
@@ -234,7 +335,7 @@ def test_pending_requests_deduplicates_accounts(wm, ctx):
 
 def test_pending_requests_handles_contract_panic(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, current_ts + 1000)]
     ctx.call.side_effect = multicall_aware(_raise(ContractPanicError("overflow")))
 
@@ -245,7 +346,7 @@ def test_pending_requests_handles_contract_panic(wm, ctx):
 
 def test_pending_requests_skips_expired_request_info(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, current_ts + 1000)]
     ctx.call.side_effect = _answer(
         encode(
@@ -260,7 +361,7 @@ def test_pending_requests_skips_expired_request_info(wm, ctx):
 
 def test_pending_requests_passes_from_block(wm, ctx):
     current_ts = 5000
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = []
 
     wm.read_pending_requests_info(ctx, from_block=BlockNumber(1234))
@@ -271,7 +372,7 @@ def test_pending_requests_passes_from_block(wm, ctx):
 def test_pending_requests_reads_every_account_in_one_batch(wm, ctx):
     current_ts = 5000
     other = Web3.to_checksum_address("0x" + "ab" * 20)
-    ctx.get_block.return_value = {"timestamp": current_ts}
+    ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [
         _event(FAKE_ACCOUNT, 100, current_ts + 1000),
         _event(other, 100, current_ts + 1000),
@@ -292,7 +393,7 @@ def test_pending_requests_reads_every_account_in_one_batch(wm, ctx):
 
 
 def test_pending_requests_non_panic_revert_propagates(wm, ctx):
-    ctx.get_block.return_value = {"timestamp": 5000}
+    ctx.get_block.return_value = {"timestamp": 5000, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, 6000)]
     ctx.call.side_effect = multicall_aware(_raise(ContractLogicError("boom")))
 
@@ -305,7 +406,8 @@ def test_pending_requests_filter_by_the_pinned_block_time():
     that historical read: the filter uses the pinned block's time."""
     web3 = MagicMock()
     web3.eth.get_block.side_effect = lambda block: {
-        "timestamp": 100 if block == 123 else 200
+        "timestamp": 100 if block == 123 else 200,
+        "number": block,
     }
     pinned = Web3Context(web3, ChainId(1)).at_block(123)
     answer = encode(["uint256", "uint256", "bool", "uint256"], [7, 150, False, 3600])

@@ -10,7 +10,9 @@ CORPUS = load_corpus(ROOT / "tests/fixtures/mutation_corpus.json")
 
 
 def test_corpus_has_all_named_mutations() -> None:
-    assert [mutation.id for mutation in CORPUS] == [f"M{n:02}" for n in range(1, 19)]
+    assert [mutation.id for mutation in CORPUS] == [
+        f"M{n:02}" for n in (*range(1, 19), 22)
+    ]
 
 
 @pytest.mark.parametrize("mutation", CORPUS, ids=lambda mutation: mutation.id)
