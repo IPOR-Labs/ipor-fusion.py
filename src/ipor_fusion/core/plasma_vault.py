@@ -255,6 +255,7 @@ class PlasmaVault(ContractWrapper):
         hook) with that hook's bytes32 substrates. One implementation and one
         substrate list per selector, in the same order. A HyperCore vault's
         wiring is ``ipor_fusion.hypercore.HyperCorePreHookWiring``."""
+        substrates = [list(group) for group in substrates]
         if not (len(selectors) == len(implementations) == len(substrates)):
             raise ValueError(
                 "selectors, implementations and substrates must have equal length"
@@ -270,7 +271,7 @@ class PlasmaVault(ContractWrapper):
             "setPreHookImplementations(bytes4[],address[],bytes32[][])",
             list(selectors),
             list(implementations),
-            [list(group) for group in substrates],
+            substrates,
         )
 
     def universal_read(self, target: ChecksumAddress, data: bytes) -> Call[bytes]:
@@ -372,6 +373,7 @@ class PlasmaVault(ContractWrapper):
         no uint256, and the vault reverts ``MarketLimitSetupInPercentageIsTooHigh``
         above 100%.
         """
+        limits = list(limits)
         for market, limit in limits:
             if not 0 <= limit <= WAD:
                 raise ValueError(
@@ -379,7 +381,7 @@ class PlasmaVault(ContractWrapper):
                     " 0..10**18; above 100% the vault reverts"
                     " MarketLimitSetupInPercentageIsTooHigh"
                 )
-        return self._write("setupMarketsLimits((uint256,uint256)[])", list(limits))
+        return self._write("setupMarketsLimits((uint256,uint256)[])", limits)
 
     def update_markets_balances(self, market_ids: list[MarketId]) -> Call[None]:
         """UPDATE_MARKETS_BALANCES-only: re-read and cache each market's balance
@@ -576,6 +578,7 @@ class PlasmaVault(ContractWrapper):
     ) -> Call[None]:
         """The floor of each role's execution delay; the access manager refuses
         to grant the role with a shorter one."""
+        delays = list(delays)
         return self._write(
             "setMinimalExecutionDelaysForRoles(uint64[],uint256[])",
             [role for role, _ in delays],

@@ -49,6 +49,7 @@ class ContextManager(ContractWrapper):
         self, calls: Sequence[tuple[ChecksumAddress, bytes]]
     ) -> Call[None]:
         """Run ``calls`` in order, atomically; every target must be approved."""
+        calls = list(calls)
         return self._write(
             "runWithContext((address[],bytes[]))",
             ([target for target, _ in calls], [data for _, data in calls]),
