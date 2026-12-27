@@ -2537,6 +2537,41 @@ class TestPrintFees:
         )
         assert "(never updated)" in capsys.readouterr().out
 
+    @pytest.mark.parametrize(
+        ("asset_decimals", "scale", "assets", "rate"),
+        [
+            (6, 1, 1_020_000, "1.02"),
+            (6, 10**12, 1_020_000, "1.02"),
+            (18, 1, 1_020_000 * 10**12, "1.02"),
+            (18, 10**12, 1_020_000 * 10**12, "1.02"),
+            (8, 10**12, 100_158_078, "1.00158"),
+            (0, 10**12, 3, "3"),
+        ],
+    )
+    def test_high_water_mark_reads_in_assets_whatever_the_scale(
+        self, capsys, asset_decimals, scale, assets, rate
+    ):
+        # The scaled mark carries digits below one asset unit; they are dropped.
+        stored = assets * scale + scale // 2
+        data = _fee_vault_data(
+            asset_decimals=asset_decimals,
+            fee_data=FeeData(
+                high_water_mark=HighWaterMarkPerformanceFee(
+                    high_water_mark=stored, last_update=0, update_interval=86400
+                ),
+                high_water_mark_scale=scale,
+            ),
+        )
+        _print_fees(data)
+        out = capsys.readouterr().out
+        assert f"high-water mark: {rate} {data.asset_symbol} per share" in out
+        fees = _build_fees_json(data)
+        assert fees is not None
+        assert fees["high_water_mark"] is not None
+        assert fees["high_water_mark"]["high_water_mark"] == stored
+        assert fees["high_water_mark"]["high_water_mark_scale"] == scale
+        assert fees["high_water_mark"]["assets_per_share"] == rate
+
     def test_flags_vault_feemanager_drift(self, capsys):
         # The vault charges what its own fee data says; a FeeManager total
         # that disagrees is a misconfiguration and must be visible.
@@ -2640,6 +2675,7 @@ class TestFetchFeeData:
             manager.get_deposit_fee.return_value.call = revert
             hwm_getter = manager.get_plasma_vault_high_water_mark_performance_fee
             hwm_getter.return_value.call = revert
+            manager.high_water_mark_scale.return_value.call = revert
             manager.get_total_performance_fee.return_value.call.return_value = 1000
             manager.get_total_management_fee.return_value.call.return_value = 100
             manager.get_performance_fee_recipients.return_value.call.return_value = []
@@ -2651,4 +2687,5 @@ class TestFetchFeeData:
         assert result.fee_manager == ADDR_2
         assert result.deposit_fee_wad is None
         assert result.high_water_mark is None
+        assert result.high_water_mark_scale == 1
         assert result.performance_fee_manager_bps == 1000

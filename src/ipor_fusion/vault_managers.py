@@ -54,6 +54,9 @@ class FeeData:
     performance_fee_recipients: list[RecipientFee] | None = None
     management_fee_recipients: list[RecipientFee] | None = None
     high_water_mark: HighWaterMarkPerformanceFee | None = None
+    # Divides `high_water_mark.high_water_mark` into raw asset units per whole
+    # share; 1 on a FeeManager that stores the mark unscaled.
+    high_water_mark_scale: int = 1
 
 
 @dataclass
@@ -186,6 +189,7 @@ def _fetch_fee_data(ctx: Web3Context, plasma_vault: PlasmaVault) -> FeeData:
     high_water_mark = batch.try_add(
         fee_manager.get_plasma_vault_high_water_mark_performance_fee()
     )
+    high_water_mark_scale = batch.try_add(fee_manager.high_water_mark_scale())
     batch.run()
     result.deposit_fee_wad = deposit_fee.value
     result.performance_fee_manager_bps = performance_fee.value
@@ -194,4 +198,5 @@ def _fetch_fee_data(ctx: Web3Context, plasma_vault: PlasmaVault) -> FeeData:
     result.management_fee_recipients = management_recipients.value
     result.ipor_dao_fee_recipient = dao_recipient.value
     result.high_water_mark = high_water_mark.value
+    result.high_water_mark_scale = high_water_mark_scale.value or 1
     return result

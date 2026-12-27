@@ -59,8 +59,10 @@ DOCS: dict[str, dict[str, str]] = {
         ),
         "high_water_mark": (
             "The performance fee applies only to gains above this exchange "
-            "rate: the assets one whole share converts to, in underlying-asset "
-            "units scaled by 10**asset_decimals. null when not known - most "
+            "rate: the assets one whole share converts to. The raw value is in "
+            "underlying-asset units times high_water_mark_scale, which differs "
+            "between FeeManager deployments; assets_per_share is the same rate "
+            "in whole assets. null when not known - most "
             "often because this vault's FeeManager predates high-water-mark "
             "support."
         ),

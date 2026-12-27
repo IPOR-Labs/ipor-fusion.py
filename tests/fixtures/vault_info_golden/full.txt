@@ -39,7 +39,7 @@ Fees:
     recipients:
       0x0000000000000000000000000000000000000DA0  2.0000%
       0x0000000000000000000000000000000000000A70  8.0000%
-    high-water mark: 1020000 (updated 2024-10-15T13:46:40Z)
+    high-water mark: 1.02 USDC per share (updated 2024-10-15T13:46:40Z)
   Management Fee: 1.0000%   (FeeManager total: 0.9000% - MISMATCH)
     recipients:
       0x0000000000000000000000000000000000000A70  0.9000%
