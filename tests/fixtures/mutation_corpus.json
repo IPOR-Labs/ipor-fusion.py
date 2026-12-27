@@ -160,5 +160,14 @@
     "after": "return value",
     "witness": "tests/test_mutation_mcp_witnesses.py::test_block_zero_reaches_tool_as_latest",
     "assertion": "assert blocks == [None]"
+  },
+  {
+    "id": "M21",
+    "path": "src/ipor_fusion/core/fusion_factory.py",
+    "symbol": "_fusion_instance_decoder",
+    "before": "asset_name=sanitize_onchain_text(asset_name),",
+    "after": "asset_name=asset_name,",
+    "witness": "tests/test_mutation_chain_text_witnesses.py::test_clone_result_name_carries_no_escape_sequence",
+    "assertion": "assert name == 'IPOR[31m'"
   }
 ]
