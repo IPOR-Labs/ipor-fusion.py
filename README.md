@@ -265,6 +265,9 @@ vault emitted an event. It misses a plain transfer of the underlying to the vaul
 
 For any other block range, call `fetch_vault_balance_diff` with `from_block` and `to_block`.
 
+`build_vault_diff_json(result, "base")` turns the result of either function into a
+JSON-serializable dict. The second argument is the chain name to show.
+
 ## CLI Quickstart
 
 The SDK ships with a `fusion` CLI for inspecting and managing Plasma Vaults from the terminal.

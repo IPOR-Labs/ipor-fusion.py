@@ -1,5 +1,7 @@
-"""The ``fusion vault info --json`` document: `build_vault_info_json` renders a
-fetched `VaultData` (with its validation) as one `VaultInfoJson`."""
+"""The vault's JSON documents. `build_vault_info_json` renders a fetched
+`VaultData` (with its validation) as the ``fusion vault info --json`` document,
+`build_vault_validation_json` a `VaultValidation`, and `build_vault_diff_json` a
+balance diff."""
 
 # No ``from __future__ import annotations``: a TypedDict records its
 # ``NotRequired`` keys in ``__optional_keys__`` only from evaluated annotations.
@@ -46,6 +48,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     Severity,
     Timestamp,
+    TxHash,
     Verdict,
     parse_hex_address,
 )
@@ -58,6 +61,11 @@ from ipor_fusion.validation import (
 )
 from ipor_fusion.vault_data import (
     VaultData,
+)
+from ipor_fusion.vault_diff import (
+    BalanceChange,
+    TransactionBalanceDiff,
+    VaultBalanceDiff,
 )
 from ipor_fusion.vault_managers import FeeData
 
@@ -531,6 +539,65 @@ class VaultInfoJson(TypedDict):
     health_check: HealthCheckJson
 
 
+class BalanceChangeJson(TypedDict):
+    """One balance at both ends of the range (`BalanceChange`). ``delta`` is
+    ``after - before``; its ``raw`` and ``formatted`` are negative when the
+    balance fell."""
+
+    before: AmountJson
+    after: AmountJson
+    delta: AmountJson
+
+
+class MarketBalanceChangeJson(BalanceChangeJson):
+    market: str
+    market_id: MarketId
+
+
+class DiffBlockJson(TypedDict):
+    block: int
+    block_timestamp: Timestamp
+    block_timestamp_utc: str | None
+
+
+class DiffAssetJson(TypedDict):
+    """The underlying asset, without a price: it can differ between the two
+    blocks."""
+
+    address: ChecksumAddress
+    symbol: str
+    decimals: Decimals
+
+
+class DiffTransactionJson(TypedDict):
+    """The transaction whose block was diffed, and the block's other
+    transactions in which the vault emitted an event."""
+
+    hash: TxHash
+    other_transactions: list[TxHash]
+
+
+class VaultDiffJson(TypedDict):
+    """A vault's balances at two blocks (`build_vault_diff_json`).
+
+    ``transaction`` is null for a block range. ``rewards_manager_balance`` is
+    null when it could not be read at one of the blocks. ``markets`` includes
+    the unchanged ones.
+    """
+
+    vault: PlasmaVaultAddress
+    chain: str
+    chain_id: ChainId
+    before: DiffBlockJson
+    after: DiffBlockJson
+    transaction: DiffTransactionJson | None
+    asset: DiffAssetJson
+    total_assets: BalanceChangeJson
+    underlying_balance_on_vault: BalanceChangeJson
+    rewards_manager_balance: BalanceChangeJson | None
+    markets: list[MarketBalanceChangeJson]
+
+
 class _MarketBlocksJson(TypedDict):
     fuses: list[FuseJson]
     balance_fuses: list[BalanceFuseJson]
@@ -1002,8 +1069,7 @@ def _fuse_entry(
     entry: FuseJson = {"address": addr, "contract": contract or "?"}
     if (mid := fuse_markets.get(addr)) is not None:
         entry["market_id"] = mid
-        label = market_name(mid)
-        entry["market"] = label if label != "UNKNOWN" else str(mid)
+        entry["market"] = _market_label(mid)
     return entry
 
 
@@ -1052,15 +1118,20 @@ def _aave_breakdown_json(
     ]
 
 
+def _market_label(market_id: MarketId) -> str:
+    """The market's name, or its id when the name is not known."""
+    name = market_name(market_id)
+    return name if name != "UNKNOWN" else str(market_id)
+
+
 def _balance_fuse_entry(
     data: VaultData,
     bf: BalanceFuse,
     assets_in_market: int,
     contract_name: str,
 ) -> BalanceFuseJson:
-    market_label = market_name(bf.market_id)
     entry: BalanceFuseJson = {
-        "market": market_label if market_label != "UNKNOWN" else str(bf.market_id),
+        "market": _market_label(bf.market_id),
         "market_id": bf.market_id,
         "balance": {
             "raw": assets_in_market,
@@ -1263,6 +1334,73 @@ def build_vault_validation_json(
             "unpriced_tokens": list(erc20.unpriced_tokens),
         },
         "lending_health": _lending_health_json(validation.lending_health),
+    }
+
+
+def _unpriced_amount_json(raw: int, decimals: int) -> AmountJson:
+    return {"raw": raw, "formatted": _format_amount(raw, decimals)}
+
+
+def _balance_change_json(change: BalanceChange, decimals: int) -> BalanceChangeJson:
+    return {
+        "before": _unpriced_amount_json(change.before, decimals),
+        "after": _unpriced_amount_json(change.after, decimals),
+        "delta": _unpriced_amount_json(change.delta, decimals),
+    }
+
+
+def _diff_block_json(block: int, timestamp: Timestamp) -> DiffBlockJson:
+    return {
+        "block": block,
+        "block_timestamp": timestamp,
+        "block_timestamp_utc": unix_to_iso(timestamp),
+    }
+
+
+def build_vault_diff_json(
+    result: VaultBalanceDiff | TransactionBalanceDiff, chain: str
+) -> VaultDiffJson:
+    """A balance diff as one JSON-serializable document, the same for a block
+    range and for a transaction. ``chain`` is the chain's display name. See
+    `VaultBalanceDiff` for what a change means."""
+    transaction: DiffTransactionJson | None = None
+    if isinstance(result, TransactionBalanceDiff):
+        transaction = {
+            "hash": result.tx_hash,
+            "other_transactions": list(result.other_transactions),
+        }
+        diff = result.diff
+    else:
+        diff = result
+    decimals = diff.asset_decimals
+    rewards = diff.rewards_manager_balance
+    return {
+        "vault": diff.vault,
+        "chain": chain,
+        "chain_id": diff.chain_id,
+        "before": _diff_block_json(diff.from_block, diff.from_block_timestamp),
+        "after": _diff_block_json(diff.to_block, diff.to_block_timestamp),
+        "transaction": transaction,
+        "asset": {
+            "address": diff.asset,
+            "symbol": diff.asset_symbol,
+            "decimals": decimals,
+        },
+        "total_assets": _balance_change_json(diff.total_assets, decimals),
+        "underlying_balance_on_vault": _balance_change_json(
+            diff.underlying_balance_on_vault, decimals
+        ),
+        "rewards_manager_balance": (
+            None if rewards is None else _balance_change_json(rewards, decimals)
+        ),
+        "markets": [
+            {
+                "market": _market_label(market_id),
+                "market_id": market_id,
+                **_balance_change_json(change, decimals),
+            }
+            for market_id, change in diff.markets.items()
+        ],
     }
 
 

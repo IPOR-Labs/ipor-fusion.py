@@ -51,6 +51,8 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   state at its block: contract names via the injected `resolve_name` (Etherscan I/O
   on a pool), deployment fields the caller writes into the snapshot from
   `fetch_deployment_info`, and `age_days` from the wall clock.
+  `build_vault_diff_json`: `VaultDiffJson`, one document for both results of
+  `vault_diff.py`.
 - `explorer.py`: Etherscan V2 (single endpoint, needs API key).
 - `cache.py`: `ContractCache` protocol (`get`/`put` of immutable facts keyed
   `CacheKey(chain_id, address, field)`), `FileContractCache` (one JSON file, atomic
