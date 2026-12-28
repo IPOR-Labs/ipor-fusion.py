@@ -2004,6 +2004,27 @@ class TestEulerSubstrate:
                 sub_account=256,
             )
 
+    @pytest.mark.parametrize("value", ["no", "", 0, 1, None])
+    @pytest.mark.parametrize("flag", ["is_collateral", "can_borrow"])
+    def test_rejects_a_flag_that_is_not_a_bool(self, flag, value):
+        flags = {"is_collateral": True, "can_borrow": True, flag: value}
+        with pytest.raises(ValueError, match=f"{flag} must be a bool"):
+            euler_substrate(euler_vault=TOKEN_A, sub_account=0, **flags)
+        with pytest.raises(ValueError, match=f"{flag} must be a bool"):
+            EulerV2Substrate(euler_vault=TOKEN_A, sub_account_id=0, **flags)
+
+    @pytest.mark.parametrize("value", [True, False, "1", 1.0, None])
+    def test_rejects_a_sub_account_that_is_not_an_integer(self, value):
+        with pytest.raises(ValueError, match="sub_account must be an integer"):
+            euler_substrate(
+                euler_vault=TOKEN_A,
+                is_collateral=True,
+                can_borrow=True,
+                sub_account=value,
+            )
+        with pytest.raises(ValueError, match="sub_account must be an integer"):
+            euler_swap_pool_substrate(pool=TOKEN_A, sub_account=value)
+
     @pytest.mark.parametrize(
         "euler_vault", ["0x1234", "0x" + TOKEN_A[2:].swapcase(), TOKEN_A[2:]]
     )
