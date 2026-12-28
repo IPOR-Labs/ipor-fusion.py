@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 from eth_abi import encode
 from eth_typing import URI
+from eth_utils import to_checksum_address
 from web3 import Web3
 from web3.providers.base import BaseProvider
 from web3.types import RPCEndpoint, RPCResponse
@@ -19,7 +20,7 @@ from ipor_fusion import NotPlasmaVaultError, Web3Context
 from ipor_fusion.core.access import resolve_access_manager
 from ipor_fusion.errors import get_revert_reason
 
-ADDRESS = Web3.to_checksum_address("0x" + "11" * 20)
+ADDRESS = to_checksum_address("0x" + "11" * 20)
 OFFCHAIN_LOOKUP_SELECTOR = bytes.fromhex("556f1830")
 LOOKUP_URL = "https://192.0.2.1/lookup"
 

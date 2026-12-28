@@ -5,15 +5,15 @@ simulated revert. Skipped without an archive ``BASE_PROVIDER_URL`` that serves
 
 from _live import archive_context
 from constants import BASE_AAVE_V3_SUPPLY_FUSE
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import AaveV3SupplyFuse, preflight_execute
 from ipor_fusion.types import Amount, parse_plasma_vault_address
 
 VAULT = parse_plasma_vault_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
-ALPHA = Web3.to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
-STRANGER = Web3.to_checksum_address("0x" + "12" * 20)
-WETH = Web3.to_checksum_address("0x4200000000000000000000000000000000000006")
+ALPHA = to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
+STRANGER = to_checksum_address("0x" + "12" * 20)
+WETH = to_checksum_address("0x4200000000000000000000000000000000000006")
 BLOCK = 52973779
 
 

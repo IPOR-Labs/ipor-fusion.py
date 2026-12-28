@@ -7,9 +7,8 @@ import pytest
 import requests
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import (
     BadResponseFormat,
     ContractLogicError,
@@ -42,12 +41,12 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
 )
 
-VAULT = PlasmaVaultAddress(Web3.to_checksum_address("0x" + "11" * 20))
-MANAGER = Web3.to_checksum_address("0x" + "22" * 20)
-SENDER = Web3.to_checksum_address("0x" + "33" * 20)
-ASSET = Web3.to_checksum_address("0x" + "44" * 20)
-FUSE = FuseAddress(Web3.to_checksum_address("0x" + "55" * 20))
-STRANGER = FuseAddress(Web3.to_checksum_address("0x" + "66" * 20))
+VAULT = PlasmaVaultAddress(to_checksum_address("0x" + "11" * 20))
+MANAGER = to_checksum_address("0x" + "22" * 20)
+SENDER = to_checksum_address("0x" + "33" * 20)
+ASSET = to_checksum_address("0x" + "44" * 20)
+FUSE = FuseAddress(to_checksum_address("0x" + "55" * 20))
+STRANGER = FuseAddress(to_checksum_address("0x" + "66" * 20))
 BLOCK = 1234
 BASE = ChainId(8453)
 

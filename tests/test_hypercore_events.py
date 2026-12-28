@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from _event_args import assert_event_class_mirrors_spec
 from eth_abi import encode
+from eth_utils import to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import HyperCoreEventDecodeError
 from ipor_fusion.hypercore import (
@@ -29,9 +29,9 @@ from ipor_fusion.hypercore import (
 FIXTURE = json.loads(
     (Path(__file__).parent / "fixtures" / "hypercore_hip3_flow.json").read_text()
 )
-VAULT = Web3.to_checksum_address(FIXTURE["vault"])
+VAULT = to_checksum_address(FIXTURE["vault"])
 CREATED = {
-    row["contract"]: Web3.to_checksum_address(row["created"])
+    row["contract"]: to_checksum_address(row["created"])
     for row in FIXTURE["txs"]
     if row["kind"] == "create"
 }
@@ -71,7 +71,7 @@ def test_every_fuse_action_enqueued_one_action_and_emitted_its_fuse_event(row):
     vault_topics = [
         hypercore_event_name(topic)
         for topic, emitter in zip(row["log_topics"], row["log_emitters"], strict=True)
-        if Web3.to_checksum_address(emitter) == VAULT
+        if to_checksum_address(emitter) == VAULT
     ]
     hypercore = [name for name in vault_topics if name]
     step = next(step for step in FUSE_EVENT_BY_STEP if step in row["step"])
@@ -101,7 +101,7 @@ def test_decodes_fuse_and_library_events_from_data_alone():
         bytes.fromhex(OBSERVED_TOPICS["HyperCoreActionEnqueued"][2:])
     ]
     fuse = CREATED["HyperCoreDepositFuse"]
-    usdc = Web3.to_checksum_address(FIXTURE["usdc"])
+    usdc = to_checksum_address(FIXTURE["usdc"])
     receipt = {
         "logs": [
             _log(b"\x11" * 32, b"", index=0),  # not ours

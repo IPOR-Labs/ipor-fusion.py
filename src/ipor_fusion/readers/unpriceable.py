@@ -13,9 +13,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.types import ChecksumAddress
+from eth_typing import ChecksumAddress
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
@@ -33,7 +32,7 @@ from ipor_fusion.readers.morpho import MorphoPositionBreakdown
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import MarketId
 
-_ZERO = Web3.to_checksum_address("0x" + "00" * 20)
+_ZERO = to_checksum_address("0x" + "00" * 20)
 
 _ASSET_SELECTOR = function_signature_to_4byte_selector("asset()")
 _GET_SILOS_SELECTOR = function_signature_to_4byte_selector("getSilos()")
@@ -82,12 +81,12 @@ def _address_call(to: ChecksumAddress, selector: bytes) -> Call[ChecksumAddress]
         to=to,
         data=selector,
         output_types=["address"],
-        decoder=Web3.to_checksum_address,
+        decoder=to_checksum_address,
     )
 
 
 def _silos(silos: tuple[str, str]) -> list[ChecksumAddress]:
-    return [Web3.to_checksum_address(silo) for silo in silos]
+    return [to_checksum_address(silo) for silo in silos]
 
 
 def _silos_call(config: ChecksumAddress) -> Call[list[ChecksumAddress]]:
@@ -101,7 +100,7 @@ def _substrate_addresses(
     for sub in subs:
         info = decode_substrate(sub, market_id)
         if info.address and int(info.address, 16):
-            addresses.append(Web3.to_checksum_address(info.address))
+            addresses.append(to_checksum_address(info.address))
     return addresses
 
 
@@ -356,7 +355,7 @@ def _aave_v3_middleware_tokens(
             continue
         code = bytes(
             ctx.web3.eth.get_code(
-                Web3.to_checksum_address(bf.fuse), block_identifier=ctx.default_block
+                to_checksum_address(bf.fuse), block_identifier=ctx.default_block
             )
         )
         if not code or _PUSH4_GET_PRICE_ORACLE in code:
@@ -420,7 +419,7 @@ def fetch_unpriceable_priced_tokens(
     position left out is a token left unchecked."""
     unread: list[str] = []
     priced = [
-        *_plain_tokens(market_substrates, Web3.to_checksum_address(underlying)),
+        *_plain_tokens(market_substrates, to_checksum_address(underlying)),
         *_morpho_tokens(morpho_positions),
         *_vault_asset_tokens(ctx, market_substrates, unread),
         *_aave_v3_middleware_tokens(ctx, balance_fuses, market_substrates),
@@ -430,7 +429,7 @@ def fetch_unpriceable_priced_tokens(
     )
     if not priced:
         return UnpriceableCheck(tokens=[], unread=unread)
-    oracle = price_oracle_middleware(ctx, Web3.to_checksum_address(price_oracle))
+    oracle = price_oracle_middleware(ctx, to_checksum_address(price_oracle))
     unpriceable = _unpriceable(ctx, oracle, (p.token for p in priced))
     flagged = {
         (p.market_id, p.token, p.via): replace(p, price_source=unpriceable[p.token])

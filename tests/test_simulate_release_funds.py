@@ -13,7 +13,7 @@ import logging
 
 from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -29,8 +29,8 @@ from ipor_fusion.types import ChainId, Period
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-USER = Web3.to_checksum_address("0x1714400FF23dB4aF24F9fd64e7039e6597f18C2b")
-VAULT_ADDRESS = Web3.to_checksum_address("0x05231e2fB2F580F043D7760a5CFb4Ec6F01656E9")
+USER = to_checksum_address("0x1714400FF23dB4aF24F9fd64e7039e6597f18C2b")
+VAULT_ADDRESS = to_checksum_address("0x05231e2fB2F580F043D7760a5CFb4Ec6F01656E9")
 DEPOSIT_AMOUNT = 1000_000000  # 1000 USDC (6 decimals), mirrors original test
 PINNED_BLOCK = 285000000  # mirrors anvil.reset_fork(...) in the original test
 
@@ -144,8 +144,8 @@ def test_simulate_release_funds(web3_arb):
 # Variant 2: release_funds(timestamp, shares) + redeem_from_request flow
 # ─────────────────────────────────────────────────────────────────────────
 
-VAULT2_ADDRESS = Web3.to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
-ALPHA2_ADDRESS = Web3.to_checksum_address("0xB2Fc9e5c92577bE694E7EBbE76Eeb5977bec4D9A")
+VAULT2_ADDRESS = to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
+ALPHA2_ADDRESS = to_checksum_address("0xB2Fc9e5c92577bE694E7EBbE76Eeb5977bec4D9A")
 PINNED_BLOCK_2 = 315570373  # mirrors anvil.reset_fork(...) in the original test
 
 

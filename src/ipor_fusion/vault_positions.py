@@ -6,9 +6,8 @@ from __future__ import annotations
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 
-from eth_typing import HexAddress
-from web3 import Web3
-from web3.types import ChecksumAddress
+from eth_typing import ChecksumAddress, HexAddress
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.multicall import Multicall3
@@ -116,7 +115,7 @@ def _collect_aave_substrate_assets(
             hex_str = sub.hex()
             if len(hex_str) != 64:
                 continue
-            assets.append(Web3.to_checksum_address("0x" + hex_str[24:]))
+            assets.append(to_checksum_address("0x" + hex_str[24:]))
         if assets:
             result[mid] = assets
     return result

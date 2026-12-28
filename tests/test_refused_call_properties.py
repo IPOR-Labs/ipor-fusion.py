@@ -7,6 +7,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from eth_utils import to_checksum_address
 from hypothesis import example, given
 from hypothesis import strategies as st
 from web3 import HTTPProvider, Web3
@@ -14,7 +15,7 @@ from web3.exceptions import ContractLogicError, Web3RPCError
 
 from ipor_fusion import ChainId, Web3Context
 
-ADDRESS = Web3.to_checksum_address("0x" + "11" * 20)
+ADDRESS = to_checksum_address("0x" + "11" * 20)
 
 
 def _says_nothing(text: str) -> bool:

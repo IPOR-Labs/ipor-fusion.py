@@ -13,7 +13,7 @@ from _multicall import multicall_aware
 from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
 from eth_abi import encode
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import (
@@ -28,10 +28,10 @@ from ipor_fusion import (
 from ipor_fusion.core import WithdrawRequestInfo
 from ipor_fusion.types import ChainId, Period
 
-VAULT = Web3.to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
-ALPHA = Web3.to_checksum_address("0xB2Fc9e5c92577bE694E7EBbE76Eeb5977bec4D9A")
-EARLIER = Web3.to_checksum_address("0x1714400FF23dB4aF24F9fd64e7039e6597f18C2b")
-LAST_SECOND = Web3.to_checksum_address("0x" + "5e" * 20)
+VAULT = to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
+ALPHA = to_checksum_address("0xB2Fc9e5c92577bE694E7EBbE76Eeb5977bec4D9A")
+EARLIER = to_checksum_address("0x1714400FF23dB4aF24F9fd64e7039e6597f18C2b")
+LAST_SECOND = to_checksum_address("0x" + "5e" * 20)
 PINNED_BLOCK = 315570373
 DEPOSIT = 400_000000
 
@@ -100,7 +100,7 @@ def _replay(head: int, infos: dict[str, WithdrawRequestInfo]) -> MagicMock:
     def answer(_to: str, data: bytes) -> bytes:
         if len(data) == 4:  # vaultKeepsRequestCaps(): this manager predates it
             raise ContractLogicError("execution reverted")
-        info = infos[Web3.to_checksum_address(data[-20:])]
+        info = infos[to_checksum_address(data[-20:])]
         return encode(
             ["uint256", "uint256", "bool", "uint256"],
             [

@@ -13,8 +13,7 @@ from unittest.mock import MagicMock, patch
 
 from _oracle_mapping_fake import FakeReader, FakeVault, addr, chainlink_asset
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.readers import oracle_mapping as om
@@ -37,7 +36,7 @@ class TestCollapseSources:
 
     def test_zero_address_removes_asset(self):
         a, s1 = addr(1), addr(0x11)
-        zero = Web3.to_checksum_address(om.ZERO_ADDRESS)
+        zero = to_checksum_address(om.ZERO_ADDRESS)
         events = [(100, a, s1), (300, a, zero)]
         assert om.collapse_sources(events) == {}
 
@@ -579,7 +578,7 @@ class TestResolve:
         r = FakeReader()
         weth = addr(1)
         mw, feed = addr(0x51), addr(0x11)
-        zero = Web3.to_checksum_address(om.ZERO_ADDRESS)
+        zero = to_checksum_address(om.ZERO_ADDRESS)
         r.symbols[weth] = "WETH"
         r.decimals[weth] = 18
         r.sources[weth] = zero  # manager: no per-vault override
@@ -672,7 +671,7 @@ class TestResolve:
         r.decimals[weth] = 18
         r.prices[weth] = Price(asset=weth, amount=2_000 * 10**8, decimals=8)
         # non-mainnet middleware: the registry getter answers the zero address
-        r.registry = Web3.to_checksum_address(om.ZERO_ADDRESS)
+        r.registry = to_checksum_address(om.ZERO_ADDRESS)
 
         node = om.resolve_asset(r, weth, max_depth=6)
 
@@ -687,7 +686,7 @@ class TestResolve:
         r = FakeReader()
         weth = addr(1)
         mw = addr(0x51)
-        zero = Web3.to_checksum_address(om.ZERO_ADDRESS)
+        zero = to_checksum_address(om.ZERO_ADDRESS)
         r.symbols[weth] = "WETH"
         r.decimals[weth] = 18
         r.sources[weth] = zero
@@ -708,7 +707,7 @@ class TestResolve:
         asset = addr(1)
         r.symbols[asset] = "NOPE"
         r.decimals[asset] = 18
-        r.underlying_mw = Web3.to_checksum_address(om.ZERO_ADDRESS)
+        r.underlying_mw = to_checksum_address(om.ZERO_ADDRESS)
         # no price either → genuinely unconfigured, not middleware fallback
 
         node = om.resolve_asset(r, asset, max_depth=6)
@@ -1092,7 +1091,7 @@ class TestToDict:
 # OracleMappingReader — probe decoding against a mocked Web3Context
 # ---------------------------------------------------------------------------
 
-ORACLE = Web3.to_checksum_address("0x9999999999999999999999999999999999999999")
+ORACLE = to_checksum_address("0x9999999999999999999999999999999999999999")
 
 
 def _by_selector(responses: dict[str, bytes | Exception]):
@@ -1326,7 +1325,7 @@ class TestEnumerateAssets:
     def test_event_fallback_collapses_and_pins_block(self):
         a1, a2 = addr(1), addr(2)
         s1, s2 = addr(0x11), addr(0x12)
-        zero = Web3.to_checksum_address(om.ZERO_ADDRESS)
+        zero = to_checksum_address(om.ZERO_ADDRESS)
         # a1 re-pointed (s2 wins); a2 removed via zero-address source
         events = [(100, a1, s1), (200, a1, s2), (150, a2, zero)]
         reader = _EnumReader(None, events)

@@ -20,19 +20,19 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from eth_utils import to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.types import LogReceipt
 
 
 def _key(to: str, data: bytes) -> str:
-    return f"{Web3.to_checksum_address(to)}:{bytes(data).hex()}"
+    return f"{to_checksum_address(to)}:{bytes(data).hex()}"
 
 
 def _log(raw: dict[str, Any]) -> LogReceipt:
     return {
-        "address": Web3.to_checksum_address(raw["address"]),
+        "address": to_checksum_address(raw["address"]),
         "topics": [HexBytes(t) for t in raw["topics"]],
         "data": HexBytes(raw["data"]),
         "blockNumber": raw["blockNumber"],
@@ -71,7 +71,7 @@ class Replay:
     ) -> list[LogReceipt]:
         first = topics[0]
         wanted = {HexBytes(t) for t in ([first] if isinstance(first, str) else first)}
-        address = Web3.to_checksum_address(contract_address)
+        address = to_checksum_address(contract_address)
         return [
             log
             for log in self._logs
@@ -123,7 +123,7 @@ def _record(rpc: str, chain_id: int, block: int, out: Path, vault: str) -> None:
     setattr(multicall.Multicall3, "_fetch", lambda self, _calls: None)  # noqa: B010
     setattr(ctx, "call", call)  # noqa: B010
     setattr(ctx, "get_logs", get_logs)  # noqa: B010
-    read_morpho_vault(ctx, Web3.to_checksum_address(vault))
+    read_morpho_vault(ctx, to_checksum_address(vault))
     out.write_text(
         json.dumps(
             {

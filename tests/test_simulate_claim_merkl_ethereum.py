@@ -14,6 +14,7 @@ import hashlib
 import pytest
 from _simulate import assert_all_success
 from constants import ETHEREUM_MERKL_CLAIM_FUSE
+from eth_utils import to_checksum_address
 from web3 import Web3
 
 from ipor_fusion import (
@@ -26,10 +27,10 @@ from ipor_fusion import (
 )
 from ipor_fusion.types import Amount
 
-VAULT = Web3.to_checksum_address("0xb9e806e8f2d94c015ffefa90cd24ecce18f1663c")
-REWARDS_MANAGER = Web3.to_checksum_address("0x228590e9236881282c2e7817b62240db4439ba4d")
-ALPHA = Web3.to_checksum_address("0xad34f0feec06684d86a6a18ee6250beb588d956d")
-TOKEN = Web3.to_checksum_address("0x6440f144b7e50d6a8439336510312d2f54beb01d")
+VAULT = to_checksum_address("0xb9e806e8f2d94c015ffefa90cd24ecce18f1663c")
+REWARDS_MANAGER = to_checksum_address("0x228590e9236881282c2e7817b62240db4439ba4d")
+ALPHA = to_checksum_address("0xad34f0feec06684d86a6a18ee6250beb588d956d")
+TOKEN = to_checksum_address("0x6440f144b7e50d6a8439336510312d2f54beb01d")
 
 PINNED_BLOCK = 26484477
 CUMULATIVE_AMOUNT = Amount(4812424673598913968149)

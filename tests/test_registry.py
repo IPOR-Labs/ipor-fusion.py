@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 import pytest
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 import ipor_fusion.registry as registry_module
 from ipor_fusion import (
@@ -80,7 +80,7 @@ def test_a_chain_without_a_deployment_file_is_unsupported():
 def test_fetch_checksums_and_looks_up(downloads):
     registry = fetch_address_registry(BASE)
 
-    assert registry.address("IporFusionFactoryProxy") == Web3.to_checksum_address(PROXY)
+    assert registry.address("IporFusionFactoryProxy") == to_checksum_address(PROXY)
     assert registry.names_of(PROXY.upper().replace("0X", "0x")) == [
         "IporFusionFactoryProxy"
     ]
@@ -178,17 +178,17 @@ def test_list_is_the_sorted_map(downloads):
 
 
 def test_a_registry_cannot_be_changed_through_its_map_or_its_source(downloads):
-    source = {"X": Web3.to_checksum_address(PROXY)}
+    source = {"X": to_checksum_address(PROXY)}
     registry = AddressRegistry(BASE, "main", source)
-    source["X"] = Web3.to_checksum_address(FUSE)
-    assert registry.address("X") == Web3.to_checksum_address(PROXY)
+    source["X"] = to_checksum_address(FUSE)
+    assert registry.address("X") == to_checksum_address(PROXY)
     cached = fetch_address_registry(BASE)
     with pytest.raises(TypeError):
         # Writing through a cast: the static type already forbids it.
         cast("dict[str, str]", cached.addresses)["IporFusionFactoryProxy"] = FUSE
     assert fetch_address_registry(BASE).address(
         "IporFusionFactoryProxy"
-    ) == Web3.to_checksum_address(PROXY)
+    ) == to_checksum_address(PROXY)
 
 
 def test_concurrent_misses_download_once(monkeypatch):
@@ -226,13 +226,13 @@ def test_stale_if_error_serves_the_expired_entry_and_retries_after_the_ttl(
     fetch_address_registry(BASE)
     now[0] += 601
     stale = fetch_address_registry(BASE, stale_if_error=True)
-    assert stale.address("X") == Web3.to_checksum_address(PROXY)
+    assert stale.address("X") == to_checksum_address(PROXY)
     assert len(answers) == 1
     assert fetch_address_registry(BASE, stale_if_error=True) is stale
     assert len(answers) == 1
     now[0] += 601
     fresh = fetch_address_registry(BASE, stale_if_error=True)
-    assert fresh.address("X") == Web3.to_checksum_address(FUSE)
+    assert fresh.address("X") == to_checksum_address(FUSE)
 
 
 def test_stale_if_error_without_a_cached_entry_raises(monkeypatch):
@@ -264,4 +264,4 @@ def test_an_expired_entry_whose_refresh_fails_raises_and_recovers(monkeypatch):
     now[0] += 601
     with pytest.raises(AddressRegistryError):
         fetch_address_registry(BASE)
-    assert fetch_address_registry(BASE).address("X") == Web3.to_checksum_address(FUSE)
+    assert fetch_address_registry(BASE).address("X") == to_checksum_address(FUSE)

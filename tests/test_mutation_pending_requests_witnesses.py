@@ -4,13 +4,13 @@ releases."""
 from unittest.mock import MagicMock
 
 from eth_abi import encode
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.withdraw_manager import WithdrawManager
 
 
 def test_request_of_the_last_second_is_not_counted() -> None:
-    account = Web3.to_checksum_address("0x" + "11" * 20)
+    account = to_checksum_address("0x" + "11" * 20)
     start, window = 999, 100
     ctx = MagicMock()
     ctx.get_block.return_value = {"timestamp": 1000, "number": 7}
