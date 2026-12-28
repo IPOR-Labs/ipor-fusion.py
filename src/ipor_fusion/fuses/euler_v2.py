@@ -52,7 +52,8 @@ class EulerV2Substrate:
     (`EulerV2SwapPoolSubstrate`).
 
     Raises ``ValueError`` unless ``euler_vault`` is an address
-    `parse_checksum_address` accepts and ``sub_account_id`` fits in a byte.
+    `parse_checksum_address` accepts, both flags are ``bool`` and
+    ``sub_account_id`` fits in a byte.
     """
 
     euler_vault: ChecksumAddress
@@ -62,6 +63,8 @@ class EulerV2Substrate:
 
     def __post_init__(self) -> None:
         _validate_sub_account(self.sub_account_id, "sub_account_id")
+        _validate_flag(self.is_collateral, "is_collateral")
+        _validate_flag(self.can_borrow, "can_borrow")
         # Checksummed once here, so equal addresses give equal instances.
         object.__setattr__(
             self, "euler_vault", parse_checksum_address(self.euler_vault)
@@ -185,7 +188,8 @@ def euler_substrate(
 
     The layout is `EulerFuseLib.substrateToBytes32`, as `EulerV2Substrate`
     describes it. Raises ``ValueError`` on an ``euler_vault`` that
-    `parse_checksum_address` refuses or a ``sub_account`` outside 0-255.
+    `parse_checksum_address` refuses, a flag that is not a ``bool`` or a
+    ``sub_account`` outside 0-255.
     """
     # Checked here too, so the error names this function's argument.
     _validate_sub_account(sub_account)
@@ -214,7 +218,16 @@ def euler_swap_pool_substrate(*, pool: ChecksumAddress, sub_account: int) -> byt
     ).to_bytes()
 
 
+def _validate_flag(flag: bool, name: str) -> None:
+    # Packed by truth value otherwise, so "no" would grant the permission.
+    if not isinstance(flag, bool):
+        raise ValueError(f"{name} must be a bool, got {flag!r}")
+
+
 def _validate_sub_account(sub_account: int, name: str = "sub_account") -> None:
+    # `True` would name sub-account 1.
+    if isinstance(sub_account, bool) or not isinstance(sub_account, int):
+        raise ValueError(f"{name} must be an integer, got {sub_account!r}")
     if not 0 <= sub_account <= 0xFF:
         raise ValueError(f"{name} must be a single byte (0-255), got {sub_account}")
 
