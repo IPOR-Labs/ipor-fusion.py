@@ -127,29 +127,19 @@ def compute_update_reach(
     dependency edges.  This function returns that full reachable set
     (excluding the root market itself).
     """
-    cache: dict[MarketId, set[MarketId]] = {}
-
-    def _reach(node: MarketId, visiting: set[MarketId]) -> set[MarketId]:
-        if node in cache:
-            return cache[node]
-        visiting.add(node)
-        result: set[MarketId] = set()
-        for dep in graph.get(node, []):
-            result.add(dep)
-            if dep not in visiting:
-                result |= _reach(dep, visiting)
-        visiting.discard(node)
-        cache[node] = result
-        return result
-
-    for node in graph:
-        _reach(node, set())
-
-    return {
-        node: reachable - {node}
-        for node, reachable in cache.items()
-        if reachable - {node}
-    }
+    result: dict[MarketId, set[MarketId]] = {}
+    for root in graph:
+        reachable: set[MarketId] = set()
+        stack = [root]
+        while stack:
+            for dep in graph.get(stack.pop(), []):
+                if dep not in reachable:
+                    reachable.add(dep)
+                    stack.append(dep)
+        reachable.discard(root)
+        if reachable:
+            result[root] = reachable
+    return result
 
 
 def compute_update_groups(graph: dict[MarketId, list[MarketId]]) -> list[set[MarketId]]:
