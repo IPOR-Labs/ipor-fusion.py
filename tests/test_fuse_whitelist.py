@@ -358,6 +358,41 @@ class TestValidateVault:
 
         assert finding.check == "incomplete_read"
 
+    @pytest.mark.parametrize(
+        ("checked", "missing"),
+        [
+            ({}, [SUPPLY, NEW_BALANCE]),
+            ({SUPPLY: EULER}, [NEW_BALANCE]),
+            ({NEW_BALANCE: EULER}, [SUPPLY]),
+        ],
+    )
+    def test_a_fuse_the_check_does_not_cover_blocks_the_ok_line(self, checked, missing):
+        from ipor_fusion.validation import _fuse_whitelist_findings
+
+        state = self._state()
+        state.fuses = [SUPPLY]
+        state.fuse_markets = {SUPPLY: EULER}
+        state.balance_fuses = [BalanceFuse(EULER, NEW_BALANCE)]
+        check = check_fuses(_ctx(), WHITELIST, checked)
+
+        (finding,) = _fuse_whitelist_findings(state, check)
+
+        assert (finding.check, finding.severity) == ("incomplete_read", "warning")
+        assert finding.message == (
+            "WARNING — the Fuse Whitelist check has no entry for "
+            f"{', '.join(missing)}: not checked against the Fuse Whitelist"
+        )
+
+    def test_an_uncovered_fuse_is_reported_after_the_issues(self):
+        from ipor_fusion.validation import _fuse_whitelist_findings
+
+        check = check_fuses(_ctx(), WHITELIST, {COPY: EULER})
+
+        issue, uncovered = _fuse_whitelist_findings(self._state(), check)
+
+        assert (issue.check, uncovered.check) == ("fuse_whitelist", "incomplete_read")
+        assert OLD_BALANCE in uncovered.message
+
     def test_a_fuse_of_market_zero_is_not_checked_or_reported(self):
         from ipor_fusion.validation import _fuse_whitelist_findings, _vault_fuses
 
