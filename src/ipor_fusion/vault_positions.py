@@ -192,7 +192,8 @@ def _fetch_aave_positions(
     base-currency total — this helper exposes the per-asset decomposition.
     Each market is read from its own Pool (`aave_pools`), its assets in two
     batches; markets without one are skipped. Empty positions (vault allows the asset but holds none of it)
-    are dropped; a market whose read fails is left out and added to ``failed``.
+    are dropped; a market or an asset whose read fails is left out and added to
+    ``failed``.
     """
     per_market_assets = {
         mid: assets
@@ -219,9 +220,15 @@ def _fetch_aave_positions(
 
     result: dict[MarketId, list[AaveV3PositionBreakdown]] = {}
     for mid, future in futures.items():
-        breakdowns = [
-            bd for bd in future.result() or [] if bd is not None and not bd.is_empty
+        reads = future.result()
+        if reads is None:
+            continue
+        failed += [
+            f"aave_positions: {asset} in market {mid}"
+            for asset, bd in zip(per_market_assets[mid], reads, strict=True)
+            if bd is None
         ]
+        breakdowns = [bd for bd in reads if bd is not None and not bd.is_empty]
         if breakdowns:
             result[mid] = breakdowns
     return result or None
@@ -250,18 +257,27 @@ def _fetch_breakdown_token_prices(
     ctx: Web3Context,
     oracle: PriceOracleMiddleware,
     addresses: set[ChecksumAddress],
+    failed: list[str],
 ) -> dict[HexAddress, float] | None:
     """Fetch USD prices for breakdown tokens in one batch via the vault's oracle.
 
     Returns a dict keyed by lowercase token address. Tokens with no oracle
     source configured are simply omitted (callers treat absence as "no price").
+    A batch the node rejects or does not answer is added to ``failed``.
     """
     if not addresses:
         return None
     ordered = sorted(addresses)
-    prices = Multicall3(ctx).try_aggregate(
-        [oracle.get_asset_price(addr) for addr in ordered]
+    prices = _reported_call(
+        partial(
+            Multicall3(ctx).try_aggregate,
+            [oracle.get_asset_price(addr) for addr in ordered],
+        ),
+        "token_prices",
+        failed,
     )
+    if prices is None:
+        return None
     result = {
         parse_hex_address(addr): price.readable()
         for addr, price in zip(ordered, prices, strict=True)

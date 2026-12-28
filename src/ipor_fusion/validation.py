@@ -1040,6 +1040,7 @@ _FAILED_READ_IMPACT = {
     "last_release_funds_timestamp": "the WithdrawManager's last release is shown "
     "as none",
     "aave_positions": "its positions are missing from the breakdown",
+    "token_prices": "the position breakdown shows no USD values",
     "hypercore": "the HyperCore NAV was not valued or compared with its balance fuse",
     "hypercore_balance_fuse": "the HyperCore NAV was not compared with what its "
     "balance fuse reports",
