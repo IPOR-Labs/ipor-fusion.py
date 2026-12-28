@@ -64,9 +64,14 @@ class WithdrawManager(ContractWrapper):
     """Handles time-windowed withdrawal requests and fund releases."""
 
     def request(self, to_withdraw: Amount) -> Call[None]:
+        """Scheduled exit by asset amount, on older WithdrawManagers only:
+        ``request(uint256)`` left the contract on 2025-02-17, so the call
+        reverts on current ones. Use `request_shares`, which takes shares."""
         return self._write("request(uint256)", to_withdraw)
 
     def request_shares(self, shares: Shares) -> Call[None]:
+        """Scheduled exit by share amount. Answered by WithdrawManagers from
+        contract sources of 2025-02-17 and later; older ones have `request`."""
         return self._write("requestShares(uint256)", shares)
 
     def update_withdraw_window(self, window: Period) -> Call[None]:
