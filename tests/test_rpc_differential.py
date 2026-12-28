@@ -413,7 +413,8 @@ refusals = st.fixed_dictionaries(
                 "out of gas",
             ]
         )
-        | st.text(max_size=20),
+        # The client reads the word in any casing as a revert, web3 does not.
+        | st.text(max_size=20).filter(lambda text: "revert" not in text.lower()),
     }
 )
 
@@ -427,6 +428,19 @@ def test_a_revert_is_a_revert_to_both(method: str, node_error: dict[str, object]
     assert type(new) is STANDS_FOR[type(old)]
     assert isinstance(new, ContractRevertError)
     assert new.data == node_error.get("data")
+
+
+@pytest.mark.parametrize("method", EXECUTING)
+@pytest.mark.parametrize("word", ["revert", "REVERT", "Reverted"])
+@given(before=st.text(max_size=8), after=st.text(max_size=8))
+@settings(max_examples=25, deadline=None)
+def test_a_message_that_says_revert_is_a_revert_to_the_client(
+    method: str, word: str, before: str, after: str
+):
+    message = before + word + after
+    _, new = _both(method, {"code": -32000, "message": message})
+    assert type(new) is ContractRevertError
+    assert new.data is None
 
 
 @pytest.mark.parametrize("method", sorted(READS.keys() - set(EXECUTING)))
