@@ -869,12 +869,14 @@ class PlasmaVault(ContractWrapper):
         if legacy != ZERO_ADDRESS and self._is_own_withdraw_manager(ctx, legacy):
             return legacy
         events = self._get_withdraw_manager_changed_events(ctx)
-        sorted_events = sorted(
-            events, key=lambda event: event["blockNumber"], reverse=True
+        latest = max(
+            events,
+            key=lambda event: (event["blockNumber"], event["logIndex"]),
+            default=None,
         )
-        if not sorted_events:
+        if latest is None:
             return None
-        (decoded_address,) = decode(["address"], sorted_events[0]["data"])
+        (decoded_address,) = decode(["address"], latest["data"])
         checksum = to_checksum_address(decoded_address)
         return None if checksum == ZERO_ADDRESS else checksum
 
