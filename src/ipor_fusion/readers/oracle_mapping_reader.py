@@ -22,6 +22,7 @@ from ipor_fusion.core.oracle import (
 from ipor_fusion.core.rpc_types import BlockId
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
+    MAX_UINT256,
     Amount,
     Decimals,
     Price,
@@ -254,4 +255,8 @@ class OracleMappingReader:
     def vault_convert_to_assets(
         self, vault: ChecksumAddress, shares: int
     ) -> Amount | None:
+        # One share of a vault of more than 77 decimals fits no uint256, so the
+        # call cannot even be encoded.
+        if shares > MAX_UINT256:
+            return None
         return self._safe(_Erc4626Vault(vault).convert_to_assets(shares))

@@ -4,6 +4,7 @@ fetched `VaultData` (with its validation) as one `VaultInfoJson`."""
 # No ``from __future__ import annotations``: a TypedDict records its
 # ``NotRequired`` keys in ``__optional_keys__`` only from evaluated annotations.
 
+import math
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -568,17 +569,33 @@ def _role_accounts_json(data: VaultData) -> list[RoleAccountJson] | None:
     return [ra.to_dict() for ra in data.role_accounts]
 
 
-def _build_share_price_json(data: VaultData) -> SharePriceJson | None:
+def _share_price(data: VaultData) -> tuple[float, float | None] | None:
+    """One share in the asset and in USD. None without a supply, and where no
+    float holds the price; the USD value alone is None without an asset price
+    or past what a float holds."""
     if data.total_supply == 0:
         return None
     price = (data.total_assets / 10**data.asset_decimals) / (
         data.total_supply / 10**data.share_decimals
     )
+    if not math.isfinite(price):
+        return None
+    if data.asset_price_usd is None:
+        return price, None
+    usd = price * data.asset_price_usd
+    return price, usd if math.isfinite(usd) else None
+
+
+def _build_share_price_json(data: VaultData) -> SharePriceJson | None:
+    share_price = _share_price(data)
+    if share_price is None:
+        return None
+    price, usd = share_price
     result: SharePriceJson = {
         "asset": round(price, 10),
     }
-    if data.asset_price_usd is not None:
-        result["usd"] = round(price * data.asset_price_usd, 10)
+    if usd is not None:
+        result["usd"] = round(usd, 10)
     return result
 
 

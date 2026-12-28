@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 from eth_typing import ChecksumAddress, HexAddress
 from eth_utils import to_checksum_address
@@ -186,7 +187,7 @@ def _value_tokens(
         if read.price_usd is not None and asset.price_usd:
             token_usd = (read.balance / 10**read.decimals) * read.price_usd
             value_usd += token_usd
-            value_in_asset += int(token_usd / asset.price_usd * 10**asset.decimals)
+            value_in_asset += _in_asset_units(token_usd, asset.price_usd, asset)
         elif read.balance > 0:
             unpriced.append(f"{read.address} ({_symbol(symbols, read)})")
 
@@ -204,6 +205,16 @@ def _value_tokens(
         market_cached_value=cached_value,
         unpriced_tokens=tuple(unpriced),
     )
+
+
+def _in_asset_units(token_usd: float, asset_price: float, asset: _Asset) -> int:
+    """``token_usd`` in the asset's raw units, in floats; exact where the units
+    of an asset of many decimals are past what a float holds."""
+    try:
+        return int(token_usd / asset_price * 10**asset.decimals)
+    except OverflowError:
+        exact = Fraction(token_usd) / Fraction(asset_price)
+        return int(exact * 10**asset.decimals)
 
 
 def _symbol(symbols: Mapping[HexAddress, str], read: _TokenRead) -> str:

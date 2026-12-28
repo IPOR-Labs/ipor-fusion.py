@@ -50,6 +50,7 @@ from ipor_fusion.vault_info import (
     _bps_to_percent,
     _format_high_water_mark,
     _role_accounts_json,
+    _share_price,
     _unix_to_iso,
     _wad_to_percent,
     build_vault_info_json,
@@ -176,17 +177,11 @@ def _print_supply(data: VaultData) -> None:
         f"Total Supply:     "
         f"{_format_amount(data.total_supply, data.share_decimals)} shares"
     )
-    if data.total_supply > 0:
-        share_price = (data.total_assets / 10**data.asset_decimals) / (
-            data.total_supply / 10**data.share_decimals
-        )
-        share_price_usd = (
-            f" (${share_price * data.asset_price_usd:,.6f})"
-            if data.asset_price_usd is not None
-            else ""
-        )
+    if (share := _share_price(data)) is not None:
+        price, usd = share
+        share_price_usd = f" (${usd:,.6f})" if usd is not None else ""
         click.echo(
-            f"Share Price:      {share_price:,.6f} {data.asset_symbol}{share_price_usd}"
+            f"Share Price:      {price:,.6f} {data.asset_symbol}{share_price_usd}"
         )
     if data.supply_cap == UINT256_MAX:
         click.echo("Supply Cap:       unlimited")
