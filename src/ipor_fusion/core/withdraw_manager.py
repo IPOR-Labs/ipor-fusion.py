@@ -85,8 +85,40 @@ class WithdrawManager(ContractWrapper):
         return self._write("updatePlasmaVaultAddress(address)", vault)
 
     def release_funds(
-        self, timestamp: Timestamp | None = None, shares: Shares | None = None
+        self,
+        timestamp: Timestamp | None = None,
+        shares: Shares | None = None,
+        *,
+        expected_shares_to_release: Shares | None = None,
     ) -> Call[None]:
+        """Release requests filed before ``timestamp`` for withdrawal (ALPHA_ROLE).
+
+        ``shares`` replaces the reserve left from earlier releases. With
+        ``expected_shares_to_release``, the `get_shares_to_release` value the
+        caller sized ``shares`` from (zero included), the call reverts with
+        ``WithdrawManagerSharesToReleaseChanged`` if the reserve differs when
+        it lands, so shares are not reserved twice. It needs ``timestamp`` and
+        ``shares``. Only WithdrawManagers from contract sources of 2026-11-19
+        or later have this form; on older ones it reverts.
+
+        Without ``shares`` the call reverts on current WithdrawManagers:
+        ``releaseFunds()`` left the contract on 2024-11-25 and
+        ``releaseFunds(uint256)`` on 2025-01-29. WithdrawManagers from sources
+        between 2025-01-29 and 2025-02-17 read ``shares`` as an amount of the
+        underlying asset, under the same selector.
+        """
+        if expected_shares_to_release is not None:
+            if timestamp is None or shares is None:
+                raise ValueError(
+                    "timestamp and shares are required when "
+                    "expected_shares_to_release is provided"
+                )
+            return self._write(
+                "releaseFunds(uint256,uint256,uint256)",
+                timestamp,
+                shares,
+                expected_shares_to_release,
+            )
         if shares is not None:
             if timestamp is None:
                 raise ValueError("timestamp is required when shares is provided")
