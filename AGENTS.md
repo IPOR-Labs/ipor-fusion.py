@@ -645,8 +645,12 @@ decoder adds its own fields.
 - A validation input that cannot be read is never a silent `ok`: a lending
   position whose reads fail is an `UnreadableLendingMarket` (a `lending_health`
   warning), a failed lending-health or unpriceable-token read is named in
-  `VaultData.failed_reads` (an `incomplete_read` warning). Catch the chain and
-  transport errors only; degrade-to-`None` is for display-only data.
+  `VaultData.failed_reads` (an `incomplete_read` warning). So is optional data the
+  node did not answer (`_reported_call`): its `None` must not read as "the vault has
+  none". Catch the chain and transport errors only.
+- A `ContractLogicError` may be a node's refusal: web3 raises it for any `eth_call`
+  error with null or object `data`. `Web3Context.call` and `.estimate_gas` turn those
+  back into a `Web3RPCError`; a direct `web3.eth.call` asks `refused_call`.
 - Reconciliation: `totalAssets = balance_fuses_sum + underlying_on_vault +
   rewards_manager_balance` (`PlasmaVault._getGrossTotalAssets` adds
   `IRewardsClaimManager.balanceOf()`, the vested rewards, when a manager is set;

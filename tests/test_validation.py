@@ -780,7 +780,7 @@ class _Chain:
             return encode(["uint256"], [self.balances[to]])
         if selector == _selector("symbol()") and to in self.symbols:
             return encode(["string"], [self.symbols[to]])
-        raise ContractLogicError(f"unexpected call to {to}")
+        raise ContractLogicError(f"execution reverted: unexpected call to {to}")
 
     def web3(self) -> MagicMock:
         call = multicall_aware(self.handle)

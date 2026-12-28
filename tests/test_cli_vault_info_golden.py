@@ -179,7 +179,9 @@ class _Chain:
             return encode(["uint8"], [self.decimals[to]])
         if selector == _selector("balanceOf(address)") and to in self.balances:
             return encode(["uint256"], [self.balances[to]])
-        raise ContractLogicError(f"unexpected call to {to} 0x{data[:4].hex()}")
+        raise ContractLogicError(
+            f"execution reverted: unexpected call to {to} 0x{data[:4].hex()}"
+        )
 
 
 def _rich_vault() -> tuple[VaultData, _Chain]:

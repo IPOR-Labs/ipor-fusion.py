@@ -1993,7 +1993,7 @@ class TestFetchAavePositions:
     def test_returns_none_when_no_pool_resolved(self, mock_reader_cls):
         with ThreadPoolExecutor() as pool:
             result = _fetch_aave_positions(
-                MagicMock(), pool, _VAULT_ADDR, {}, {1: [self._ASSET_SUBSTRATE]}
+                MagicMock(), pool, _VAULT_ADDR, {}, {1: [self._ASSET_SUBSTRATE]}, []
             )
         assert result is None
         mock_reader_cls.assert_not_called()
@@ -2002,7 +2002,7 @@ class TestFetchAavePositions:
     def test_returns_none_when_no_aave_substrates(self, _mock_reader_cls):
         with ThreadPoolExecutor() as pool:
             result = _fetch_aave_positions(
-                MagicMock(), pool, _VAULT_ADDR, _AAVE_POOLS, {}
+                MagicMock(), pool, _VAULT_ADDR, _AAVE_POOLS, {}, []
             )
         assert result is None
 
@@ -2021,6 +2021,7 @@ class TestFetchAavePositions:
                 _VAULT_ADDR,
                 _AAVE_POOLS,
                 {1: [self._ASSET_SUBSTRATE]},
+                [],
             )
         assert result is None
 
@@ -2037,8 +2038,37 @@ class TestFetchAavePositions:
                 _VAULT_ADDR,
                 _AAVE_POOLS,
                 {1: [self._ASSET_SUBSTRATE]},
+                [],
             )
         assert result == {1: [_aave_breakdown(supply=42)]}
+
+    @patch("ipor_fusion.vault_positions.AaveV3Reader")
+    def test_a_market_the_node_refuses_is_reported(self, mock_reader_cls):
+        """Its positions are unknown, which an absent market would hide."""
+
+        def reader(aave_pool):
+            refused = aave_pool == _AAVE_POOLS[1]
+            return MagicMock(
+                read_position_breakdowns=MagicMock(
+                    side_effect=Web3RPCError("rate limited") if refused else None,
+                    return_value=[_aave_breakdown(supply=42)],
+                )
+            )
+
+        mock_reader_cls.side_effect = reader
+        other = next(mid for mid in _AAVE_POOLS if mid != 1)
+        failed: list[str] = []
+        with ThreadPoolExecutor() as pool:
+            result = _fetch_aave_positions(
+                MagicMock(),
+                pool,
+                _VAULT_ADDR,
+                _AAVE_POOLS,
+                {mid: [self._ASSET_SUBSTRATE] for mid in (1, other)},
+                failed,
+            )
+        assert result == {other: [_aave_breakdown(supply=42)]}
+        assert failed == ["aave_positions: market 1"]
 
     @patch("ipor_fusion.vault_positions.AaveV3Reader")
     def test_reads_each_market_from_its_own_pool(self, mock_reader_cls):
@@ -2058,6 +2088,7 @@ class TestFetchAavePositions:
                 _VAULT_ADDR,
                 _AAVE_POOLS,
                 {mid: [self._ASSET_SUBSTRATE] for mid in _AAVE_POOLS},
+                [],
             )
 
         assert result == {
@@ -2586,7 +2617,7 @@ class TestFetchFeeData:
         vault.get_performance_fee_data.return_value.call.return_value = None
         vault.get_management_fee_data.return_value.call.return_value = None
         vault.get_unrealized_management_fee.return_value.call.return_value = 7
-        result = _fetch_fee_data(MagicMock(), vault)
+        result = _fetch_fee_data(MagicMock(), vault, [])
         assert result.fee_manager is None
         assert result.deposit_fee_wad is None
         assert result.unrealized_management_fee == 7
@@ -2616,7 +2647,7 @@ class TestFetchFeeData:
             patch("ipor_fusion.vault_managers.FeeAccount") as account_cls,
         ):
             account_cls.return_value.fee_manager.return_value.call = empty_return
-            result = _fetch_fee_data(MagicMock(), vault)
+            result = _fetch_fee_data(MagicMock(), vault, [])
 
         assert result.fee_manager is None
         assert result.performance_fee_vault_bps == 1000
@@ -2646,7 +2677,7 @@ class TestFetchFeeData:
             manager.get_management_fee_recipients.return_value.call.return_value = []
             dao_getter = manager.get_ipor_dao_fee_recipient_address
             dao_getter.return_value.call.return_value = ADDR_1
-            result = _fetch_fee_data(MagicMock(), vault)
+            result = _fetch_fee_data(MagicMock(), vault, [])
 
         assert result.fee_manager == ADDR_2
         assert result.deposit_fee_wad is None
