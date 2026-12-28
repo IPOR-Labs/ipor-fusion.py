@@ -716,12 +716,21 @@ def _apply_override_provider(
     provider: StateOverrideProvider | None,
     sent_block: int,
 ) -> None:
-    """Merge the provider's overrides for this sent block under the block's own."""
+    """Merge the provider's overrides for this sent block under the block's own.
+
+    Addresses are checksummed as `with_state_override` checksums them; two
+    spellings of one account compose in the provider's order."""
     if provider is None:
         return
+    provided: dict[str, AccountOverride] = {}
     for address, fields in provider(sent_block).items():
-        overrides[address] = _compose_account_overrides(
-            AccountOverride(**fields), overrides.get(address) or AccountOverride()
+        account = to_checksum_address(address)
+        provided[account] = _compose_account_overrides(
+            provided.get(account) or AccountOverride(), AccountOverride(**fields)
+        )
+    for account, fields in provided.items():
+        overrides[account] = _compose_account_overrides(
+            fields, overrides.get(account) or AccountOverride()
         )
 
 
@@ -791,7 +800,9 @@ def erc20_balance_slot(
 
     sim.run()
     for slot, balance in enumerate(balances):
-        if balance.result.success and balance.value == probe:
+        # No data (a token without code) says only that this is not the slot.
+        result = balance.result
+        if result.success and result.return_data and balance.value == probe:
             return slot
     raise BalanceSlotNotFoundError(
         f"no balances mapping slot found for {token} up to {max_slot}"
