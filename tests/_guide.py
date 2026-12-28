@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.guide import QUICKSTART
 
@@ -21,7 +21,7 @@ _ASSIGNMENT = re.compile(
 )
 
 GUIDE_ADDRESSES: dict[str, ChecksumAddress] = {
-    match["name"]: Web3.to_checksum_address(match["address"])
+    match["name"]: to_checksum_address(match["address"])
     for match in _ASSIGNMENT.finditer(QUICKSTART.text)
 }
 

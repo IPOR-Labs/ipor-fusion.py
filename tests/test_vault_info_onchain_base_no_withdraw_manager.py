@@ -17,12 +17,12 @@ code under test runs unguarded, so a regression fails instead of skipping.
 from __future__ import annotations
 
 from _live import archive_context
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import PlasmaVault
 from ipor_fusion.vault_data import fetch_vault_data
 
-VAULT = Web3.to_checksum_address("0x45aa96f0b3188D47a1DaFdbefCE1db6B37f58216")
+VAULT = to_checksum_address("0x45aa96f0b3188D47a1DaFdbefCE1db6B37f58216")
 USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"  # BASE USDC (underlying)
 CHAIN_ID = 8453
 BLOCK = 50788912

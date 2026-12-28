@@ -75,8 +75,8 @@
     "id": "M09",
     "path": "src/ipor_fusion/fuses/euler_v2.py",
     "symbol": "from_bytes",
-    "before": "euler_vault=Web3.to_checksum_address(f\"0x{word >> 96:040x}\")",
-    "after": "euler_vault=Web3.to_checksum_address(f\"0x{word % 2**160:040x}\")",
+    "before": "euler_vault=to_checksum_address(f\"0x{word >> 96:040x}\")",
+    "after": "euler_vault=to_checksum_address(f\"0x{word % 2**160:040x}\")",
     "witness": "tests/test_property_encoders.py::test_euler_substrate_matches_solidity_layout_and_decodes_back",
     "assertion": "assert info.address == vault.lower()"
   },

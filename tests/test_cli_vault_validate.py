@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from _validation import holding, validate
 from click.testing import CliRunner
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import Finding, VaultValidation
 from ipor_fusion.cli import config_store
@@ -21,9 +21,9 @@ from ipor_fusion.types import ChainId
 from ipor_fusion.validation import Erc20Holdings
 from ipor_fusion.vault_data import VaultData
 
-VAULT = Web3.to_checksum_address("0x" + "11" * 20)
-ASSET = Web3.to_checksum_address("0x" + "a1" * 20)
-TOKEN = Web3.to_checksum_address("0x" + "b1" * 20)
+VAULT = to_checksum_address("0x" + "11" * 20)
+ASSET = to_checksum_address("0x" + "a1" * 20)
+TOKEN = to_checksum_address("0x" + "b1" * 20)
 
 
 @pytest.fixture(autouse=True)

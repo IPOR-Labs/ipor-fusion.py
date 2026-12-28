@@ -7,9 +7,8 @@ from types import ModuleType
 import pytest
 from _simulation_fakes import simulated_call, simulation_result
 from eth_abi.abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from test_examples_vaults import Loader
-from web3 import Web3
 
 from ipor_fusion import Roles
 from ipor_fusion.core.simulation import SimulatedCallResult
@@ -60,7 +59,7 @@ def test_schedule_calldata_schedules_the_cap_change_asap(mod):
 
     assert data[:4] == _SCHEDULE
     target, inner, when = decode(["address", "bytes", "uint48"], data[4:])
-    assert Web3.to_checksum_address(target) == mod.VAULT
+    assert to_checksum_address(target) == mod.VAULT
     assert inner == mod.cap_call(mod.NEW_CAP).data
     assert when == 0
 
@@ -70,7 +69,7 @@ def test_operation_id_hashes_the_atomist_call_on_the_vault(mod):
         ["address", "bytes", "uint48"], mod.schedule_calldata()[4:]
     )
 
-    expected = Web3.keccak(
+    expected = keccak(
         encode(["address", "address", "bytes"], [mod.ATOMIST, target, inner])
     )
     assert mod.operation_id(inner) == expected
@@ -82,8 +81,8 @@ def test_cancel_call_cancels_the_atomist_second_change(mod):
     assert call.to == mod.ACCESS_MANAGER
     assert call.data[:4] == _CANCEL
     caller, target, inner = decode(["address", "address", "bytes"], call.data[4:])
-    assert Web3.to_checksum_address(caller) == mod.ATOMIST
-    assert Web3.to_checksum_address(target) == mod.VAULT
+    assert to_checksum_address(caller) == mod.ATOMIST
+    assert to_checksum_address(target) == mod.VAULT
     assert inner == mod.cap_call(mod.CANCELLED_CAP).data
 
 

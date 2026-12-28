@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.types import (
@@ -13,7 +13,7 @@ from ipor_fusion.types import (
 )
 
 # Euler's ISO 4217 code for USD (840) used as a unit-of-account address.
-EULER_USD_UNIT_OF_ACCOUNT = Web3.to_checksum_address(
+EULER_USD_UNIT_OF_ACCOUNT = to_checksum_address(
     "0x0000000000000000000000000000000000000348"
 )
 
@@ -36,7 +36,7 @@ def _account_liquidity_decoder(
 ) -> EulerV2AccountLiquidity:
     collaterals, values, liability = value
     return EulerV2AccountLiquidity(
-        collaterals=[Web3.to_checksum_address(c) for c in collaterals],
+        collaterals=[to_checksum_address(c) for c in collaterals],
         risk_adjusted_collateral_values=[EulerUnitOfAccountValue(v) for v in values],
         liability_value=EulerUnitOfAccountValue(liability),
     )
@@ -75,5 +75,5 @@ class EulerV2VaultReader(ContractWrapper):
         return self._view(
             "unitOfAccount()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )

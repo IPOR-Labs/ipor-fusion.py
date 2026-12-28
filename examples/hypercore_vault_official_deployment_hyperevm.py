@@ -77,7 +77,7 @@ from collections.abc import Mapping
 from typing import NamedTuple, Protocol, TypedDict
 
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3 import Web3
 
 from ipor_fusion import (
@@ -511,7 +511,7 @@ def read_core_metadata_at_head(web3: Web3) -> None:
             "data": function_signature_to_4byte_selector("token()"),
         }
     )
-    wallet_token = Web3.to_checksum_address(raw[-20:])
+    wallet_token = to_checksum_address(raw[-20:])
     check_core_metadata(usdc_info, wallet_token, nvda_info)
     log.info(
         "Core at head: USDC deposit wallet %s -> token %s; %s szDecimals=%d mark=%s",

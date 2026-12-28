@@ -8,15 +8,15 @@ from unittest.mock import MagicMock
 import pytest
 from _simulate import simulate_response
 from eth_abi import encode
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion import SimulationError
 from ipor_fusion.core.contract import Call
 from ipor_fusion.crosschain import quote_ccip_native_fee
 from ipor_fusion.crosschain.ccip.quote import INSUFFICIENT_NATIVE_FEE_SELECTOR
 
-FACTORY = Web3.to_checksum_address("0x" + "11" * 20)
-ALPHA = Web3.to_checksum_address("0x" + "22" * 20)
+FACTORY = to_checksum_address("0x" + "11" * 20)
+ALPHA = to_checksum_address("0x" + "22" * 20)
 REQUEST = Call(to=FACTORY, data=b"\x12\x34\x56\x78")
 
 
@@ -67,9 +67,7 @@ def test_quote_rejects_a_call_that_sends_no_message():
 
 
 def test_quote_names_an_earlier_revert():
-    data = Web3.keccak(text="CreatorNotAllowed(address)")[:4] + encode(
-        ["address"], [ALPHA]
-    )
+    data = keccak(text="CreatorNotAllowed(address)")[:4] + encode(["address"], [ALPHA])
     web3 = _web3(_reverted(data))
 
     with pytest.raises(

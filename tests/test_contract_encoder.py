@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import decode, encode
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.core import AccessManager, FusionFactory, Multicall3, PlasmaVault
 from ipor_fusion.core.contract import Call
@@ -21,8 +21,8 @@ from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.oracle import LegacyPriceOracleMiddleware
 from ipor_fusion.types import Decimals
 
-SAMPLE_ADDRESS = Web3.to_checksum_address("0x1455717668fA96534f675856347A973fA907e922")
-SAMPLE_USER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+SAMPLE_ADDRESS = to_checksum_address("0x1455717668fA96534f675856347A973fA907e922")
+SAMPLE_USER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 
 
 @pytest.mark.parametrize("cls", [FusionFactory, PlasmaVault, AccessManager, ERC20])
@@ -50,21 +50,19 @@ def test_there_is_no_encoder_factory():
 
 def test_plasma_vault_builds_setter_calldata():
     call = PlasmaVault(SAMPLE_ADDRESS).add_fuses([SAMPLE_ADDRESS])
-    assert call.calldata[:4] == Web3.keccak(text="addFuses(address[])")[:4]
+    assert call.calldata[:4] == keccak(text="addFuses(address[])")[:4]
     assert call.to == SAMPLE_ADDRESS
 
 
 def test_plasma_vault_pre_hook_governance():
     vault = PlasmaVault(SAMPLE_ADDRESS)
-    selector = Web3.keccak(text="deposit(uint256,address)")[:4]
+    selector = keccak(text="deposit(uint256,address)")[:4]
     call = vault.set_pre_hook_implementations(
         [selector], [SAMPLE_ADDRESS], [[b"\x01" * 32]]
     )
     assert (
         call.data[:4]
-        == Web3.keccak(
-            text="setPreHookImplementations(bytes4[],address[],bytes32[][])"
-        )[:4]
+        == keccak(text="setPreHookImplementations(bytes4[],address[],bytes32[][])")[:4]
     )
     assert decode(["bytes4[]", "address[]", "bytes32[][]"], call.data[4:]) == (
         (selector,),
@@ -73,12 +71,10 @@ def test_plasma_vault_pre_hook_governance():
     )
     assert (
         vault.get_pre_hook_selectors().data[:4]
-        == Web3.keccak(text="getPreHookSelectors()")[:4]
+        == keccak(text="getPreHookSelectors()")[:4]
     )
     assert vault.get_pre_hook_implementation(selector).data == (
-        Web3.keccak(text="getPreHookImplementation(bytes4)")[:4]
-        + selector
-        + b"\x00" * 28
+        keccak(text="getPreHookImplementation(bytes4)")[:4] + selector + b"\x00" * 28
     )
     with pytest.raises(ValueError, match="equal length"):
         vault.set_pre_hook_implementations([selector], [], [[]])
@@ -90,7 +86,7 @@ def test_plasma_vault_pre_hook_governance():
 
 def test_access_manager_builds_grant_role_calldata():
     data = AccessManager(SAMPLE_ADDRESS).grant_role(1, SAMPLE_USER, 0).calldata
-    assert data[:4] == Web3.keccak(text="grantRole(uint64,address,uint32)")[:4]
+    assert data[:4] == keccak(text="grantRole(uint64,address,uint32)")[:4]
 
 
 def test_legacy_oracle_keeps_its_decimals():

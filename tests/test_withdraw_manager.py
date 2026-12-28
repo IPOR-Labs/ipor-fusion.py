@@ -6,7 +6,7 @@ import pytest
 from _multicall import decode_aggregate3, multicall_aware
 from eth_abi import encode
 from eth_typing import BlockNumber, ChecksumAddress
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 from web3.exceptions import ContractLogicError, ContractPanicError
 from web3.types import Timestamp
 
@@ -16,10 +16,10 @@ from ipor_fusion.core.withdraw_manager import WithdrawManager, WithdrawRequestIn
 from ipor_fusion.errors import decode_custom_error
 from ipor_fusion.types import Amount, ChainId, Fee, Period, Shares
 
-FAKE_ADDRESS: ChecksumAddress = Web3.to_checksum_address(
+FAKE_ADDRESS: ChecksumAddress = to_checksum_address(
     "0x0000000000000000000000000000000000000001"
 )
-FAKE_ACCOUNT: ChecksumAddress = Web3.to_checksum_address(
+FAKE_ACCOUNT: ChecksumAddress = to_checksum_address(
     "0x0000000000000000000000000000000000000002"
 )
 
@@ -78,7 +78,7 @@ def test_update_withdraw_window(wm, ctx):
 
 def test_update_plasma_vault_address(wm, ctx):
     ctx.send.return_value = {"status": 1}
-    new_vault = Web3.to_checksum_address("0x0000000000000000000000000000000000000099")
+    new_vault = to_checksum_address("0x0000000000000000000000000000000000000099")
     receipt = wm.update_plasma_vault_address(new_vault).send(ctx)
     ctx.send.assert_called_once()
     assert receipt == {"status": 1}
@@ -121,7 +121,7 @@ def test_release_funds_with_expected_reserve(wm, expected):
         expected_shares_to_release=Shares(expected),
     )
     # IWithdrawManagerReleaseFunds.releaseFunds
-    selector = Web3.keccak(text="releaseFunds(uint256,uint256,uint256)")[:4]
+    selector = keccak(text="releaseFunds(uint256,uint256,uint256)")[:4]
     assert call.calldata == selector + encode(["uint256"] * 3, [1000, 500, expected])
 
 
@@ -137,9 +137,7 @@ def test_release_funds_expected_reserve_needs_both_arguments(
 
 
 def test_reserve_changed_revert_decodes_by_name():
-    selector = Web3.keccak(
-        text="WithdrawManagerSharesToReleaseChanged(uint256,uint256)"
-    )[:4]
+    selector = keccak(text="WithdrawManagerSharesToReleaseChanged(uint256,uint256)")[:4]
     payload = encode(["uint256", "uint256"], [1, 2])
     assert (
         decode_custom_error(selector, payload)
@@ -219,21 +217,21 @@ def _event(account: str, amount: int, end_window: int) -> dict:
 
 NOW = 1_000_000
 WINDOW = 86_400
-KEEPS_CAPS = Web3.keccak(text="vaultKeepsRequestCaps()")[:4]
+KEEPS_CAPS = keccak(text="vaultKeepsRequestCaps()")[:4]
 
 
 def _requests(ctx, requests: list[tuple[int, int, int]]) -> None:
     """Fake chain at timestamp NOW with one request per (shares, start, window),
     served only by the context pinned to the read block."""
     accounts = {
-        Web3.to_checksum_address("0x" + f"{index:02x}" * 20): (shares, start, window)
+        to_checksum_address("0x" + f"{index:02x}" * 20): (shares, start, window)
         for index, (shares, start, window) in enumerate(requests, 1)
     }
 
     def answer(_to: str, data: bytes) -> bytes:
         if data[:4] == KEEPS_CAPS:  # a manager without request caps
             raise ContractLogicError("execution reverted")
-        account = Web3.to_checksum_address(data[-20:])
+        account = to_checksum_address(data[-20:])
         shares, start, window = accounts[account]
         return encode(
             ["uint256", "uint256", "bool", "uint256"],
@@ -297,9 +295,9 @@ def test_pending_shares_sum(wm, ctx, requests, shares):
     assert pending == PendingRequestsInfo(Shares(shares), Timestamp(NOW - 1))
 
 
-VAULT_OF_MANAGER = Web3.keccak(text="getPlasmaVaultAddress()")[:4]
-REQUEST_CAP = Web3.keccak(text="getRequestCap(address)")[:4]
-VAULT = Web3.to_checksum_address("0x" + "fe" * 20)
+VAULT_OF_MANAGER = keccak(text="getPlasmaVaultAddress()")[:4]
+REQUEST_CAP = keccak(text="getRequestCap(address)")[:4]
+VAULT = to_checksum_address("0x" + "fe" * 20)
 
 
 def _request_caps(ctx, *, keeps: bool | None, caps: list[int]) -> None:
@@ -466,7 +464,7 @@ def test_pending_requests_passes_from_block(wm, ctx):
 
 def test_pending_requests_reads_every_account_in_one_batch(wm, ctx):
     current_ts = 5000
-    other = Web3.to_checksum_address("0x" + "ab" * 20)
+    other = to_checksum_address("0x" + "ab" * 20)
     ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [
         _event(FAKE_ACCOUNT, 100, current_ts + 1000),

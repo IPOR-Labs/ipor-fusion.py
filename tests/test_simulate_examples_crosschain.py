@@ -29,6 +29,7 @@ from _foundry import (
     git_revision,
 )
 from _live import unavailable
+from eth_utils import to_checksum_address
 from test_simulate_crosschain_hyperevm import (
     CORE_LIBRARIES,
     DISPATCHER_CONTRACT,
@@ -37,7 +38,6 @@ from test_simulate_crosschain_hyperevm import (
     FUSE_CONTRACTS,
     FUSE_SOURCE_REVISION,
 )
-from web3 import Web3
 
 MODULE = "crosschain_ccip_usdc_arbitrum_hyperevm.py"
 CONTRACTS_DIR = "IPOR_FUSION_CONTRACTS_DIR"
@@ -105,7 +105,7 @@ def test_deployed_contracts_are_the_release_build(
     libraries = _libraries(mod)
 
     def deployed(address: str) -> bytes:
-        return bytes(web3.eth.get_code(Web3.to_checksum_address(address), block))
+        return bytes(web3.eth.get_code(to_checksum_address(address), block))
 
     contracts = {
         FACTORY_CONTRACT: mod.CCIP_FACTORY,

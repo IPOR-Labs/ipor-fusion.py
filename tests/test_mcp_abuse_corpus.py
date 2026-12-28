@@ -31,14 +31,14 @@ import dataclasses
 from typing import Any
 
 import pytest
+from eth_utils import to_checksum_address
 from mcp.server.fastmcp.exceptions import ToolError as McpToolError
-from web3 import Web3
 
 from ipor_fusion.cli.config_store import FusionConfig
 from ipor_fusion.guide import RESOURCES
 from ipor_fusion.mcp import server as mcp_server
 
-VAULT = Web3.to_checksum_address("0x" + "11" * 20)
+VAULT = to_checksum_address("0x" + "11" * 20)
 
 # No log-forging category: this stdio server writes no per-request log
 # lines, so there is no line to forge.

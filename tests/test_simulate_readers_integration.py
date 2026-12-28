@@ -9,6 +9,7 @@ to anvil.reset_fork(...) at a fraction of the time and zero infrastructure.
 from __future__ import annotations
 
 from addresses import ARBITRUM_COMPOUND_V3_C_USDC, ETHEREUM_USDC
+from eth_utils import to_checksum_address
 from web3 import Web3
 
 from ipor_fusion import Web3Context
@@ -21,29 +22,25 @@ from ipor_fusion.readers import (
 )
 from ipor_fusion.types import ChainId, MorphoBlueMarketId
 
-ETHEREUM_MORPHO_BLUE = Web3.to_checksum_address(
-    "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb"
-)
-ETHEREUM_AAVE_V3_POOL = Web3.to_checksum_address(
+ETHEREUM_MORPHO_BLUE = to_checksum_address("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb")
+ETHEREUM_AAVE_V3_POOL = to_checksum_address(
     "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"
 )
-ARBITRUM_UNISWAP_V3_POSITION_MANAGER = Web3.to_checksum_address(
+ARBITRUM_UNISWAP_V3_POSITION_MANAGER = to_checksum_address(
     "0xC36442b4a4522E871399CD717aBDD847Ab11FE88"
 )
-ARBITRUM_RAMSES_V2_POSITION_MANAGER = Web3.to_checksum_address(
+ARBITRUM_RAMSES_V2_POSITION_MANAGER = to_checksum_address(
     "0xAA277CB7914b7e5514946Da92cb9De332Ce610EF"
 )
 MORPHO_USDC_MARKET_ID = MorphoBlueMarketId(
     "3a85e619751152991742810df6ec69ce473daef99e28a64ab2340d7b7ccfee49"
 )
-ETHEREUM_MORPHO_VAULT = Web3.to_checksum_address(
+ETHEREUM_MORPHO_VAULT = to_checksum_address(
     "0x43Ee0243eA8CF02f7087d8B16C8D2007CC9c7cA2"
 )
-ETHEREUM_AAVE_VAULT = Web3.to_checksum_address(
-    "0x1fdf5dc3F915Cb40E0AD5690DE51E3cB464d1BAD"
-)
+ETHEREUM_AAVE_VAULT = to_checksum_address("0x1fdf5dc3F915Cb40E0AD5690DE51E3cB464d1BAD")
 
-ZERO = Web3.to_checksum_address("0x" + "00" * 20)
+ZERO = to_checksum_address("0x" + "00" * 20)
 
 
 def _ctx(web3: Web3, block: int) -> Web3Context:

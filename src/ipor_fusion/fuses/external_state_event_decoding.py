@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias, TypedDict
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import keccak
 from web3.types import Timestamp, TxReceipt
 
 from ipor_fusion.core.logs import RawLog
@@ -48,7 +48,7 @@ class ExternalStateEventSpec:
 
     @property
     def topic(self) -> bytes:
-        return bytes(Web3.keccak(text=self.signature))
+        return bytes(keccak(text=self.signature))
 
 
 EXTERNAL_STATE_EVENT_SPECS: tuple[ExternalStateEventSpec, ...] = (

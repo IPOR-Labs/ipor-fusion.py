@@ -14,8 +14,7 @@ deployment; this test covers the path that never enters.
 from __future__ import annotations
 
 from eth_abi.abi import decode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.utils.address import get_create_address
 
 from ipor_fusion import (
@@ -31,9 +30,9 @@ from ipor_fusion.core import FusionFactory
 from ipor_fusion.fuses import ExternalStateOperationFuse
 from ipor_fusion.types import Amount, Period
 
-CUSTODIAN_C = Web3.to_checksum_address("0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc")
+CUSTODIAN_C = to_checksum_address("0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc")
 # Any address outside the vault's roles and substrates: the sync is permissionless.
-BYSTANDER = Web3.to_checksum_address("0x976EA74026E726554dB657fA54763abd0C3a0aa9")
+BYSTANDER = to_checksum_address("0x976EA74026E726554dB657fA54763abd0C3a0aa9")
 
 ATTESTED_VALUE = Amount(250_000_000)
 LATER_VALUE = Amount(260_000_000)
@@ -62,7 +61,7 @@ def _substrates(mod, *custodians: str) -> list[bytes]:
 def _assert_unauthorized_custodian(revert_data: bytes, custodian: str) -> None:
     assert revert_data[:4] == UNAUTHORIZED_CUSTODIAN_SELECTOR
     (caller,) = decode(["address"], revert_data[4:])
-    assert Web3.to_checksum_address(caller) == custodian
+    assert to_checksum_address(caller) == custodian
 
 
 def test_create_executor_caches_grants_and_sync_refreshes_custodians(
@@ -86,9 +85,7 @@ def test_create_executor_caches_grants_and_sync_refreshes_custodians(
     preview = factory.clone(**mod.clone_args()).call(ctx)
     vault = PlasmaVault(preview.plasma_vault)
     access_manager = AccessManager(preview.access_manager)
-    executor_address = Web3.to_checksum_address(
-        get_create_address(preview.plasma_vault, 1)
-    )
+    executor_address = to_checksum_address(get_create_address(preview.plasma_vault, 1))
     executor = ExternalStateExecutor(executor_address)
 
     block_time = (

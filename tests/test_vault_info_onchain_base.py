@@ -21,13 +21,13 @@ from collections import Counter
 from unittest.mock import patch
 
 from _live import archive_context, provider_url
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.providers.rpc import HTTPProvider
 
 from ipor_fusion import Web3Context, validate_vault
 from ipor_fusion.vault_data import fetch_vault_data
 
-VAULT = Web3.to_checksum_address("0x7743931f74157C8aC65697660102555d40D09a77")
+VAULT = to_checksum_address("0x7743931f74157C8aC65697660102555d40D09a77")
 CHAIN_ID = 8453
 BLOCK = 46334673
 EXPECTED_IDLE_USDC = 10 * 10**6  # 10 USDC (6 decimals) sitting idle on the vault

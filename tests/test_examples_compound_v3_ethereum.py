@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from eth_abi import decode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import IporFusionMarkets
 from ipor_fusion.types import MAX_UINT256
@@ -27,7 +26,7 @@ def test_substrates_are_narrow(load_example):
     mod = load_example(EXAMPLE)
 
     def addresses(substrates: list[bytes]) -> list[str]:
-        return [Web3.to_checksum_address(s[12:]) for s in substrates]
+        return [to_checksum_address(s[12:]) for s in substrates]
 
     assert addresses(mod.compound_market_substrates()) == [
         mod.ETHEREUM_WETH,
@@ -48,7 +47,7 @@ def test_collateral_actions_name_weth(load_example):
         assert action.fuse == mod.SUPPLY_FUSE
         assert action.data[:4] == _selector(signature)
         (asset, amount) = decode(["address", "uint256"], action.data[4:])
-        assert Web3.to_checksum_address(asset) == mod.ETHEREUM_WETH
+        assert to_checksum_address(asset) == mod.ETHEREUM_WETH
         assert amount == mod.WETH_COLLATERAL
 
 

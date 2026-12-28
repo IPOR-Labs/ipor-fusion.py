@@ -8,8 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from _multicall import multicall_aware
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import HyperCorePreHookWiringError
@@ -24,10 +23,10 @@ from ipor_fusion.fuses.hypercore_pre_hooks import (
 from ipor_fusion.readers.hypercore import read_hypercore_pre_hook_check
 from ipor_fusion.types import ZERO_ADDRESS
 
-TOKEN_A = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-TOKEN_B = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
-VAULT_ADDR = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
-ZERO_ADDR = Web3.to_checksum_address(ZERO_ADDRESS)
+TOKEN_A = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+TOKEN_B = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+VAULT_ADDR = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+ZERO_ADDR = to_checksum_address(ZERO_ADDRESS)
 
 
 class TestHyperCorePreHookWiring:

@@ -8,8 +8,8 @@ from dataclasses import asdict
 import pytest
 from _addresses import miscased
 from eth_abi import encode as abi_encode
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion.core.fusion_factory import FusionFactory, FusionInstance
 
@@ -48,9 +48,9 @@ def _stored() -> dict:
 def test_from_dict_checksums_every_address_and_round_trips():
     stored = _stored()
     instance = FusionInstance.from_dict(stored)
-    assert instance.plasma_vault == Web3.to_checksum_address(stored["plasma_vault"])
-    assert instance.access_manager == Web3.to_checksum_address(stored["access_manager"])
-    assert instance.price_manager == Web3.to_checksum_address(stored["price_manager"])
+    assert instance.plasma_vault == to_checksum_address(stored["plasma_vault"])
+    assert instance.access_manager == to_checksum_address(stored["access_manager"])
+    assert instance.price_manager == to_checksum_address(stored["price_manager"])
     assert FusionInstance.from_dict(asdict(instance)) == instance
 
 
@@ -75,7 +75,7 @@ def test_from_dict_rejects_a_malformed_field(change, match):
         FusionInstance.from_dict(stored)
 
 
-_FACTORY = Web3.to_checksum_address("0x" + "fa" * 20)
+_FACTORY = to_checksum_address("0x" + "fa" * 20)
 _TEXT_FIELDS = ("asset_name", "asset_symbol", "underlying_token_symbol")
 _HOSTILE = "IPOR\n\x1b[31m\u202eUSDC\u200b"
 _CLEAN = "IPOR [31mUSDC"
@@ -126,7 +126,7 @@ def _from_receipt(texts: dict[str, str]) -> FusionInstance:
     def log(signature: str, types: list[str], data: list) -> dict:
         return {
             "address": _FACTORY,
-            "topics": [HexBytes(Web3.keccak(text=signature))],
+            "topics": [HexBytes(keccak(text=signature))],
             "data": HexBytes(abi_encode(types, data)),
         }
 

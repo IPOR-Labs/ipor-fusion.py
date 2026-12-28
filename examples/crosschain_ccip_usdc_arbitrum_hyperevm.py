@@ -96,6 +96,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from eth_typing import ChecksumAddress
+from eth_utils import keccak, to_checksum_address
 from web3 import Web3
 from web3.types import Timestamp
 
@@ -323,10 +324,10 @@ ARBITRUM_PINNED_BLOCK = 517_467_000
 HYPEREVM_PINNED_BLOCK = 49_291_263
 
 # The executor's asset id: the factory's name for USDC on both chains.
-USDC_ASSET_ID = AssetId(bytes(Web3.keccak(text="USDC")))
+USDC_ASSET_ID = AssetId(bytes(keccak(text="USDC")))
 # The executor's CREATE3 salt; with the creator it fixes the executor address,
 # which is also the dispatcher address on the spoke.
-EXECUTOR_SALT = bytes(Web3.keccak(text="ipor-fusion.py crosschain CCIP example"))
+EXECUTOR_SALT = bytes(keccak(text="ipor-fusion.py crosschain CCIP example"))
 
 # The factory route policy. Commands carry 2.4 M of gas: Chainlink's executors
 # submit a delivery with about the message gas + 365 k, so 2.4 M still fits
@@ -447,11 +448,11 @@ def check_creation_codes(codes: CreationCodes) -> None:
     """Refuse creation codes that are not the release build. The factory
     stores them write-once, so a wrong code would need a new factory."""
     _check(
-        bytes(Web3.keccak(codes.executor)) == EXECUTOR_CREATION_CODE_HASH,
+        bytes(keccak(codes.executor)) == EXECUTOR_CREATION_CODE_HASH,
         "the executor creation code is not the release build",
     )
     _check(
-        bytes(Web3.keccak(codes.dispatcher)) == DISPATCHER_CREATION_CODE_HASH,
+        bytes(keccak(codes.dispatcher)) == DISPATCHER_CREATION_CODE_HASH,
         "the dispatcher creation code is not the release build",
     )
 
@@ -502,7 +503,7 @@ def factory_route(peer_selector: CcipChainSelector, max_fee: int) -> CcipRouteCo
         chain_selector=peer_selector,
         peer=CCIP_FACTORY,
         # The zero address pays CCIP fees in the native token.
-        fee_token=Web3.to_checksum_address("0x" + "00" * 20),
+        fee_token=to_checksum_address("0x" + "00" * 20),
         message_gas_limit=MESSAGE_GAS_LIMIT,
         token_gas_limit=TOKEN_GAS_LIMIT,
         max_fee=max_fee,
@@ -556,9 +557,7 @@ def crosschain_substrates(
 
 def nav_guarded_selectors() -> list[bytes]:
     """The 4-byte selectors of NAV_GUARDED_FUNCTIONS."""
-    return [
-        bytes(Web3.keccak(text=signature)[:4]) for signature in NAV_GUARDED_FUNCTIONS
-    ]
+    return [bytes(keccak(text=signature)[:4]) for signature in NAV_GUARDED_FUNCTIONS]
 
 
 def deposit_command(spoke_vault: ChecksumAddress, amount: Amount) -> Command:

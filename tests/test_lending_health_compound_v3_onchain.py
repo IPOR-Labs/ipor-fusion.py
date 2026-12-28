@@ -7,7 +7,7 @@ Ethereum vault is supply-only on markets 2 and 57 and stays free of warnings.
 
 from __future__ import annotations
 
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     CompoundV3FuseReader,
@@ -22,7 +22,7 @@ from ipor_fusion.types import ChainId
 
 BASE_BORROWER = parse_plasma_vault_address("0x4Fe083a56aeb8EF36188Fd6eBe24Bac9Ad708266")
 BASE_BLOCK = 53_544_534
-BASE_COMET = Web3.to_checksum_address("0xb125E6687d4313864e53df431d5425969c15Eb2F")
+BASE_COMET = to_checksum_address("0xb125E6687d4313864e53df431d5425969c15Eb2F")
 
 ETHEREUM_SUPPLIER = parse_plasma_vault_address(
     "0xDf0D13ADa59eAaED36C1348247e3D9EcC06A9355"
@@ -72,7 +72,7 @@ def test_balance_fuse_resolves_the_institutional_comet(web3_eth):
         fuses[IporFusionMarkets.COMPOUND_V3_INSTITUTIONAL_USDC]
     ).comet()
 
-    assert comet.call(ctx) == Web3.to_checksum_address(
+    assert comet.call(ctx) == to_checksum_address(
         "0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C"
     )
 
