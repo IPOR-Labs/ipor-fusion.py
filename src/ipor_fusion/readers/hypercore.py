@@ -65,6 +65,7 @@ from ipor_fusion.fuses.hypercore_pre_hooks import (
     capital_flow_pre_hook_id,
 )
 from ipor_fusion.market_ids import IporFusionMarkets
+from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import (
     ChainId,
@@ -163,7 +164,9 @@ def format_fixed(value: int, decimals: int, places: int = 6) -> str:
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreSpotBalance:
-    """``spotBalance`` precompile result, all in Core wei of the token."""
+    """``spotBalance`` precompile result: ``total`` (the held part included)
+    and ``hold`` in Core wei of the token, ``entry_ntl`` the entry notional in
+    USD as Core reports it, not a token amount."""
 
     total: int
     hold: int
@@ -183,7 +186,8 @@ class HyperCoreAccountMarginSummary:
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreTokenInfo:
-    """``tokenInfo`` precompile result."""
+    """``tokenInfo`` precompile result. ``name`` is sanitized for display, so
+    two names can read alike: identify a token by its index."""
 
     name: str
     spots: tuple[int, ...]
@@ -197,7 +201,8 @@ class HyperCoreTokenInfo:
 
 @dataclass(frozen=True, slots=True)
 class HyperCorePerpAssetInfo:
-    """``perpAssetInfo`` precompile result."""
+    """``perpAssetInfo`` precompile result. ``coin`` is sanitized for display,
+    so two names can read alike: identify a market by its index."""
 
     coin: str
     margin_table_id: MarginTableId
@@ -242,7 +247,7 @@ def _token_info(
 ) -> HyperCoreTokenInfo:
     name, spots, fee_share, deployer, evm_contract, sz, wei, extra = values
     return HyperCoreTokenInfo(
-        name=name,
+        name=sanitize_onchain_text(name),
         spots=tuple(spots),
         deployer_trading_fee_share=fee_share,
         deployer=Web3.to_checksum_address(deployer),
@@ -258,7 +263,7 @@ def _perp_asset_info(
 ) -> HyperCorePerpAssetInfo:
     coin, margin_table_id, sz_decimals, max_leverage, only_isolated = values
     return HyperCorePerpAssetInfo(
-        coin=coin,
+        coin=sanitize_onchain_text(coin),
         margin_table_id=MarginTableId(margin_table_id),
         sz_decimals=Decimals(sz_decimals),
         max_leverage=max_leverage,

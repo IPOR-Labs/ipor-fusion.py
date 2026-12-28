@@ -37,6 +37,7 @@ from ipor_fusion.hypercore import (
     perp_px_decimals,
     read_hypercore_nav,
 )
+from ipor_fusion.onchain_text import MAX_ONCHAIN_TEXT_CHARS
 from ipor_fusion.readers.hypercore import (
     ACCOUNT_MARGIN_SUMMARY_PRECOMPILE,
     CORE_USER_EXISTS_PRECOMPILE,
@@ -164,6 +165,31 @@ class TestPrecompileCalls:
         assert (
             self.reader.core_user_exists(VAULT).decode(encode(["bool"], [True])) is True
         )
+
+    @pytest.mark.parametrize(
+        ("raw", "shown"),
+        [
+            ("xyz:NVDA", "xyz:NVDA"),
+            ("", ""),
+            ("BTC\x1b]0;title\x07", "BTC]0;title"),
+            ("BTC\n  NAV: 1.00 USD", "BTC   NAV: 1.00 USD"),
+            ("B\u202eT\u200bC", "BTC"),
+            ("x" * 10_000, "x" * MAX_ONCHAIN_TEXT_CHARS + "…"),
+        ],
+        ids=["plain", "empty", "terminal-escape", "line-break", "invisible", "long"],
+    )
+    def test_names_a_deployer_chose_are_sanitized(self, raw, shown):
+        info = self.reader.perp_asset_info(1).decode(
+            encode(["(string,uint32,uint8,uint8,bool)"], [(raw, 1, 5, 50, False)])
+        )
+        token = self.reader.token_info(1).decode(
+            encode(
+                ["(string,uint64[],uint64,address,address,uint8,uint8,int8)"],
+                [(raw, *TOKEN_INFO[1:])],
+            )
+        )
+
+        assert (info.coin, token.name) == (shown, shown)
 
     def test_bbo_takes_the_action_asset(self):
         call = self.reader.bbo(110_002)
