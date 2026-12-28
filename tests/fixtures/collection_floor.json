@@ -157,7 +157,7 @@
     ]
   },
   "tests/test_mutation_corpus.py": {
-    "min_items": 22,
+    "min_items": 23,
     "functions": [
       "test_corpus_has_all_named_mutations",
       "test_named_mutant_is_killed"

@@ -1123,10 +1123,11 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
     # release_funds marks every request filed before `timestamp` as withdrawable,
     # for at most `shares` shares. "One second ago" is the SDK's own idiom for
-    # "everything requested so far" (see WithdrawManager.read_pending_requests_info),
-    # and the timestamp must be in the past. This is the last thing the alpha does
-    # for a scheduled exit; the user's own redemption is theirs to send, and out
-    # of scope here.
+    # every request that started before that second (read_pending_requests_info
+    # sums the shares of exactly those; one filed during a redemption lock starts
+    # when the lock ends), and the timestamp must be in the past. This is the
+    # last thing the alpha does for a scheduled exit; the user's own redemption is
+    # theirs to send, and out of scope here.
     sim.add_call(
         call=withdraw_manager.release_funds(
             timestamp=Timestamp(baseline_timestamp + RELEASE_OFFSET - 1),
