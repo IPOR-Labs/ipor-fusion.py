@@ -1,6 +1,6 @@
 from eth_typing import ChecksumAddress
 
-from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.contract import Call, ContractWrapper, decode_decimals
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import Amount, Decimals
 
@@ -24,7 +24,9 @@ class ERC20(ContractWrapper):
         )
 
     def decimals(self) -> Call[Decimals]:
-        return self._view("decimals()", output_types=["uint256"], decoder=Decimals)
+        return self._view(
+            "decimals()", output_types=["uint256"], decoder=decode_decimals
+        )
 
     def symbol(self) -> Call[str]:
         return self._view(

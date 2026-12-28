@@ -22,7 +22,7 @@ from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
 from ipor_fusion.chains import ensure_supported_chain
 from ipor_fusion.core.access import AccessManager, RoleAccount, role_account_sort_key
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.core.contract import Call
+from ipor_fusion.core.contract import MAX_DECIMALS, Call
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import BatchValue, Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware, price_oracle_middleware
@@ -303,13 +303,21 @@ def _cached_int(cached: dict[CacheKey, str], key: CacheKey) -> int | None:
         return None
 
 
+def _cached_decimals(cached: dict[CacheKey, str], key: CacheKey) -> Decimals | None:
+    """A cached ``decimals``; one no uint8 holds is a miss."""
+    value = _cached_int(cached, key)
+    if value is None or value > MAX_DECIMALS:
+        return None
+    return Decimals(value)
+
+
 def resolve_token_decimals(ctx: Web3Context, address: HexAddress) -> Decimals | None:
     """ERC-20 decimals on ``ctx``'s chain, cached in ``ctx.cache``; ``None``
     (not cached) when ``address`` has no code at the context's block or does
     not answer."""
     key = cache_key(ctx.chain_id, address, "decimals")
-    if (cached := _cached_int(cache_get(ctx.cache, [key]), key)) is not None:
-        return Decimals(cached)
+    if (cached := _cached_decimals(cache_get(ctx.cache, [key]), key)) is not None:
+        return cached
 
     checksum = to_checksum_address(address)
     code = ctx.rpc.get_code(checksum, block=ctx.default_block)
@@ -929,9 +937,9 @@ def _token_metadata(
         a: cached[k] for a, k in symbol_keys.items() if cached.get(k)
     }
     decimals: dict[HexAddress, Decimals | None] = {
-        a: Decimals(value)
+        a: value
         for a, k in decimals_keys.items()
-        if (value := _cached_int(cached, k)) is not None
+        if (value := _cached_decimals(cached, k)) is not None
     }
     missing_symbols = sorted((breakdown | substrate_addresses) - symbols.keys())
     missing_decimals = sorted(breakdown - decimals.keys())

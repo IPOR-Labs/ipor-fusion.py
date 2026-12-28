@@ -14,7 +14,7 @@ from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
 
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.contract import MAX_DECIMALS, Call, ContractWrapper
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.rpc_types import BlockId, RpcLog
@@ -167,9 +167,6 @@ def read_tokens(
         )
         for token, (symbol, decimals) in zip(unique, reads, strict=True)
     }
-
-
-MAX_DECIMALS = 255  # ERC-20 decimals() is a uint8
 
 
 def checked_decimals(token: ChecksumAddress, decimals: int) -> Decimals:
