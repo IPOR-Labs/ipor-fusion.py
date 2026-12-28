@@ -498,7 +498,9 @@ from ipor_fusion.vault_data import (
 )
 from ipor_fusion.vault_diff import (
     BalanceChange,
+    TransactionBalanceDiff,
     VaultBalanceDiff,
+    fetch_transaction_balance_diff,
     fetch_vault_balance_diff,
 )
 from ipor_fusion.vault_info import (
@@ -956,7 +958,9 @@ __all__ = [
     "fetch_deployment_info",
     "fetch_vault_data",
     "BalanceChange",
+    "TransactionBalanceDiff",
     "VaultBalanceDiff",
+    "fetch_transaction_balance_diff",
     "fetch_vault_balance_diff",
     "resolve_token_decimals",
     "resolve_token_symbol",

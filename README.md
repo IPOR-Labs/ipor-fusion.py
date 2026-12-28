@@ -241,23 +241,29 @@ from 1 to 255 selects it, and 0 turns e-mode off.
 
 ### See what a move changed
 
-`fetch_vault_balance_diff` reads the vault's balances at two blocks, per market and for
-the rest of `totalAssets`:
+`fetch_transaction_balance_diff` reads the vault's balances before and after the block of
+a transaction, per market and for the rest of `totalAssets`:
 
 ```python
-from ipor_fusion import fetch_vault_balance_diff
+from ipor_fusion import fetch_transaction_balance_diff, parse_tx_hash
 
 # receipt: the RpcReceipt of the executed move
-block = receipt["blockNumber"]
-diff = fetch_vault_balance_diff(ctx, vault.address, from_block=block - 1, to_block=block)
-for market_id, change in diff.markets.items():
+tx_hash = parse_tx_hash(receipt["transactionHash"])
+result = fetch_transaction_balance_diff(ctx, vault.address, tx_hash)
+for market_id, change in result.diff.markets.items():
     print(market_id, change.delta)
-print("idle", diff.underlying_balance_on_vault.delta)
+print("idle", result.diff.underlying_balance_on_vault.delta)
+if result.other_transactions:
+    print("mixed with", result.other_transactions)
 ```
 
 These are the balances the vault stores. A market's change includes interest and price
 changes since the vault last refreshed it, and a market nobody refreshed shows no change.
-Every transaction in the range counts, other transactions in the same block included.
+
+Every transaction in the block counts. `other_transactions` names the others in which the
+vault emitted an event. It misses a plain transfer of the underlying to the vault.
+
+For any other block range, call `fetch_vault_balance_diff` with `from_block` and `to_block`.
 
 ## CLI Quickstart
 

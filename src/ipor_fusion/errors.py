@@ -299,9 +299,9 @@ class LogScanError(IporFusionError):
     """An `eth_getLogs` scan could not cover its whole block range.
 
     Raised instead of returning a partial result: the provider kept rejecting
-    the range even one block at a time, or the scan ran out of its time or
-    request budget. ``address``, ``from_block`` and ``to_block``
-    name the unscanned range.
+    the range even one block at a time, its answer lacked logs known to exist,
+    or the scan ran out of its time or request budget. ``address``,
+    ``from_block`` and ``to_block`` name the range not covered.
     """
 
     def __init__(

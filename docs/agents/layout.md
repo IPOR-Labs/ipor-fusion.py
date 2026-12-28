@@ -42,7 +42,9 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   prices), `vault_erc20.py` (ERC20_VAULT_BALANCE holdings).
 - `vault_diff.py`: `fetch_vault_balance_diff`, the stored per-market balances, idle
   underlying, rewards and `totalAssets` at two blocks, with its own light reads
-  instead of two snapshots.
+  instead of two snapshots. `fetch_transaction_balance_diff`: the same over a
+  transaction's block, naming the block's other transactions in which the vault
+  emitted an event.
 - `vault_info.py`: `build_vault_info_json(data)`, the `fusion vault info --json`
   document, typed block by block (`VaultInfoJson` and nested TypedDicts), and
   `health_check_lists`. It renders the snapshot plus three inputs that are not chain

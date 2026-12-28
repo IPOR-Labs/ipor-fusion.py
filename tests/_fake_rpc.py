@@ -23,6 +23,8 @@ from ipor_fusion.errors import ContractRevertError
 
 Handler = Callable[[str, bytes], bytes]
 
+BLOCK_HASH = "0x" + "ab" * 32
+
 
 class FakeRpc(RpcClient):
     def __init__(
@@ -79,7 +81,7 @@ class FakeRpc(RpcClient):
     def _block_object(self) -> dict[str, object]:
         return {
             "number": hex(self._block),
-            "hash": "0x" + "ab" * 32,
+            "hash": BLOCK_HASH,
             "parentHash": "0x" + "aa" * 32,
             "timestamp": hex(self._timestamp),
             "transactions": [],

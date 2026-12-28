@@ -1,5 +1,5 @@
-"""`fetch_vault_balance_diff` over a fake JSON-RPC chain whose answers depend
-on the block each read names."""
+"""`fetch_vault_balance_diff` and `fetch_transaction_balance_diff` over a fake
+JSON-RPC chain whose answers depend on the block each read names."""
 
 from __future__ import annotations
 
@@ -7,29 +7,39 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import pytest
-from _fake_rpc import FakeRpc
+from _fake_rpc import BLOCK_HASH, FakeRpc
 from _wire import URL
 from eth_abi import decode, encode
+from eth_typing import HexStr
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     BalanceChange,
+    BlockNotCanonicalError,
     ContractNotFoundError,
     IporFusionMarkets,
+    LogScanError,
     NotPlasmaVaultError,
     NullCache,
     UnsupportedChainError,
     VaultBalanceDiff,
     Web3Context,
+    fetch_transaction_balance_diff,
     fetch_vault_balance_diff,
 )
 from ipor_fusion.core.rpc import RpcClient
-from ipor_fusion.errors import ContractRevertError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    RpcResponseError,
+    TransactionNotFoundError,
+)
 from ipor_fusion.types import (
     Amount,
     ChainId,
     Decimals,
+    TxHash,
     parse_plasma_vault_address,
+    parse_tx_hash,
 )
 
 
@@ -94,11 +104,21 @@ def _selector(signature: str) -> bytes:
 @dataclass
 class _Chain(RpcClient):
     """Answers each request from the state of the block it names; a read of
-    any other block, ``latest`` included, is a KeyError."""
+    any other block, ``latest`` included, is a KeyError.
+
+    ``mined`` holds the block of each transaction with a receipt, and
+    ``vault_logs`` the transaction of each log the vault emitted in a block.
+    ``log_answer`` replaces the logs ``eth_getLogs`` answers, or is raised
+    instead, and ``block_missing`` makes every block query answer that there is none."""
 
     states: Mapping[int, _State]
     node_chain_id: int = 1
     requests: list[str] = field(default_factory=list)
+    mined: Mapping[TxHash, int] = field(default_factory=dict)
+    vault_logs: Mapping[int, list[TxHash]] = field(default_factory=dict)
+    receipt_block_hash: str = BLOCK_HASH
+    block_missing: bool = False
+    log_answer: list[dict[str, object]] | RpcResponseError | None = None
 
     def __post_init__(self) -> None:
         super().__init__(URL)
@@ -116,10 +136,56 @@ class _Chain(RpcClient):
         self.requests.append(method)
         if method == "eth_chainId":
             return hex(self.node_chain_id)
+        if method == "eth_getTransactionReceipt":
+            return self._receipt(str(params[0]))
+        if method == "eth_getLogs":
+            return self._logs(params[0])
+        if method == "eth_getBlockByNumber" and self.block_missing:
+            return None
+        if method == "eth_getBlockByNumber":
+            return self._nodes[int(str(params[0]), 16)].request(method, params)
         block = int(str(params[2 if method == "eth_getStorageAt" else 1]), 16)
         if method == "eth_getCode" and not self.states[block].deployed:
             return "0x"
         return self._nodes[block].request(method, params)
+
+    def _receipt(self, tx_hash: str) -> dict[str, object] | None:
+        own_hash = parse_tx_hash(tx_hash)
+        block = self.mined.get(own_hash)
+        if block is None:
+            return None
+        emitters = [ASSET, *(VAULT for tx in self.vault_logs[block] if tx == own_hash)]
+        return {
+            "transactionHash": own_hash,
+            "blockNumber": hex(block),
+            "blockHash": self.receipt_block_hash,
+            "status": "0x1",
+            "logs": [
+                {"address": emitter, "topics": [], "data": "0x"} for emitter in emitters
+            ],
+        }
+
+    def _logs(self, query: object) -> list[dict[str, object]]:
+        assert isinstance(query, dict)
+        assert query["address"] == [VAULT]
+        assert query["topics"] == []
+        assert query["fromBlock"] == query["toBlock"]
+        if isinstance(self.log_answer, RpcResponseError):
+            raise self.log_answer
+        if self.log_answer is not None:
+            return self.log_answer
+        block = int(str(query["toBlock"]), 16)
+        return [
+            {
+                "address": VAULT,
+                "topics": [],
+                "data": "0x",
+                "blockNumber": hex(block),
+                "transactionHash": tx_hash,
+                "logIndex": hex(index),
+            }
+            for index, tx_hash in enumerate(self.vault_logs[block])
+        ]
 
 
 def _ctx(chain: _Chain) -> Web3Context:
@@ -251,3 +317,93 @@ def test_an_unsupported_chain_is_refused():
     chain = _Chain({}, node_chain_id=424_242)
     with pytest.raises(UnsupportedChainError):
         fetch_vault_balance_diff(_ctx(chain), VAULT, from_block=FROM, to_block=TO)
+
+
+TX, EARLIER, LATER = (parse_tx_hash(bytes([n]) * 32) for n in (0xAA, 0xEE, 0x11))
+
+
+def _tx_chain(logs: list[TxHash]) -> _Chain:
+    return _Chain(
+        {
+            TO - 1: _State({AAVE: 5}, [AAVE], idle=3, total_assets=8),
+            TO: _State({AAVE: 8}, [AAVE], idle=0, total_assets=8),
+        },
+        mined={TX: TO},
+        vault_logs={TO: logs},
+    )
+
+
+def test_a_transaction_is_diffed_over_its_block():
+    ctx = _ctx(_tx_chain([TX, TX]))
+    result = fetch_transaction_balance_diff(ctx, VAULT, TX)
+    assert result.tx_hash == TX
+    assert result.diff == fetch_vault_balance_diff(
+        ctx, VAULT, from_block=TO - 1, to_block=TO
+    )
+    assert result.diff.markets == {AAVE: _change(5, 8)}
+    assert result.other_transactions == ()
+
+
+def test_other_transactions_are_named_once_in_block_order():
+    chain = _tx_chain([EARLIER, EARLIER, TX, LATER, LATER])
+    result = fetch_transaction_balance_diff(_ctx(chain), VAULT, TX)
+    assert result.other_transactions == (EARLIER, LATER)
+
+
+def test_a_transaction_without_a_vault_event_still_names_the_others():
+    result = fetch_transaction_balance_diff(_ctx(_tx_chain([LATER])), VAULT, TX)
+    assert result.other_transactions == (LATER,)
+
+
+def test_an_uppercase_hash_is_still_the_own_transaction():
+    shouted = TxHash(HexStr("0x" + TX[2:].upper()))
+    result = fetch_transaction_balance_diff(_ctx(_tx_chain([TX])), VAULT, shouted)
+    assert result.tx_hash == TX
+    assert result.other_transactions == ()
+
+
+def test_refused_logs_are_an_error():
+    chain = _tx_chain([TX])
+    chain.log_answer = RpcResponseError("refused", -32000)
+    with pytest.raises(LogScanError, match=f"provider rejected block {TO}"):
+        fetch_transaction_balance_diff(_ctx(chain), VAULT, TX)
+
+
+def test_logs_without_the_transactions_own_are_an_error():
+    chain = _tx_chain([TX])
+    chain.log_answer = []
+    with pytest.raises(LogScanError, match=f"block {TO} lack .* {TX}") as error:
+        fetch_transaction_balance_diff(_ctx(chain), VAULT, TX)
+    assert error.value.address == VAULT
+    assert (error.value.from_block, error.value.to_block) == (TO, TO)
+
+
+def test_a_transaction_reorganized_out_of_its_block_is_an_error():
+    chain = _tx_chain([TX])
+    chain.receipt_block_hash = "0x" + "cd" * 32
+    chain.log_answer = []
+    with pytest.raises(BlockNotCanonicalError, match=f"canonical block {TO}"):
+        fetch_transaction_balance_diff(_ctx(chain), VAULT, TX)
+    # The check covers only the reads made before it.
+    assert chain.requests[-1] == "eth_getBlockByNumber"
+
+
+def test_a_block_missing_after_the_reads_is_an_error():
+    chain = _tx_chain([TX])
+    chain.block_missing = True
+    with pytest.raises(BlockNotCanonicalError, match=f"canonical block {TO}"):
+        fetch_transaction_balance_diff(_ctx(chain), VAULT, TX)
+
+
+def test_a_transaction_in_the_deployment_block_is_an_error():
+    chain = _tx_chain([TX])
+    chain.states = {**chain.states, TO - 1: _State({}, [], deployed=False)}
+    with pytest.raises(ContractNotFoundError, match=f"at block {TO - 1}"):
+        fetch_transaction_balance_diff(_ctx(chain), VAULT, TX)
+
+
+def test_a_transaction_that_is_not_mined_is_an_error():
+    chain = _tx_chain([])
+    with pytest.raises(TransactionNotFoundError, match=f"no receipt .* {LATER}"):
+        fetch_transaction_balance_diff(_ctx(chain), VAULT, LATER)
+    assert chain.requests == ["eth_getTransactionReceipt"]

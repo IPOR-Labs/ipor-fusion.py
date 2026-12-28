@@ -1,6 +1,7 @@
 """The change of a Plasma Vault's balances between two blocks:
 `fetch_vault_balance_diff` returns a `VaultBalanceDiff`, per market and for the
-other parts of ``totalAssets``.
+other parts of ``totalAssets``; `fetch_transaction_balance_diff` does so for the
+block of one transaction.
 """
 
 from __future__ import annotations
@@ -13,16 +14,19 @@ from eth_typing import ChecksumAddress
 
 from ipor_fusion.chains import ensure_supported_chain
 from ipor_fusion.core.access import resolve_access_manager
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.context import Web3Context, check_canonical
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.plasma_vault import PlasmaVault
+from ipor_fusion.errors import LogScanError, TransactionNotFoundError
 from ipor_fusion.types import (
     Amount,
     ChainId,
     Decimals,
     MarketId,
     PlasmaVaultAddress,
+    TxHash,
+    parse_tx_hash,
 )
 from ipor_fusion.vault_reads import (
     _add_rewards_manager_read,
@@ -75,6 +79,25 @@ class VaultBalanceDiff:
     # not be read at one of the blocks.
     rewards_manager_balance: BalanceChange | None
     total_assets: BalanceChange
+
+
+@dataclass(frozen=True)
+class TransactionBalanceDiff:
+    """A vault's balances before and after the block of one transaction.
+
+    ``diff`` covers the whole block, since a node serves no state between two
+    transactions. ``other_transactions`` names the block's other transactions
+    in which the vault emitted an event, in block order; their effect is mixed
+    into ``diff``. Empty means that none was seen: a transaction can also
+    change a balance with no event of the vault, for example by transferring
+    the underlying to it. For a fresh block, a node behind the head can also
+    answer with no logs, which goes undetected when the vault emitted no event
+    in ``tx_hash`` itself.
+    """
+
+    tx_hash: TxHash
+    diff: VaultBalanceDiff
+    other_transactions: tuple[TxHash, ...]
 
 
 @dataclass(frozen=True)
@@ -181,4 +204,50 @@ def fetch_vault_balance_diff(
         if rewards_before is not None and rewards_after is not None
         else None,
         total_assets=BalanceChange(before.total_assets, after.total_assets),
+    )
+
+
+def fetch_transaction_balance_diff(
+    ctx: Web3Context, vault: PlasmaVaultAddress, tx_hash: TxHash
+) -> TransactionBalanceDiff:
+    """Diff the vault's balances over the block of ``tx_hash``, and name the
+    block's other transactions in which the vault emitted an event.
+
+    Neither the transaction's success nor its effect on the vault is checked:
+    for a reverted or unrelated one, the diff shows only what the rest of the
+    block did.
+
+    Raises `TransactionNotFoundError` when the node has no receipt of the
+    transaction (it is unknown, not mined yet or not indexed yet),
+    `BlockNotCanonicalError` when a reorg replaced its block during the reads,
+    `LogScanError` when the provider does not serve the block's logs or leaves
+    out the transaction's own, and whatever `fetch_vault_balance_diff` raises:
+    `ContractNotFoundError` for a transaction in the vault's deployment block.
+    """
+    receipt = ctx.rpc.get_transaction_receipt(tx_hash)
+    if receipt is None:
+        raise TransactionNotFoundError(
+            f"the node has no receipt of transaction {tx_hash}: it is unknown,"
+            " not mined yet or not indexed yet"
+        )
+    own_hash = parse_tx_hash(receipt["transactionHash"])
+    block = receipt["blockNumber"]
+    diff = fetch_vault_balance_diff(ctx, vault, from_block=block - 1, to_block=block)
+    logs = ctx.get_logs(vault, [], from_block=block, to_block=block)
+    hashes = dict.fromkeys(parse_tx_hash(log["transactionHash"]) for log in logs)
+    # Must precede the check below, which would report a reorg as missing logs.
+    check_canonical(ctx, block, receipt["blockHash"])
+    # A node behind the head can answer with no logs instead of an error.
+    emitted = any(log["address"] == vault for log in receipt["logs"])
+    if emitted and own_hash not in hashes:
+        raise LogScanError(
+            f"the logs of block {block} lack those of transaction {own_hash}",
+            address=vault,
+            from_block=block,
+            to_block=block,
+        )
+    return TransactionBalanceDiff(
+        tx_hash=own_hash,
+        diff=diff,
+        other_transactions=tuple(other for other in hashes if other != own_hash),
     )
