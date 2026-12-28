@@ -235,6 +235,27 @@ def test_cli_text_lists_grants_of_a_market_without_balance_fuse():
     )
 
 
+def test_a_noncanonical_word_is_shown_as_an_error(monkeypatch):
+    dirty = b"\x01" + _word(TARGET_VAULT)[1:]
+    monkeypatch.setitem(_SUBSTRATES, MARKET, [dirty])
+    (entry,) = json.loads(_document())["substrates"]["ERC4626_0001 (100001)"]
+    assert entry == {
+        "raw": f"0x{dirty.hex()}",
+        "error": True,
+        "substrate_type": "noncanonical",
+    }
+    with (
+        patch.object(Web3Context, "from_url", return_value=_ctx()),
+        patch("ipor_fusion.cli.vault_cmd._auto_save_vault", autospec=True),
+    ):
+        result = CliRunner().invoke(
+            cli,
+            ["vault", "info", VAULT, "--chain-id", "1", "--block-number", str(BLOCK)],
+        )
+    assert result.exit_code == 0, result.output
+    assert f"0x{dirty.hex()} [encoding error: noncanonical]" in result.output
+
+
 _STORED_TOTAL = "stored_markets_total"
 _FEE_MANAGER = "fee_manager"
 

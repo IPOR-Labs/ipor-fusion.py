@@ -416,6 +416,7 @@ def validate_vault_state(
         *_dependency_without_balance_fuse_findings(state),
         *_hyperlend_untracked_asset_findings(state),
         *_hyperlend_malformed_substrate_findings(state),
+        *_noncanonical_substrate_findings(state),
         *_free_recipient_findings(state, fuse_whitelist),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
@@ -856,6 +857,27 @@ def _hyperlend_malformed_substrate_findings(state: VaultState) -> list[Finding]:
             )
         )
     return findings
+
+
+def _noncanonical_substrate_findings(state: VaultState) -> list[Finding]:
+    """Words ``decode_substrate`` reports as noncanonical, in any market read
+    but Hyperlend, which has its own findings. Other decoding errors (an unknown
+    type) are a gap of the SDK, not of the vault, and are not reported.
+    """
+    return [
+        Finding(
+            "malformed_substrate",
+            "warning",
+            f"WARNING — market {format_market_label(market_id)}: substrate "
+            f"0x{raw.hex()} is not a canonical word — no action reads it as a "
+            f"grant — fix: grant the substrate list again with the canonical "
+            f"word or without it",
+        )
+        for market_id, words in sorted((state.market_substrates or {}).items())
+        if market_id != IporFusionMarkets.HYPERLEND
+        for raw in words
+        if decode_substrate(raw, market_id=market_id).type_label == "noncanonical"
+    ]
 
 
 def _token_move_grants(state: VaultState, market_id: MarketId) -> list[str]:

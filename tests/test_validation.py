@@ -367,6 +367,57 @@ class TestRouting:
         )
         assert _checks(validate(state)) == []
 
+    @pytest.mark.parametrize(
+        ("market", "word"),
+        [
+            (IporFusionMarkets.COMPOUND_V3_USDC, "high"),
+            (IporFusionMarkets.ERC4626_0001, "high"),
+            (IporFusionMarkets.DOLOMITE, "low"),
+            (IporFusionMarkets.EXTERNAL_STATE, "asset"),
+            (IporFusionMarkets.UNIVERSAL_TOKEN_SWAPPER, "swapper"),
+            (IporFusionMarkets.ODOS_SWAPPER, "odos"),
+            (IporFusionMarkets.ENSO, "low"),
+            (IporFusionMarkets.LOTUS_ERC4626_WRAP, "high"),
+        ],
+    )
+    def test_noncanonical_word_is_a_warning(self, market, word):
+        address = bytes.fromhex(ASSET[2:])
+        dirty = {
+            "high": b"\x07" + bytes(11) + address,
+            "low": address + bytes(11) + b"\x07",
+            "asset": b"\x01\x07" + bytes(10) + address,
+            "swapper": b"\x00" * 4 + b"\x07" + bytes(7) + address,
+            "odos": b"\x01\x07" + bytes(10) + address,
+        }[word]
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(market, FUSE)],
+            market_substrates={market: [dirty]},
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("malformed_substrate", "warning")]
+        (line,) = validation.warnings
+        assert f"substrate 0x{dirty.hex()} is not a canonical word" in line
+        assert "no action reads it as a grant" in line
+
+    @pytest.mark.parametrize(
+        ("market", "word"),
+        [
+            # A canonical word, a word whose upper bits the contracts drop and
+            # a type the SDK does not know.
+            (IporFusionMarkets.COMPOUND_V3_USDC, _substrate(ASSET)),
+            (IporFusionMarkets.MOONWELL, b"\x07" + _substrate(ASSET)[1:]),
+            (IporFusionMarkets.CROSSCHAIN, b"\x09" + bytes(11) + bytes(20)),
+        ],
+    )
+    def test_words_that_are_not_noncanonical_are_silent(self, market, word):
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(market, FUSE)],
+            market_substrates={market: [word]},
+        )
+        assert _checks(validate(state)) == []
+
     def test_hyperlend_malformed_words_are_warnings(self):
         hyperlend = IporFusionMarkets.HYPERLEND
         max_ltv = ((1 << 248) | 8 * 10**17).to_bytes(32, "big")

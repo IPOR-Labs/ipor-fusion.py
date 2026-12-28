@@ -88,6 +88,9 @@ def _decode_plain_address(hex_str: str) -> SubstrateInfo:
 
 
 def _noncanonical(hex_str: str) -> SubstrateInfo:
+    """A word the contracts do not read as the grant it resembles. It carries
+    no address, yet a balance fuse that walks the list and drops the extra bits
+    may still value the address in it."""
     return SubstrateInfo(
         raw_hex=f"0x{hex_str}", type_label="noncanonical", is_error=True
     )
@@ -95,10 +98,7 @@ def _noncanonical(hex_str: str) -> SubstrateInfo:
 
 def _decode_strict_plain_address(hex_str: str) -> SubstrateInfo:
     """A substrate-as-asset address: ``isSubstrateAsAssetGranted`` grants only
-    the zero-padded word, so dirty upper bits are no grant of the low address.
-
-    A balance fuse that walks the list (``bytes32ToAddress``) still values the
-    low address of such a word: it is a misconfiguration, not an inert one."""
+    the zero-padded word, so dirty upper bits are no grant of the low address."""
     if hex_str[:24] != "0" * 24:
         return _noncanonical(hex_str)
     return _decode_plain_address(hex_str)
