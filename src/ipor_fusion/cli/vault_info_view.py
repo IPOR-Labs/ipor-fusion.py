@@ -201,7 +201,10 @@ def _print_managers(data: VaultData) -> None:
     click.echo(f"Access Manager:   {data.access_manager}")
     click.echo(f"Price Oracle:     {data.price_oracle}")
     click.echo(f"Rewards Manager:  {data.rewards_manager or 'N/A'}")
-    click.echo(f"Withdraw Manager: {data.withdraw_manager or 'N/A'}")
+    absent = "N/A"
+    if "withdraw_manager" in data.failed_reads:
+        absent = "unknown (could not be read)"
+    click.echo(f"Withdraw Manager: {data.withdraw_manager or absent}")
     if data.withdraw_manager_data:
         wmd = data.withdraw_manager_data
         window_h = wmd.withdraw_window / 3600
