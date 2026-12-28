@@ -857,10 +857,6 @@ def _token_move_grants(state: VaultState, market_id: MarketId) -> list[str]:
         move = _TOKEN_MOVES.get(info.extra.get("selector", ""))
         if move is None or info.address is None or int(info.address, 16) == 0:
             continue
-        # ExternalStateOperationFuse matches the whole word, so a TARGET with
-        # non-zero padding grants nothing; AsyncActionFuse ignores those bytes.
-        if market_id == IporFusionMarkets.EXTERNAL_STATE and any(raw[1:8]):
-            continue
         grants.add(f"{move} on {info.address}")
     return sorted(grants)
 
