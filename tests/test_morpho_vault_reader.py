@@ -28,6 +28,7 @@ import pytest
 from _chain_recording import Replay
 from _multicall import multicall_aware
 from eth_abi import decode, encode
+from eth_typing import BlockNumber
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
 from hypothesis import given, settings
@@ -97,7 +98,7 @@ def _log(topics: list[bytes], data: bytes) -> RpcLog:
         "address": to_checksum_address("0x" + "11" * 20),
         "topics": [HexBytes(t) for t in topics],
         "data": HexBytes(data),
-        "blockNumber": 1,
+        "blockNumber": BlockNumber(1),
         "logIndex": 0,
         "transactionHash": HexBytes(b"\0" * 32),
         "transactionIndex": 0,

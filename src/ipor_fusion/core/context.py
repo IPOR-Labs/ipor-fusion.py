@@ -42,7 +42,7 @@ from ipor_fusion.errors import (
     TransactionTimeout,
     get_revert_reason,
 )
-from ipor_fusion.types import ChainId, Nonce, TxHash, parse_tx_hash
+from ipor_fusion.types import ChainId, Nonce, TxHash, Wei, parse_tx_hash
 
 if TYPE_CHECKING:
     from eth_account import Account
@@ -217,7 +217,7 @@ class Web3Context:
         rpc = RpcClient(url, timeout_s=request_timeout_s, slots=max_concurrent_requests)
         return cls(
             rpc=rpc,
-            chain_id=ChainId(rpc.chain_id()),
+            chain_id=rpc.chain_id(),
             private_key=private_key,
             gas_multiplier=gas_multiplier,
             log_scan_timeout_s=log_scan_timeout_s,
@@ -464,16 +464,18 @@ class Web3Context:
         return int(self._gas_multiplier * estimated)
 
     def _calculate_max_fee_per_gas(
-        self, gas_price: int, base_fee: int | None, max_priority_fee_per_gas: int
-    ) -> int:
+        self, gas_price: Wei, base_fee: Wei | None, max_priority_fee_per_gas: Wei
+    ) -> Wei:
         # Prefer a base-fee-relative ceiling on EIP-1559 chains; fall back to a
         # gas-price margin where the block carries no base fee.
         if base_fee is None:
-            return gas_price + self._percent_of(gas_price, self.GAS_PRICE_MARGIN)
-        return base_fee * self.BASE_FEE_HEADROOM_MULTIPLIER + max_priority_fee_per_gas
+            return Wei(gas_price + self._percent_of(gas_price, self.GAS_PRICE_MARGIN))
+        return Wei(
+            base_fee * self.BASE_FEE_HEADROOM_MULTIPLIER + max_priority_fee_per_gas
+        )
 
-    def _get_max_priority_fee(self, gas_price: int) -> int:
-        return min(self.DEFAULT_TRANSACTION_MAX_PRIORITY_FEE, gas_price // 10)
+    def _get_max_priority_fee(self, gas_price: Wei) -> Wei:
+        return Wei(min(self.DEFAULT_TRANSACTION_MAX_PRIORITY_FEE, gas_price // 10))
 
     def _require_signer(self, action: str) -> ChecksumAddress:
         if self.signer is None:

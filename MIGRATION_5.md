@@ -83,7 +83,7 @@ answer came, `requests` exceptions still pass through.
 | `TxReceipt`, `LogReceipt`, `BlockData`, `TxData` | `RpcReceipt`, `RpcLog`, `RpcBlock`, `RpcTransaction` |
 | `TxParams` | `TransactionParams`; `CallParams` for a call |
 | `FilterParams` | `LogFilter` |
-| `Timestamp`, `Nonce` | `Timestamp`, `Nonce` |
+| `Timestamp`, `Nonce`, `Wei` | `Timestamp`, `Nonce`, `Wei` |
 
 Receipts, logs and blocks are plain dicts: `receipt["status"]` works as before,
 `receipt.status` does not.

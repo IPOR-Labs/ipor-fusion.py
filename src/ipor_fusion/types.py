@@ -19,6 +19,9 @@ ChainId = NewType("ChainId", int)
 Timestamp = NewType("Timestamp", int)
 # An account's transaction count, which orders its transactions.
 Nonce = NewType("Nonce", int)
+# An amount of the chain's native currency in its smallest unit: a transaction's
+# value, or a price per unit of gas. HyperCore's Core wei is another unit.
+Wei = NewType("Wei", int)
 # An AccessManager operation id: keccak256(abi.encode(caller, target, calldata)).
 ScheduleId = NewType("ScheduleId", bytes)
 # An 18-decimal fixed-point fraction: 10**18 is 1, i.e. 100% (a market limit).

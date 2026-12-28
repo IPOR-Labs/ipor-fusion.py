@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import assert_type
 
-from eth_typing import ChecksumAddress
+from eth_typing import BlockNumber, ChecksumAddress
 from eth_utils import to_checksum_address
 
 from ipor_fusion import (
@@ -55,6 +55,7 @@ from ipor_fusion import (
     RewardsManager,
     RoleId,
     Roles,
+    RpcTransaction,
     SimulatedCallResult,
     SimulationObservation,
     TransactionError,
@@ -64,6 +65,7 @@ from ipor_fusion import (
     VaultSimulator,
     Wad,
     Web3Context,
+    Wei,
     build_meta_morpho_json,
     build_morpho_blue_market_json,
     build_vault_info_json,
@@ -169,6 +171,30 @@ def caches(rpc: RpcClient) -> None:
     Web3Context(rpc, ETHEREUM, cache=NullCache())
     ctx = Web3Context(rpc, ETHEREUM, cache=FileContractCache(Path("cache.json")))
     get_contract_name(ETHEREUM, VAULT, cache=ctx.cache)
+
+
+def chain_reads_name_their_unit(rpc: RpcClient, account: ChecksumAddress) -> None:
+    Web3Context(rpc, rpc.chain_id())
+    assert_type(rpc.chain_id(), ChainId)
+    assert_type(rpc.gas_price(), Wei)
+    assert_type(rpc.get_transaction_count(account, "latest"), Nonce)
+    head = rpc.block_number()
+    assert_type(head, BlockNumber)
+    block = rpc.get_block(head)
+    assert_type(block["number"], BlockNumber)
+    assert_type(block["timestamp"], Timestamp)
+    # Parameters keep taking a plain int.
+    rpc.get_block(1)
+    rpc.call({"to": account, "value": 1}, 1)
+
+
+def mined_transaction(transaction: RpcTransaction, receipt: RpcReceipt) -> None:
+    assert_type(transaction["nonce"], Nonce)
+    assert_type(transaction["value"], Wei)
+    assert_type(transaction["blockNumber"], BlockNumber | None)
+    assert_type(receipt["blockNumber"], BlockNumber)
+    assert_type(receipt["effectiveGasPrice"], Wei)
+    assert_type(receipt["logs"][0]["blockNumber"], BlockNumber)
 
 
 def lookups() -> None:
