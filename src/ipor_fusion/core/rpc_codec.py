@@ -38,15 +38,11 @@ _ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 _METHOD_NOT_FOUND = -32601
 _REVERT_CODE = 3
 _SELECTOR_BYTES = 4
-# Besu capitalizes the first; the second is how some revm/reth-based nodes
-# report a revert without return data ("Failed to call: InvalidTransaction(
-# Revert(RevertError { output: None }))"); the third is Hardhat's and Ganache's.
-_REVERT_MESSAGE = re.compile(
-    r"execution reverted"
-    r"|InvalidTransaction\(Revert\(RevertError"
-    r"|VM Exception while processing transaction: revert",
-    re.IGNORECASE,
-)
+# Nodes word a revert differently: "execution reverted" (capitalized by Besu),
+# "VM Exception while processing transaction: revert" (Hardhat, Ganache), "Failed
+# to call: InvalidTransaction(Revert(RevertError { output: None }))" (some
+# revm/reth-based nodes).
+_REVERT_WORD = "revert"
 # OpenEthereum and Nethermind put the revert data behind this word.
 _REVERTED_PREFIX = "Reverted "
 
@@ -135,15 +131,17 @@ def _node_error(error: object, *, executes: bool) -> Exception:
 
 def _revert(message: str, code: int, data: object) -> ContractRevertError | None:
     """The revert an error reports, if it proves one: revert data, the code
-    kept for reverts, or a message a node words a revert with. Anything else (a
+    kept for reverts, or a text that says so. Anything else (a
     rate limit, an upstream outage) says nothing about the contract, whatever
     its ``data`` holds."""
+    if isinstance(data, dict):  # Hardhat nests the revert data
+        data = data.get("data")
     returned = _revert_data(data)
     proven = (
         (returned is not None and len(HexBytes(returned)) >= _SELECTOR_BYTES)
-        or (isinstance(data, str) and data.startswith(_REVERTED_PREFIX))
         or code == _REVERT_CODE
-        or _REVERT_MESSAGE.search(message) is not None
+        or _REVERT_WORD in message.lower()
+        or (isinstance(data, str) and _REVERT_WORD in data.lower())
     )
     if not proven:
         return None
@@ -154,9 +152,7 @@ def _revert(message: str, code: int, data: object) -> ContractRevertError | None
 
 
 def _revert_data(data: object) -> str | None:
-    """The 0x hex a contract reverted with; Hardhat nests it in an object."""
-    if isinstance(data, dict):
-        data = data.get("data")
+    """The 0x hex a contract reverted with."""
     if not isinstance(data, str):
         return None
     data = data.removeprefix(_REVERTED_PREFIX)

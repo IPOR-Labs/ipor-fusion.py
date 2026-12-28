@@ -10,7 +10,7 @@ from ipor_fusion.fuses.compound_v3 import (
     CompoundV3ClaimFuse,
     CompoundV3SupplyFuse,
 )
-from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse
+from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse, ERC4626SupplyFuseAbi
 from ipor_fusion.fuses.euler_v2 import (
     EulerSwapDynamicParams,
     EulerSwapInitialState,
@@ -72,7 +72,7 @@ from ipor_fusion.fuses.fluid_instadapp import (
     FluidInstadappSupplyFuse,
 )
 from ipor_fusion.fuses.gearbox_v3 import GearboxStakeFuse, GearboxSupplyFuse
-from ipor_fusion.fuses.merkl import MerklClaimWrapperFuse
+from ipor_fusion.fuses.merkl import MerklClaimFuse, MerklClaimWrapperFuse
 from ipor_fusion.fuses.morpho import (
     MorphoBorrowFuse,
     MorphoClaimFuse,
@@ -117,6 +117,7 @@ __all__ = [
     "MorphoBorrowFuse",
     "MorphoFlashLoanFuse",
     "MorphoClaimFuse",
+    "MerklClaimFuse",
     "MerklClaimWrapperFuse",
     "UniswapV3SwapFuse",
     "UniswapV3NewPositionFuse",
@@ -137,6 +138,7 @@ __all__ = [
     "GearboxSupplyFuse",
     "GearboxStakeFuse",
     "ERC4626SupplyFuse",
+    "ERC4626SupplyFuseAbi",
     "ExternalStateAction",
     "ExternalStateOperationFuse",
     "ExternalStateSubstrates",

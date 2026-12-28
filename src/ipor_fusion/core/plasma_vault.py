@@ -5,11 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TypeVar, cast
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -256,6 +257,7 @@ class PlasmaVault(ContractWrapper):
         hook) with that hook's bytes32 substrates. One implementation and one
         substrate list per selector, in the same order. A HyperCore vault's
         wiring is ``ipor_fusion.hypercore.HyperCorePreHookWiring``."""
+        substrates = [list(group) for group in substrates]
         if not (len(selectors) == len(implementations) == len(substrates)):
             raise ValueError(
                 "selectors, implementations and substrates must have equal length"
@@ -271,7 +273,7 @@ class PlasmaVault(ContractWrapper):
             "setPreHookImplementations(bytes4[],address[],bytes32[][])",
             list(selectors),
             list(implementations),
-            [list(group) for group in substrates],
+            substrates,
         )
 
     def universal_read(self, target: ChecksumAddress, data: bytes) -> Call[bytes]:
@@ -373,6 +375,7 @@ class PlasmaVault(ContractWrapper):
         no uint256, and the vault reverts ``MarketLimitSetupInPercentageIsTooHigh``
         above 100%.
         """
+        limits = list(limits)
         for market, limit in limits:
             if not 0 <= limit <= WAD:
                 raise ValueError(
@@ -380,7 +383,7 @@ class PlasmaVault(ContractWrapper):
                     " 0..10**18; above 100% the vault reverts"
                     " MarketLimitSetupInPercentageIsTooHigh"
                 )
-        return self._write("setupMarketsLimits((uint256,uint256)[])", list(limits))
+        return self._write("setupMarketsLimits((uint256,uint256)[])", limits)
 
     def update_markets_balances(self, market_ids: list[MarketId]) -> Call[None]:
         """UPDATE_MARKETS_BALANCES-only: re-read and cache each market's balance
@@ -413,6 +416,20 @@ class PlasmaVault(ContractWrapper):
     def balance_of(self, account: ChecksumAddress) -> Call[Shares]:
         return self._view(
             "balanceOf(address)", account, output_types=["uint256"], decoder=Shares
+        )
+
+    def get_request_cap(self, account: ChecksumAddress) -> Call[Shares]:
+        """The most of its withdrawal request ``account`` can still redeem: its
+        lowest balance since it filed the request, never above the request. A
+        used-up or expired request leaves its cap behind. Only vaults from
+        contract sources of 2026-11-19 or later have the getter, and only a
+        manager that answers true to
+        `WithdrawManager.vault_keeps_request_caps` applies the cap."""
+        return self._view(
+            "getRequestCap(address)",
+            account,
+            output_types=["uint256"],
+            decoder=Shares,
         )
 
     def get_total_supply_cap(self) -> Call[Shares]:
@@ -577,6 +594,7 @@ class PlasmaVault(ContractWrapper):
     ) -> Call[None]:
         """The floor of each role's execution delay; the access manager refuses
         to grant the role with a shorter one."""
+        delays = list(delays)
         return self._write(
             "setMinimalExecutionDelaysForRoles(uint64[],uint256[])",
             [role for role, _ in delays],

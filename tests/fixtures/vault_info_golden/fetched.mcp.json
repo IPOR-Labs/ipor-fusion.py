@@ -68,7 +68,7 @@
     "performance_fee_recipients": null,
     "performance_fee_recipients_note": "Named recipients of the performance fee and their shares. Excludes the IPOR DAO, whose share is the remainder up to performance_fee_manager_percent.",
     "high_water_mark": null,
-    "high_water_mark_note": "The performance fee applies only to gains above this exchange rate: the assets one whole share converts to, in underlying-asset units scaled by 10**asset_decimals. null when not known - most often because this vault's FeeManager predates high-water-mark support.",
+    "high_water_mark_note": "The performance fee applies only to gains above this exchange rate: the assets one whole share converts to. The raw value is in underlying-asset units times high_water_mark_scale, which differs between FeeManager deployments; assets_per_share is the same rate in whole assets. null when not known - most often because this vault's FeeManager predates high-water-mark support.",
     "management_fee_percent": 2.0,
     "management_fee_bps": 200,
     "management_fee_percent_note": "Management Fee the vault actually charges, annualized on total assets.",

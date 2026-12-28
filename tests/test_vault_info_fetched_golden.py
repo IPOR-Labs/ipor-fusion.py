@@ -12,7 +12,7 @@ WithdrawManager; every other read answers as a contract without it would
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from unittest.mock import patch
 
 import pytest
@@ -33,9 +33,12 @@ from ipor_fusion import (
 from ipor_fusion.cli import config_store, vault_rendering
 from ipor_fusion.cli.config_store import FusionConfig, save_config
 from ipor_fusion.cli.main import cli
+from ipor_fusion.core import rpc_codec
+from ipor_fusion.core.plasma_vault import _TOTAL_ASSETS_IN_ALL_MARKETS_SLOT
 from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.mcp.models import VaultInfoResponse
 from ipor_fusion.types import ChainId, parse_plasma_vault_address
+from ipor_fusion.validation import _failed_read_findings
 
 GOLDEN = FIXTURES / "vault_info_golden"
 BLOCK = 1_000
@@ -207,3 +210,68 @@ def test_mcp_vault_info_matches_golden():
     assert text == VaultInfoResponse.model_validate_json(cli_document).model_dump_json(
         indent=2
     )
+
+
+_STORED_TOTAL = "stored_markets_total"
+_FEE_MANAGER = "fee_manager"
+
+
+class _RefusingRpc(FakeRpc):
+    """Answers like the fake chain, except for the reads in ``refused``, which
+    get a rate limit with a null ``data``, which web3 took for a revert."""
+
+    def __init__(self, refused: str) -> None:
+        super().__init__(
+            chain_id=1,
+            block=BLOCK,
+            timestamp=TIMESTAMP,
+            handler=_handler,
+            storage=STORAGE,
+        )
+        self._refused = refused
+
+    def _is_refused(self, method: str, params: object) -> bool:
+        assert isinstance(params, list | tuple)
+        if self._refused == _FEE_MANAGER:
+            return method == "eth_call" and params[0]["to"] == FEE_ACCOUNT
+        return (
+            method == "eth_getStorageAt"
+            and int(str(params[1]), 16) == _TOTAL_ASSETS_IN_ALL_MARKETS_SLOT
+        )
+
+    def request(self, method: str, params: Sequence[object]) -> object:
+        if self._is_refused(method, params):
+            error = {"code": -32005, "message": "rate limited", "data": None}
+            answer = {"jsonrpc": "2.0", "id": 1, "error": error}
+            return rpc_codec.unwrap(answer, 1, executes=method == "eth_call")
+        return super().request(method, params)
+
+
+@pytest.mark.parametrize("refused", (_STORED_TOTAL, _FEE_MANAGER))
+def test_a_refused_optional_read_is_a_warning_not_an_absent_value(refused):
+    ctx = Web3Context(_RefusingRpc(refused), ChainId(1), cache=NullCache())
+
+    data = fetch_vault_data(ctx, VAULT, block=BLOCK)
+
+    assert data.failed_reads == [refused]
+    warnings = [f.message for f in _failed_read_findings(data)]
+    assert len(warnings) == 1
+    assert f"{refused} could not be read" in warnings[0]
+
+
+def test_a_vault_that_answers_everything_has_no_failed_read():
+    data = fetch_vault_data(_ctx(), VAULT, block=BLOCK)
+    assert data.failed_reads == []
+    assert data.fee_data is not None and data.fee_data.fee_manager == FEE_MANAGER
+
+
+def test_a_fee_account_without_a_fee_manager_is_no_failed_read(monkeypatch):
+    """A plain recipient address reverts (or answers nothing): the vault has no
+    FeeManager, which is a fact and not a gap."""
+    monkeypatch.delitem(
+        _BY_SELECTOR,
+        (FEE_ACCOUNT, function_signature_to_4byte_selector("FEE_MANAGER()")),
+    )
+    data = fetch_vault_data(_ctx(), VAULT, block=BLOCK)
+    assert data.failed_reads == []
+    assert data.fee_data is not None and data.fee_data.fee_manager is None

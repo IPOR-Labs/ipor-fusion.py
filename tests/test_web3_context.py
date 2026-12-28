@@ -155,8 +155,37 @@ def _wired_ctx() -> Web3Context:
     return Web3Context(RpcClient(URL), ChainId(999), private_key=PRIVATE_KEY)
 
 
+# Refusals web3 took for a revert because of their `data` alone.
+REFUSALS = [
+    {"code": -32005, "message": "rate limited", "data": None},
+    {"code": -32005, "message": "rate limited", "data": {"retry_after": 1}},
+    {"code": -32005, "message": "rate limited", "data": {"data": "0x"}},
+    {"code": -32000, "message": "upstream failed", "data": "all upstreams failed"},
+]
+REVERTS = [
+    {"code": 3, "message": "execution reverted", "data": "0x"},
+    {"code": 3, "message": "execution reverted", "data": None},
+    {"code": 3, "message": "out of luck"},
+    {"code": -32000, "message": "execution reverted"},
+    {"code": -32015, "message": "VM execution error.", "data": "Reverted 0x"},
+    {"code": -32000, "message": "call failed", "data": "0x82b42900"},
+    {"code": -32603, "message": "call failed", "data": {"data": "0x82b42900"}},
+    {"code": -32603, "message": "Error: VM reverted", "data": {"txHash": "0x"}},
+]
+
+
 @pytest.mark.parametrize("read", ["call", "estimate_gas"])
 class TestErrorShapes:
+    @pytest.mark.parametrize("refusal", REFUSALS)
+    def test_a_refused_read_is_an_rpc_error(self, read, refusal):
+        with answering(error(refusal)), pytest.raises(RpcResponseError):
+            getattr(_wired_ctx(), read)(TO_ADDR, b"\x31\x1d\x5c\x62")
+
+    @pytest.mark.parametrize("revert", REVERTS)
+    def test_a_revert_stays_a_revert(self, read, revert):
+        with answering(error(revert)), pytest.raises(ContractRevertError):
+            getattr(_wired_ctx(), read)(TO_ADDR, b"\x31\x1d\x5c\x62")
+
     def test_revm_style_revert_is_a_revert(self, read):
         with answering(error(REVM_REVERT)), pytest.raises(ContractRevertError):
             getattr(_wired_ctx(), read)(TO_ADDR, b"\x31\x1d\x5c\x62")
@@ -164,6 +193,15 @@ class TestErrorShapes:
     def test_other_internal_errors_are_not_treated_as_reverts(self, read):
         with answering(error(HEADER_NOT_FOUND)), pytest.raises(RpcResponseError):
             getattr(_wired_ctx(), read)(TO_ADDR, b"\x31\x1d\x5c\x62")
+
+
+def test_a_refused_oracle_probe_does_not_pick_a_middleware():
+    """The probe tells two middleware versions apart by a revert."""
+    with (
+        answering(error(REFUSALS[0])),
+        pytest.raises(RpcResponseError, match="rate limited"),
+    ):
+        price_oracle_middleware(_wired_ctx(), TO_ADDR)
 
 
 def test_oracle_probe_treats_revm_style_revert_as_current_middleware():

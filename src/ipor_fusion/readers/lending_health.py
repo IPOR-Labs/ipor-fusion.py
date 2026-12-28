@@ -144,6 +144,9 @@ UNSUPPORTED_BORROW_MARKET_IDS = frozenset(
         IporFusionMarkets.EBISU,
         IporFusionMarkets.TERM_FINANCE,
         IporFusionMarkets.HYPERLEND,
+        IporFusionMarkets.VENUS_CORE,
+        IporFusionMarkets.LISTA_LENDING,
+        IporFusionMarkets.LOTUS,
     }
 )
 _UNSUPPORTED_REASON = "no lending health reader for this market"
