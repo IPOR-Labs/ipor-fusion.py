@@ -262,8 +262,9 @@
     ]
   },
   "tests/test_solidity_mirrors.py": {
-    "min_items": 8,
+    "min_items": 17,
     "functions": [
+      "test_a_lasting_outage_still_fails_a_run_that_requires_the_source",
       "test_balance_proposed_event_mirrors_the_contract",
       "test_declared_signature_ignores_comments",
       "test_declared_types_ignores_comments",
