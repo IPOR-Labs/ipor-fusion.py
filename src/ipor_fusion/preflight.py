@@ -537,6 +537,7 @@ def preflight_execute(
     active in the chain's Fuse Whitelist (the ``ipor-abi`` registry plus two
     Multicall3 batches); a failure to read it is a warning too. Read-only.
     """
+    actions = list(actions)
     if not actions:
         raise ValueError("preflight needs at least one action")
     _validate_drop_bps(max_total_assets_drop_bps)

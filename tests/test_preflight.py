@@ -670,9 +670,26 @@ def test_no_simulate_v1_is_a_warning_not_a_failure(monkeypatch):
     assert result.verdict == "warning"
 
 
-def test_an_empty_batch_is_rejected():
+@pytest.mark.parametrize("empty", [list, lambda: iter([])], ids=["list", "iterator"])
+def test_an_empty_batch_is_rejected(empty):
     with pytest.raises(ValueError, match="at least one action"):
-        preflight_execute(_ctx(), VAULT, [], sender=SENDER)
+        preflight_execute(_ctx(), VAULT, empty(), sender=SENDER)
+
+
+def test_a_generator_of_actions_is_checked_like_a_list():
+    actions = [_supply(), _supply(STRANGER)]
+    from_list, from_generator = (
+        preflight_execute(
+            _ctx(markets={FUSE: 1, STRANGER: 7}),
+            VAULT,
+            batch,
+            sender=SENDER,
+            simulate=False,
+        )
+        for batch in (actions, (action for action in actions))
+    )
+    assert from_generator == from_list
+    assert from_generator.verdict == "critical"
 
 
 def test_execute_calldata_parses_from_hex_or_bytes():
