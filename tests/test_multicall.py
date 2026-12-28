@@ -130,6 +130,39 @@ class TestBatching:
         ]
         assert batch_sizes == [2, 2, 1]
 
+    @pytest.mark.parametrize(
+        ("counts", "message"),
+        [
+            # The total is right, the second result would land on the first call
+            # of the next chunk.
+            ((1, 3), "1 results for 2 calls"),
+            ((3, 1), "3 results for 2 calls"),
+            ((2, 1), "1 results for 2 calls"),
+            ((2, 3), "3 results for 2 calls"),
+            ((0, 4), "0 results for 2 calls"),
+        ],
+    )
+    @pytest.mark.parametrize("read", ["aggregate", "try_aggregate", "batch"])
+    def test_refuses_a_chunk_with_another_number_of_results(
+        self, counts, message, read
+    ):
+        ctx = MagicMock()
+        ctx.call.side_effect = [
+            encode(["(bool,bytes)[]"], [[(True, encode(["uint256"], [7]))] * count])
+            for count in counts
+        ]
+        calls = [_uint_call(ctx, TOKEN_A, n) for n in range(4)]
+        multicall = Multicall3(ctx, batch_size=2)
+
+        with pytest.raises(DecodingError, match=message):
+            if read == "batch":
+                batch = multicall.batch()
+                for call in calls:
+                    batch.try_add(call)
+                batch.run()
+            else:
+                getattr(multicall, read)(calls)
+
     def test_rejects_non_positive_batch_size(self):
         with pytest.raises(ValueError, match="batch_size"):
             Multicall3(MagicMock(), batch_size=0)
