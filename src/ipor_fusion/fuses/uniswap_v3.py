@@ -1,10 +1,10 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from eth_abi.packed import encode_packed
 from eth_typing import ChecksumAddress
 from web3.types import Timestamp, TxReceipt
 
+from ipor_fusion.abi_encoding import encode_packed
 from ipor_fusion.fuses.base import Fuse, FuseAction
 from ipor_fusion.fuses.events import extract_events
 from ipor_fusion.types import Amount, Fee, Liquidity, Tick, TokenId

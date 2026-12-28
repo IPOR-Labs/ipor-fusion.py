@@ -5,8 +5,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from eth_abi import decode
+from eth_abi.codec import ABIDecoder
+from eth_abi.decoding import ContextFramesBytesIO
 from eth_abi.exceptions import DecodingError
+from eth_abi.registry import registry
 from eth_utils import function_signature_to_4byte_selector
 from web3 import Web3
 
@@ -22,6 +24,36 @@ _BATCH_SIGNATURES = (
 _BATCH_SELECTORS = {
     function_signature_to_4byte_selector(sig): sig for sig in _BATCH_SIGNATURES
 }
+
+# Offsets in calldata may point several values at one payload, and eth_abi copies
+# it for each: without a bound the memory grows with the square of the length.
+# Without shared payloads eth_abi reads the calldata a few times over, checking
+# offsets and padding, and stays far below the bound.
+_READS_PER_BYTE = 16
+_MIN_READABLE = 1 << 20
+
+
+class _BoundedStream(ContextFramesBytesIO):
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self._limit = _READS_PER_BYTE * max(_MIN_READABLE, len(data))
+        self._read = 0
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        chunk = super().read(size)
+        self._read += len(chunk)
+        if self._read > self._limit:
+            raise DecodingError(
+                f"its values share payloads and expand to over {self._limit} bytes"
+            )
+        return chunk
+
+
+class _BoundedDecoder(ABIDecoder):
+    stream_class = _BoundedStream
+
+
+_decode = _BoundedDecoder(registry).decode
 
 
 @dataclass(frozen=True)
@@ -48,15 +80,17 @@ class DecodedFuseAction:
 
 def decode_execute_calldata(data: bytes) -> list[FuseAction]:
     """The actions of a `PlasmaVault.execute` or `RewardsManager.claim_rewards`
-    call's calldata; raises ``ValueError`` for any other function or for data
-    that does not decode."""
+    call's calldata; raises ``ValueError`` for any other function, for data that
+    does not decode, and for data whose offsets repeat a payload so often that
+    decoding it would read over 16 MiB, or 16 times a calldata longer than 1 MiB
+    (offsets and padding checks count as read)."""
     signature = _BATCH_SELECTORS.get(bytes(data[:4]))
     if signature is None:
         raise ValueError(
             f"not execute or claimRewards calldata (selector 0x{bytes(data[:4]).hex()})"
         )
     try:
-        (actions,) = decode(["(address,bytes)[]"], bytes(data[4:]))
+        (actions,) = _decode(["(address,bytes)[]"], bytes(data[4:]))
     # eth_abi raises OverflowError, not DecodingError, for a length or offset
     # past the index range.
     except (DecodingError, OverflowError) as exc:
@@ -95,7 +129,8 @@ def fuse_classes_for(action: FuseAction) -> list[type[Fuse]]:
 
 def decode_fuse_action(action: FuseAction, fuse_class: type[Fuse]) -> DecodedFuseAction:
     """``action`` as a call of ``fuse_class``; raises ``ValueError`` when the
-    class encodes no function with its selector or the arguments do not decode."""
+    class encodes no function with its selector or the arguments do not decode,
+    within the same bound as `decode_execute_calldata`."""
     selector = bytes(action.data[:4])
     signature = _signature_for(selector, fuse_class)
     if signature is None:
@@ -103,7 +138,7 @@ def decode_fuse_action(action: FuseAction, fuse_class: type[Fuse]) -> DecodedFus
             f"{fuse_class.__name__} encodes no function with selector 0x{selector.hex()}"
         )
     try:
-        args = decode(split_param_types(signature), bytes(action.data[4:]))
+        args = _decode(split_param_types(signature), bytes(action.data[4:]))
     except (DecodingError, OverflowError) as exc:
         raise ValueError(f"{signature} arguments do not decode: {exc}") from exc
     return DecodedFuseAction(
