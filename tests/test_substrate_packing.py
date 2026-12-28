@@ -19,6 +19,16 @@ def test_type248_full_tag_and_payload(market: int, value: int) -> None:
         labels = ("Unknown", "Token", "Slippage")
     for tag in range(256):
         raw = _raw((tag << 248) | value)
+        selector = (tag << 24) | (value >> 224)
+        middle = (value >> 160) % (1 << 64)
+        if market in (12, 1202) and middle == 0 and selector % (1 << 24) + tag // 4:
+            # The other layout of these markets: selector<<224 | target.
+            assert decode_substrate(raw, MarketId(market)) == SubstrateInfo(
+                address=_address(value % (1 << 160)),
+                type_label="Target",
+                extra={"selector": f"0x{selector:08x}"},
+            )
+            continue
         if tag >= len(labels):
             assert decode_substrate(raw, MarketId(market)) == SubstrateInfo(
                 raw_hex=raw, type_label="noncanonical", is_error=True

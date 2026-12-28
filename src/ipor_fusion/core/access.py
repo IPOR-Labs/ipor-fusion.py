@@ -2,12 +2,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypedDict
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_abi.exceptions import InsufficientDataBytes
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper

@@ -110,6 +110,12 @@ class TestFeeManagerViews:
             update_interval=Period(86400),
         )
 
+    def test_high_water_mark_scale(self):
+        manager, ctx = _make_fee_manager()
+        ctx.call.return_value = encode(["uint256"], [10**12])
+
+        assert manager.high_water_mark_scale().call(ctx) == 10**12
+
 
 class TestFeeManagerSelectors:
     """Selectors must match the Solidity signatures exactly — a mismatch in
@@ -135,6 +141,7 @@ class TestFeeManagerSelectors:
                 encoder.get_plasma_vault_high_water_mark_performance_fee(),
                 "getPlasmaVaultHighWaterMarkPerformanceFee()",
             ),
+            (encoder.high_water_mark_scale(), "HIGH_WATER_MARK_SCALE()"),
         ]:
             assert call.calldata == function_signature_to_4byte_selector(signature), (
                 signature

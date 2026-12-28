@@ -219,6 +219,12 @@ def precompile_index_of(asset: HyperCoreAsset) -> int:
     raise ValueError(f"asset {asset} is neither a native nor a HIP-3 perp asset")
 
 
+def _validate_perp_asset(asset: HyperCoreAsset) -> None:
+    """Rejects what `perp_dex_of` does: the fuses can neither trade nor cancel
+    an asset outside both families, though the vault accepts a grant of one."""
+    perp_dex_of(asset)
+
+
 def _validate_uint(value: int, bits: int, name: str) -> None:
     if not 0 <= value < (1 << bits):
         raise ValueError(f"{name} must fit uint{bits}, got {value}")
@@ -352,10 +358,10 @@ class HyperCoreOrderFuse(Fuse):
         :data:`ORDER_DECIMALS` decimals.
         The fuse enforces the market's notional cap and lot size and, for
         HIP-3 markets, that this is the vault's only PerpMarket grant."""
-        _validate_uint(asset, 32, "asset")
+        _validate_perp_asset(asset)
         _validate_positive_uint(limit_px, 64, "limit_px")
         _validate_positive_uint(sz, 64, "sz")
-        _validate_uint(cloid, 128, "cloid")
+        _validate_positive_uint(cloid, 128, "cloid")
         tif = TimeInForce(tif)
         return self._action_raw(
             "enter((uint32,bool,uint64,uint64,bool,uint8,uint128))",
@@ -374,14 +380,14 @@ class HyperCoreCancelFuse(Fuse):
     def cancel_by_oid(
         self, *, asset: HyperCoreAsset, oid: HyperCoreOrderId
     ) -> FuseAction:
-        _validate_uint(asset, 32, "asset")
+        _validate_perp_asset(asset)
         _validate_positive_uint(oid, 64, "oid")
         return self._action_raw("enterCancelByOid((uint32,uint64))", [[asset, oid]])
 
     def cancel_by_cloid(
         self, *, asset: HyperCoreAsset, cloid: HyperCoreClientOrderId
     ) -> FuseAction:
-        _validate_uint(asset, 32, "asset")
+        _validate_perp_asset(asset)
         _validate_positive_uint(cloid, 128, "cloid")
         return self._action_raw(
             "enterCancelByCloid((uint32,uint128))", [[asset, cloid]]
@@ -453,7 +459,7 @@ class HyperCoreSubstrates:
     ) -> bytes:
         """Action asset ``asset`` with a per-order notional cap in USD (6
         decimals); ``reduce_only_required`` admits only position-reducing orders."""
-        _validate_uint(asset, 32, "asset")
+        _validate_perp_asset(asset)
         _validate_uint(max_notional_usd6, 88, "max_notional_usd6")
         data = (asset << 216) | (max_notional_usd6 << 128)
         if reduce_only_required:
@@ -508,6 +514,6 @@ class HyperCoreSubstrates:
         """Cap on the open position notional of action asset ``asset`` in USD
         (6 decimals); the order fuse reverts
         ``HyperCoreOrderFusePositionCapExceeded`` above it."""
-        _validate_uint(asset, 32, "asset")
+        _validate_perp_asset(asset)
         _validate_uint(max_position_notional_usd6, 88, "max_position_notional_usd6")
         return _word(7, (asset << 216) | (max_position_notional_usd6 << 128))

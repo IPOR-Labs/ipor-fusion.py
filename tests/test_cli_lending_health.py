@@ -1661,6 +1661,9 @@ class TestUnsupportedBorrowMarkets:
             IporFusionMarkets.SILO_V2,
             IporFusionMarkets.EBISU,
             IporFusionMarkets.TERM_FINANCE,
+            IporFusionMarkets.VENUS_CORE,
+            IporFusionMarkets.LISTA_LENDING,
+            IporFusionMarkets.LOTUS,
             IporFusionMarkets.HYPERLEND,
         ],
     )

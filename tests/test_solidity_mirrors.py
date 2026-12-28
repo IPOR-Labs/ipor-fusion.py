@@ -10,20 +10,26 @@ same change.
 from __future__ import annotations
 
 import re
+import socket
+import threading
+from collections.abc import Iterator
 from functools import cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import requests
 from _live import unavailable
 from eth_utils import function_signature_to_4byte_selector
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.external_state_executor import ExternalStateExecutor
 from ipor_fusion.fuses import ExternalStateOperationFuse
 from ipor_fusion.market_ids import IporFusionMarkets
 
-# IPOR-Labs/ipor-fusion main as of 2026-11-19 (sync of the 3sigma audit fixes)
-IPOR_FUSION_REF = "e0dbbdeb9668862fd2463731c0cd343cec3521ba"
+# IPOR-Labs/ipor-fusion main as of 2026-12-22
+IPOR_FUSION_REF = "1613789c4d6a339a51dea6cf3138ca744995b82e"
 
 _RAW_URL = "https://raw.githubusercontent.com/IPOR-Labs/ipor-fusion/{ref}/{path}"
 _LIBRARIES = "contracts/libraries"
@@ -49,6 +55,29 @@ def _parse_solidity_int(value: str) -> int:
     return int(value.replace("_", ""))
 
 
+# GitHub answers single requests with a 5xx for minutes at a time while others
+# succeed. A lost connection gets one retry and a TLS error none, so a machine
+# without network skips at once. At most five requests, with 14 s between them:
+# Retry-After is ignored, since it could name any wait.
+_RETRY = Retry(
+    total=4,
+    connect=1,
+    read=1,
+    status=4,
+    other=0,
+    status_forcelist=(429, 500, 502, 503, 504),
+    backoff_factor=1,
+    raise_on_status=False,
+    respect_retry_after_header=False,
+)
+
+
+def _get(url: str) -> requests.Response:
+    with requests.Session() as session:
+        session.mount(url, HTTPAdapter(max_retries=_RETRY))
+        return session.get(url, timeout=15)
+
+
 @cache
 def _solidity_source(path: str, ref: str = IPOR_FUSION_REF) -> str:
     """The contract at `path` (repo-relative), at the pinned upstream commit
@@ -58,7 +87,7 @@ def _solidity_source(path: str, ref: str = IPOR_FUSION_REF) -> str:
     nothing on a raising path, so a transient failure still re-tries."""
     url = _RAW_URL.format(ref=ref, path=path)
     try:
-        resp = requests.get(url, timeout=15)
+        resp = _get(url)
     except requests.RequestException as exc:
         unavailable("GITHUB", f"cannot fetch {path} from GitHub: {type(exc).__name__}")
     if resp.status_code == 404:
@@ -83,7 +112,7 @@ def _solidity_constants(file_name: str) -> dict[str, int]:
 # a live deployment or a contracts feature branch). Each must be ABSENT
 # upstream at the pinned ref; once it lands, drop it here and bump
 # IPOR_FUSION_REF in the same change.
-_AHEAD_OF_UPSTREAM: dict[str, int] = {"HYPERLEND": 63}
+_AHEAD_OF_UPSTREAM: dict[str, int] = {}
 
 
 def _member_words(body: str) -> list[list[str]]:
@@ -265,3 +294,108 @@ def test_roles_mirror_roles_sol():
     solidity = _solidity_constants("Roles.sol")
     python = {role.name: role.value for role in Roles}
     assert python == solidity
+
+
+class _ScriptedGitHub:
+    """A local server that answers with ``statuses`` in turn, the last one
+    repeated, and counts the requests."""
+
+    def __init__(self) -> None:
+        self.statuses: list[int] = []
+        self.requests = 0
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self.url = f"http://127.0.0.1:{self.server.server_port}/{{ref}}/{{path}}"
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        script = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                at = min(script.requests, len(script.statuses) - 1)
+                script.requests += 1
+                body = b"contract source"
+                self.send_response(script.statuses[at])
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Retry-After", "3600")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        return Handler
+
+
+@pytest.fixture
+def github(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ScriptedGitHub]:
+    script = _ScriptedGitHub()
+    thread = threading.Thread(target=script.server.serve_forever, args=(0.01,))
+    thread.start()
+    monkeypatch.setattr(f"{__name__}._RAW_URL", script.url)
+    yield script
+    script.server.shutdown()
+    thread.join()
+    script.server.server_close()
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The waits between the requests, not slept, of a run that requires
+    GitHub and reaches the loopback directly."""
+    monkeypatch.setenv("IPOR_FUSION_REQUIRE_LIVE", "GITHUB")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    slept: list[float] = []
+    monkeypatch.setattr("urllib3.util.retry.time.sleep", slept.append)
+    return slept
+
+
+_fetch_uncached = _solidity_source.__wrapped__
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+def test_a_transient_answer_is_retried(github, waits, status):
+    github.statuses = [status, status, 200]
+    assert _fetch_uncached("Any.sol") == "contract source"
+    assert github.requests == 3
+    assert waits == [2]
+
+
+def test_a_lasting_outage_still_fails_a_run_that_requires_the_source(github, waits):
+    github.statuses = [503]
+    with pytest.raises(pytest.fail.Exception, match="GitHub returned HTTP 503"):
+        _fetch_uncached("Any.sol")
+    assert github.requests == 5
+    assert waits == [2, 4, 8]
+
+
+def test_a_missing_file_fails_without_a_retry(github, waits):
+    github.statuses = [404]
+    with pytest.raises(pytest.fail.Exception, match="wrong pinned ref or moved"):
+        _fetch_uncached("Any.sol")
+    assert (github.requests, waits) == (1, [])
+
+
+def _retries(caplog: pytest.LogCaptureFixture) -> int:
+    return sum("Retrying" in message for message in caplog.messages)
+
+
+def test_a_lost_connection_is_retried_once_without_waiting(monkeypatch, caplog, waits):
+    # Bound but not listening: the port refuses, and nothing else can take it.
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+        monkeypatch.setattr(
+            f"{__name__}._RAW_URL", f"http://127.0.0.1:{port}/{{ref}}/{{path}}"
+        )
+        with pytest.raises(pytest.fail.Exception, match="ConnectionError"):
+            _fetch_uncached("Any.sol")
+    assert (_retries(caplog), waits) == (1, [])
+
+
+def test_a_tls_error_is_not_retried(monkeypatch, caplog, github, waits):
+    # The server speaks plain HTTP.
+    url = github.url.replace("http:", "https:")
+    monkeypatch.setattr(f"{__name__}._RAW_URL", url)
+    with pytest.raises(pytest.fail.Exception, match="SSLError"):
+        _fetch_uncached("Any.sol")
+    assert (_retries(caplog), waits) == (0, [])

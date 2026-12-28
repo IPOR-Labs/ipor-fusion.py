@@ -197,6 +197,7 @@ class StargateCrosschainCommandFuse(CrosschainCommandFuse):
         command_type = StargateCrosschainCommandType(command_type)
         self._validate_address(executor, "executor")
         self._validate_command(command_type, chain_id, eid, request_id, command)
+        plasma_vaults = list(plasma_vaults)
         for index, vault in enumerate(plasma_vaults):
             self._validate_address(vault, f"plasma_vaults[{index}]")
         return self._action_raw(
@@ -208,7 +209,7 @@ class StargateCrosschainCommandFuse(CrosschainCommandFuse):
                     chain_id,
                     eid,
                     enforced_options,
-                    list(plasma_vaults),
+                    plasma_vaults,
                     request_id,
                     command.as_tuple(),
                 ]

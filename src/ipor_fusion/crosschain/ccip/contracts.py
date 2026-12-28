@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.contract import Call
 from ipor_fusion.crosschain.contracts import (
     BalanceObservation,
