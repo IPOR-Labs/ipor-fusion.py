@@ -24,8 +24,11 @@ class HighWaterMarkPerformanceFee:
     """High-water-mark state for performance fee calculation.
 
     `high_water_mark` is an exchange-rate reference: the assets one whole
-    share converts to, i.e. `convertToAssets(10**share_decimals)`, so it is
-    denominated in the underlying asset and scaled by 10**asset_decimals.
+    share (``10**share_decimals``) converts to, in raw units of the underlying
+    asset, multiplied by the FeeManager's own scale. Divide by
+    `FeeManager.high_water_mark_scale` before reading it as an asset amount:
+    current FeeManagers answer ``10**12``, earlier ones have no such getter
+    and store the unscaled amount.
     """
 
     high_water_mark: int
@@ -180,9 +183,19 @@ class FeeManager(ContractWrapper):
         self,
     ) -> Call[HighWaterMarkPerformanceFee]:
         """Reverts on FeeManager deployments predating the high-water mark -
-        callers should treat a revert as HWM-not-supported."""
+        callers should treat a revert as HWM-not-supported. The unit of the
+        mark depends on the deployment, see `high_water_mark_scale`."""
         return self._view(
             "getPlasmaVaultHighWaterMarkPerformanceFee()",
             output_types=["(uint128,uint32,uint32)"],
             decoder=_high_water_mark_decoder,
+        )
+
+    def high_water_mark_scale(self) -> Call[int]:
+        """The factor the stored high-water mark is multiplied by.
+
+        Reverts on FeeManager deployments that store the mark unscaled -
+        callers should treat a revert as a scale of 1."""
+        return self._view(
+            "HIGH_WATER_MARK_SCALE()", output_types=["uint256"], decoder=int
         )

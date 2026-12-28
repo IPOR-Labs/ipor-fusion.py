@@ -57,6 +57,7 @@ from ipor_fusion.validation import (
 from ipor_fusion.vault_data import (
     VaultData,
 )
+from ipor_fusion.vault_managers import FeeData
 
 BLOCK_EXPLORER_URLS: dict[ChainId, str] = {
     ChainId(1): "https://etherscan.io",
@@ -162,6 +163,8 @@ class RecipientFeeJson(TypedDict):
 
 class HighWaterMarkJson(TypedDict):
     high_water_mark: int
+    high_water_mark_scale: int
+    assets_per_share: str
     last_update_timestamp: Timestamp
     last_update_utc: str | None
     update_interval_seconds: Period
@@ -627,13 +630,23 @@ def _build_recipient_fees_json(
     ]
 
 
+def _format_high_water_mark(
+    hwm: HighWaterMarkPerformanceFee, scale: int, asset_decimals: int
+) -> str:
+    # Six more digits than the asset has, so that a fraction of its unit shows.
+    return _format_amount(hwm.high_water_mark * 10**6 // scale, asset_decimals + 6)
+
+
 def _build_high_water_mark_json(
-    hwm: HighWaterMarkPerformanceFee | None,
+    fees: FeeData, asset_decimals: int
 ) -> HighWaterMarkJson | None:
-    if hwm is None:
+    if (hwm := fees.high_water_mark) is None:
         return None
+    scale = fees.high_water_mark_scale
     return {
         "high_water_mark": hwm.high_water_mark,
+        "high_water_mark_scale": scale,
+        "assets_per_share": _format_high_water_mark(hwm, scale, asset_decimals),
         "last_update_timestamp": hwm.last_update,
         "last_update_utc": (
             _unix_to_iso(hwm.last_update) if hwm.last_update > 0 else None
@@ -702,7 +715,7 @@ def _build_fees_json(data: VaultData) -> FeesJson | None:
             fees.performance_fee_recipients
         ),
         "performance_fee_recipients_note": _FEE_DOCS["performance_fee_recipients"],
-        "high_water_mark": _build_high_water_mark_json(fees.high_water_mark),
+        "high_water_mark": _build_high_water_mark_json(fees, data.asset_decimals),
         "high_water_mark_note": _FEE_DOCS["high_water_mark"],
         "management_fee_percent": _bps_to_percent(fees.management_fee_vault_bps),
         "management_fee_bps": fees.management_fee_vault_bps,

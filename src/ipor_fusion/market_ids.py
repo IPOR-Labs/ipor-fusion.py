@@ -110,11 +110,34 @@ class IporFusionMarkets:
     # the Compound V3 fuses are deployed again under this id; substrates: asset
     # addresses, as for COMPOUND_V3_USDC
     COMPOUND_V3_INSTITUTIONAL_USDC = MarketId(57)
+    # The reserve vault's (lender's) deposits into its member vaults; substrates:
+    # member vault addresses
+    RESERVE_VAULT = MarketId(61)
+    # The reserve vaults a member vault settles; substrates: reserve vault
+    # addresses. No fuses, and no dependency graph edges are allowed.
+    RESERVE_VAULT_BOOST = MarketId(62)
     # Hyperlend core pool (Aave V3 fork on HyperEVM). Substrates per
     # HyperlendSubstrateLib.sol: Asset (plain address word) and MaxLtv (tag 0x01,
     # cap in WAD in the low 64 bits). A vault that uses it needs the dependency
     # edge HYPERLEND -> ERC20_VAULT_BALANCE.
     HYPERLEND = MarketId(63)
+    # Venus core pool on BNB Chain (a Compound V2 fork) through the Moonwell fuses;
+    # substrates: vToken addresses.
+    # dependence graph: balance of ERC20_VAULT_BALANCE
+    VENUS_CORE = MarketId(64)
+    # Lista Lending (a Morpho Blue fork on BNB Chain). Substrates per
+    # ListaLendingSubstrateLib.sol: market ids, collateral words (tag 0x01) and
+    # provider words (tag 0x02).
+    # dependence graph: balance of ERC20_VAULT_BALANCE
+    LISTA_LENDING = MarketId(65)
+    # substrates: token addresses allowed as the flash-loan asset
+    # dependence graph: balance of ERC20_VAULT_BALANCE
+    LISTA_LENDING_FLASH_LOAN = MarketId(66)
+    # substrates: Valdora vault addresses; the position sits in a per-vault
+    # ValdoraExecutor.
+    # dependence graph: balance of ERC20_VAULT_BALANCE when the Valdora asset is
+    # not the vault's underlying
+    VALDORA = MarketId(70)
     # POL unstaking via sPOLController. The out-of-band id is baked into the
     # deployed fuses as an immutable (424243 = 0x67933), so it must match the
     # deployments. Substrates per IporFusionMarkets.sol: the sPOLController
@@ -151,6 +174,13 @@ class IporFusionMarkets:
     META_MORPHO_0008 = MarketId(200_008)
     META_MORPHO_0009 = MarketId(200_009)
     META_MORPHO_0010 = MarketId(200_010)
+    # Lotus tranches (third-party range 400_001-400_999); substrates: two words
+    # per (market id, tranche, roles) grant
+    LOTUS = MarketId(400_107)
+    # substrates: the Lotus carry vault's loan token, itself an ERC4626 vault
+    LOTUS_ERC4626_WRAP = MarketId(400_108)
+    # substrates: ERC4626 vaults the carry vault supplies its loan token into
+    LOTUS_ERC4626_YIELD = MarketId(400_109)
     # substrates: reward token addresses MerklClaimWrapperFuse may forward
     # (type(uint256).max - 3 in Solidity; max == 2**256 - 1, hence the shift)
     MERKL = MarketId(2**256 - 4)

@@ -11,10 +11,10 @@ from collections.abc import Sequence
 from types import MemberDescriptorType
 from typing import ClassVar
 
-from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 
+from ipor_fusion.abi_encoding import address_bytes, encode
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.fuse_action import FuseAction
@@ -72,6 +72,21 @@ class Fuse(ABC):  # noqa: B024  # ABC marks intent; no shared abstract method
     def _validate_non_negative(value: int, name: str) -> None:
         if value < 0:
             raise ValueError(f"{name} must not be negative, got {value}")
+
+    @staticmethod
+    def _merkle_proof(proof: Sequence[str], name: str) -> list[bytes]:
+        """The bytes32 nodes of a hex ``proof``. The ABI encoder pads a shorter
+        node with zeros into a different one, so the length is checked here."""
+        nodes: list[bytes] = []
+        for index, text in enumerate(proof):
+            try:
+                node = bytes.fromhex(text.removeprefix("0x"))
+            except ValueError as exc:
+                raise ValueError(f"{name}[{index}] is not hex: {text!r}") from exc
+            if len(node) != 32:
+                raise ValueError(f"{name}[{index}] must be 32 bytes, got {len(node)}")
+            nodes.append(node)
+        return nodes
 
     @staticmethod
     def _validate_desired_amounts(
@@ -149,10 +164,7 @@ class StakeFuse(Fuse):
 
 def _substrate_address_bytes(address: ChecksumAddress) -> bytes:
     """The 20 raw bytes of a checksum address, for packing into a substrate."""
-    payload = bytes.fromhex(address.removeprefix("0x"))
-    if len(payload) != 20:
-        raise ValueError(f"not a 20-byte address: {address}")
-    return payload
+    return address_bytes(address)
 
 
 def _encode_address_substrate(tag: int, address: ChecksumAddress, name: str) -> bytes:
