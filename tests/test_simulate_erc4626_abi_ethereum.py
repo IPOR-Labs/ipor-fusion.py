@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from _simulate import assert_all_success
 from constants import ETHEREUM_ERC4626_SUPPLY_FUSE_MARKET_1
+from eth_utils import to_checksum_address
 from web3 import Web3
 
 from ipor_fusion import (
@@ -21,10 +22,10 @@ from ipor_fusion import (
 )
 from ipor_fusion.types import MAX_UINT256, Amount, Shares
 
-VAULT = Web3.to_checksum_address("0x62038a49f340e97593599f9e03e9d72cf777044e")
-ALPHA = Web3.to_checksum_address("0x858c4599b25a2601b929f4b6a39b54aeb4982530")
-ERC4626_VAULT = Web3.to_checksum_address("0x8edcc305e633d29bfb383872e79401c506ce9e6f")
-USDC = ERC20(Web3.to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"))
+VAULT = to_checksum_address("0x62038a49f340e97593599f9e03e9d72cf777044e")
+ALPHA = to_checksum_address("0x858c4599b25a2601b929f4b6a39b54aeb4982530")
+ERC4626_VAULT = to_checksum_address("0x8edcc305e633d29bfb383872e79401c506ce9e6f")
+USDC = ERC20(to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"))
 PINNED_BLOCK = 26645437
 
 FUSE = ERC4626SupplyFuse(

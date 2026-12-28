@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from eth_utils import to_checksum_address
 from web3 import Web3
 from web3.exceptions import Web3RPCError
 
@@ -21,7 +22,7 @@ from ipor_fusion.core.logs import (
 )
 from ipor_fusion.errors import IporFusionError, LogScanError
 
-ADDRESS = Web3.to_checksum_address("0x" + "11" * 20)
+ADDRESS = to_checksum_address("0x" + "11" * 20)
 TOPICS: list[str | list[str]] = ["0x" + "aa" * 32]
 HEAD = 1_000
 CREATED = 600

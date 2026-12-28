@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import PlasmaVault, Web3Context
 
@@ -15,7 +14,7 @@ def _view_address(web3, contract: str, signature: str, block: int) -> str:
         block_identifier=block,
     )
     (address,) = decode(["address"], raw)
-    return Web3.to_checksum_address(address)
+    return to_checksum_address(address)
 
 
 def test_advanced_euler_v2_looping_arbitrum_simulation(web3_arb, load_example):
@@ -30,9 +29,7 @@ def test_advanced_euler_v2_looping_arbitrum_simulation(web3_arb, load_example):
         == mod.ARBITRUM_USDC
     )
 
-    uniswap_factory = Web3.to_checksum_address(
-        "0x1F98431c8aD98523631AE4a59f267346ea31F984"
-    )
+    uniswap_factory = to_checksum_address("0x1F98431c8aD98523631AE4a59f267346ea31F984")
     pool_data = function_signature_to_4byte_selector(
         "getPool(address,address,uint24)"
     ) + encode(
@@ -46,7 +43,7 @@ def test_advanced_euler_v2_looping_arbitrum_simulation(web3_arb, load_example):
             block_identifier=mod.PINNED_BLOCK,
         ),
     )
-    assert Web3.to_checksum_address(pool) == mod.UNISWAP_USDC_WBTC_POOL
+    assert to_checksum_address(pool) == mod.UNISWAP_USDC_WBTC_POOL
 
     deployed_selectors = {
         mod.EULER_SUPPLY_FUSE: "enter((address,uint256,bytes1))",

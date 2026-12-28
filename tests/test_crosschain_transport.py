@@ -29,13 +29,12 @@ from _crosschain import (
     stargate_transport,
 )
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector, keccak
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from test_crosschain_encoding import (
     _packet_bytes,
     ccip_message_sent_log,
     encode_message_v1,
 )
-from web3 import Web3
 
 from ipor_fusion import SimulationRunError
 from ipor_fusion.core.contract import Call
@@ -618,8 +617,8 @@ class TestCcipTransport:
 
 CHAIN_A = ChainId(1)
 CHAIN_B = ChainId(2)
-RECEIVER = Web3.to_checksum_address("0x4444444444444444444444444444444444444444")
-SENDER = Web3.to_checksum_address("0x5555555555555555555555555555555555555555")
+RECEIVER = to_checksum_address("0x4444444444444444444444444444444444444444")
+SENDER = to_checksum_address("0x5555555555555555555555555555555555555555")
 
 
 class ScriptedTransport(CrosschainTransport):
@@ -878,9 +877,7 @@ class TestSyntheticTokenSource:
                     for call in block["calls"]:
                         value = 0
                         if len(call["input"]) == 2 + 8 + 64:  # balanceOf(address)
-                            holder = Web3.to_checksum_address(
-                                "0x" + call["input"][-40:]
-                            )
+                            holder = to_checksum_address("0x" + call["input"][-40:])
                             probe_key = (
                                 "0x"
                                 + keccak(

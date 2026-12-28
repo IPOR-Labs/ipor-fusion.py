@@ -9,8 +9,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from _validation import validate
+from eth_utils import to_checksum_address
 from test_validation import AAVE, FUSE, MORPHO, VAULT, Queue, State
-from web3 import Web3
 
 from ipor_fusion import (
     BalanceFuse,
@@ -266,8 +266,8 @@ class TestFuseWhitelistWiring:
     """`validate_vault` reads the whitelist at the snapshot's block, for the
     vault's action and balance fuses, and its issues reach the findings."""
 
-    WHITELIST = FuseWhitelist(Web3.to_checksum_address("0x" + "aa" * 20))
-    BALANCE = FuseAddress(Web3.to_checksum_address("0x" + "01".rjust(40, "0")))
+    WHITELIST = FuseWhitelist(to_checksum_address("0x" + "aa" * 20))
+    BALANCE = FuseAddress(to_checksum_address("0x" + "01".rjust(40, "0")))
 
     def _check(self) -> FuseWhitelistCheck:
         entry = WhitelistEntry(

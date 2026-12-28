@@ -19,9 +19,8 @@ from typing import Any
 
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.core.multicall import MULTICALL3_ADDRESS, Multicall3Batch
@@ -41,7 +40,7 @@ def is_aggregate3(to: str, data: bytes) -> bool:
 def decode_aggregate3(data: bytes) -> list[tuple[str, bytes]]:
     """Sub-calls ``(target, calldata)`` packed into an aggregate3 payload."""
     (calls,) = decode(["(address,bool,bytes)[]"], bytes(data[4:]))
-    return [(Web3.to_checksum_address(target), bytes(cd)) for target, _, cd in calls]
+    return [(to_checksum_address(target), bytes(cd)) for target, _, cd in calls]
 
 
 def encode_aggregate3_result(results: Sequence[tuple[bool, bytes]]) -> bytes:

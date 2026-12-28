@@ -7,8 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     EmptyCallResultError,
@@ -19,7 +18,7 @@ from ipor_fusion import (
 )
 from ipor_fusion.core.contract import Call
 
-TOKEN = Web3.to_checksum_address("0x" + "11" * 20)
+TOKEN = to_checksum_address("0x" + "11" * 20)
 
 
 def _read() -> Call[str]:

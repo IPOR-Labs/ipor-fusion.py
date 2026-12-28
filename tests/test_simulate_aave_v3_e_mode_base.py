@@ -6,8 +6,7 @@ from _simulate import assert_all_success
 from addresses import BASE_WSTETH
 from constants import ANVIL_WALLET, BASE_AAVE_V3_SUPPLY_FUSE
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -21,10 +20,10 @@ from ipor_fusion import (
 from ipor_fusion.fuses import AaveV3SupplyFuse
 from ipor_fusion.types import Amount, ChainId
 
-AAVE_POOL = Web3.to_checksum_address("0xA238Dd80C259a72e81d7e4664a9801593F98d1c5")
-ATOMIST = Web3.to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
-VAULT_ADDRESS = Web3.to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
-WSTETH_HOLDER = Web3.to_checksum_address("0xf0bb20865277aBd641a307eCe5Ee04E79073416C")
+AAVE_POOL = to_checksum_address("0xA238Dd80C259a72e81d7e4664a9801593F98d1c5")
+ATOMIST = to_checksum_address("0xF6a9bd8F6DC537675D499Ac1CA14f2c55d8b5569")
+VAULT_ADDRESS = to_checksum_address("0xc4c00d8b323f37527eeda27c87412378be9f68ec")
+WSTETH_HOLDER = to_checksum_address("0xf0bb20865277aBd641a307eCe5Ee04E79073416C")
 DEPOSIT = Amount(10**18)
 PINNED_BLOCK = 30431901
 

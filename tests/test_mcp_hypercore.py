@@ -7,7 +7,7 @@ from dataclasses import replace
 from unittest.mock import MagicMock
 
 import pytest
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.field_docs import DOCS
 from ipor_fusion.mcp.models import (
@@ -30,8 +30,8 @@ from ipor_fusion.vault_info import (
     _build_hypercore_json,
 )
 
-USDC = Web3.to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
-FUSE = Web3.to_checksum_address("0x66f605b579dbe23c552edcf480de71198f3c4cd1")
+USDC = to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
+FUSE = to_checksum_address("0x66f605b579dbe23c552edcf480de71198f3c4cd1")
 
 
 def _state(*, pending: HyperCorePendingState | None) -> HyperCoreVaultState:
@@ -77,11 +77,11 @@ PENDING = HyperCorePendingState(
     action_nonce=32,
     effect_kind=HyperCoreEffectKind.NONE,
     effect_token_index=0,
-    effect_evm_asset=Web3.to_checksum_address("0x" + "00" * 20),
+    effect_evm_asset=to_checksum_address("0x" + "00" * 20),
     timeout_at=0,
     expected_balance=0,
     last_order_l1_block=0,
-    effect_rewards_manager=Web3.to_checksum_address("0x" + "00" * 20),
+    effect_rewards_manager=to_checksum_address("0x" + "00" * 20),
     effect_rewards_update_balance_timestamp=0,
     expected_rewards_raw_sum=0,
     expected_rewards_vested_sum=0,
@@ -94,7 +94,7 @@ PENDING = HyperCorePendingState(
     l1_block_available=True,
 )
 
-REWARDS_MANAGER = Web3.to_checksum_address("0x" + "5a" * 20)
+REWARDS_MANAGER = to_checksum_address("0x" + "5a" * 20)
 
 # A Core -> EVM bridge of the underlying, bound to the rewards manager.
 BOUND = replace(

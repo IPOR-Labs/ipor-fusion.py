@@ -10,7 +10,7 @@ import pytest
 from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector as selector
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import CrosschainDiscoveryError, IporFusionError, PlasmaVault
@@ -54,15 +54,15 @@ from ipor_fusion.crosschain.fuses import (
 )
 from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId
 
-EXECUTOR = Web3.to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
-VAULT = Web3.to_checksum_address("0x0Aa75BfD30Ae2d4061FF8261453b933Ab5959991")
-REMOTE_VAULT = Web3.to_checksum_address("0x7411cb6ca68dfedf5a8d09146ee277b11ddfb578")
-USDC = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
-POOL = Web3.to_checksum_address("0xc026395860Db2d07ee33e05fE50ed7bD583189C7")
+EXECUTOR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
+VAULT = to_checksum_address("0x0Aa75BfD30Ae2d4061FF8261453b933Ab5959991")
+REMOTE_VAULT = to_checksum_address("0x7411cb6ca68dfedf5a8d09146ee277b11ddfb578")
+USDC = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+POOL = to_checksum_address("0xc026395860Db2d07ee33e05fE50ed7bD583189C7")
 FUSES = LaneFuses(
-    supply=Web3.to_checksum_address("0x1111111111111111111111111111111111111111"),
-    command=Web3.to_checksum_address("0x2222222222222222222222222222222222222222"),
-    claim=Web3.to_checksum_address("0x3333333333333333333333333333333333333333"),
+    supply=to_checksum_address("0x1111111111111111111111111111111111111111"),
+    command=to_checksum_address("0x2222222222222222222222222222222222222222"),
+    claim=to_checksum_address("0x3333333333333333333333333333333333333333"),
 )
 SPOKE = ChainId(8453)
 ROUTE = CcipRouteConfig(
@@ -539,20 +539,18 @@ class TestDiscovery:
         assert isinstance(lane, CrosschainLane)
 
 
-CCIP_EXECUTOR = Web3.to_checksum_address("0xb99ab307ce3df269b9f8763657fa128bbd38e2aa")
+CCIP_EXECUTOR = to_checksum_address("0xb99ab307ce3df269b9f8763657fa128bbd38e2aa")
 CCIP_FUSES = LaneFuses(
-    supply=Web3.to_checksum_address("0x4444444444444444444444444444444444444444"),
-    command=Web3.to_checksum_address("0x5555555555555555555555555555555555555555"),
+    supply=to_checksum_address("0x4444444444444444444444444444444444444444"),
+    command=to_checksum_address("0x5555555555555555555555555555555555555555"),
     claim=FUSES.claim,
 )
-STARGATE_FACTORY = Web3.to_checksum_address(
-    "0xb7894a9081d9060ced0b2e33714cdb075de67b9e"
-)
-CCIP_FACTORY = Web3.to_checksum_address("0xf360e8b00694c03fdc33dc2c54396fa41fabaadf")
-PROPOSER = Web3.to_checksum_address("0x4F56543f62aB0186bA390e754EFC6c0870Dc5df5")
-APPROVER = Web3.to_checksum_address("0xCeE5C4272E246A424AeDE992c987966736E0F63b")
+STARGATE_FACTORY = to_checksum_address("0xb7894a9081d9060ced0b2e33714cdb075de67b9e")
+CCIP_FACTORY = to_checksum_address("0xf360e8b00694c03fdc33dc2c54396fa41fabaadf")
+PROPOSER = to_checksum_address("0x4F56543f62aB0186bA390e754EFC6c0870Dc5df5")
+APPROVER = to_checksum_address("0xCeE5C4272E246A424AeDE992c987966736E0F63b")
 ARBITRUM = ChainId(42161)
-ARBITRUM_VAULT = Web3.to_checksum_address("0x174bfA12935AC416caA7d27397Bd4f3b15175980")
+ARBITRUM_VAULT = to_checksum_address("0x174bfA12935AC416caA7d27397Bd4f3b15175980")
 MARKET = 54
 
 

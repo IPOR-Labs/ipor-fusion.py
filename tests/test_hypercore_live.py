@@ -22,7 +22,7 @@ from typing import TypeVar
 import pytest
 from _live import hypercore_context
 from click.testing import CliRunner
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import ERC20, PlasmaVault, UnsupportedContractVersionError
@@ -63,11 +63,11 @@ from ipor_fusion.types import MarketId
 CONTRACTS = json.loads(
     (Path(__file__).parent / "fixtures" / "hypercore_official.json").read_text()
 )["contracts"]
-VAULT = Web3.to_checksum_address("0x41C46C328036FA7865d5CB15d531D7C5120f05C8")
-USDC = Web3.to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f")
+VAULT = to_checksum_address("0x41C46C328036FA7865d5CB15d531D7C5120f05C8")
+USDC = to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f")
 # the vault's alpha, which also holds shares
-SIGNER = Web3.to_checksum_address("0x3F48E1FfC0Ea0b1f908770Ec3372eA0F50dA2af2")
-PILOT_READER = Web3.to_checksum_address("0x83F54bc9eA4Dd19cb579Daa70368562C7a7534C4")
+SIGNER = to_checksum_address("0x3F48E1FfC0Ea0b1f908770Ec3372eA0F50dA2af2")
+PILOT_READER = to_checksum_address("0x83F54bc9eA4Dd19cb579Daa70368562C7a7534C4")
 LIVE_MARKET = MarketId(55)
 # The vault's other grants can change at any time: the tests name only USDC
 # (spot token 0) and this perp market.

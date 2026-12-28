@@ -9,7 +9,7 @@ from typing import TypeVar
 
 from eth_abi import decode
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.types import BlockIdentifier
 
 from ipor_fusion.core.context import Web3Context
@@ -37,7 +37,7 @@ ASSET_PRICE_SOURCE_UPDATED_TOPIC = (
 
 
 def _addr(value: str) -> ChecksumAddress:
-    return Web3.to_checksum_address(value)
+    return to_checksum_address(value)
 
 
 class _Erc4626Feed(ContractWrapper):

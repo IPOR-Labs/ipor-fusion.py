@@ -39,7 +39,7 @@ from _foundry import (
 )
 from eth_abi import decode
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -81,8 +81,8 @@ ARBITRUM_BLOCK = 509_772_283
 HYPEREVM_BLOCK = 47_131_895
 ARBITRUM_SELECTOR = 4949039107694359620
 HYPEREVM_SELECTOR = 2442541497099098535
-ARBITRUM_ROUTER = Web3.to_checksum_address("0x141fa059441E0ca23ce184B6A78bafD2A517DdE8")
-HYPEREVM_ROUTER = Web3.to_checksum_address("0x13b3332b66389B1467CA6eBd6fa79775CCeF65ec")
+ARBITRUM_ROUTER = to_checksum_address("0x141fa059441E0ca23ce184B6A78bafD2A517DdE8")
+HYPEREVM_ROUTER = to_checksum_address("0x13b3332b66389B1467CA6eBd6fa79775CCeF65ec")
 
 #: The source pair's route policy. Commands carry 2.4 M, which keeps a delivery
 #: (message gas + about 365 k) inside HyperEVM's 3 M small block; a DEPOSIT's
@@ -94,53 +94,47 @@ TOKEN_GAS_LIMIT = 1_000_000
 TICKET_GAS_LIMIT = 7_000_000
 #: The per-message fee caps of the deployed routes, Arbitrum then HyperEVM.
 ROUTE_MAX_FEES = (10**16, 10**18)
-ARBITRUM_FUSION_FACTORY = Web3.to_checksum_address(
+ARBITRUM_FUSION_FACTORY = to_checksum_address(
     "0x134fCAce7a2C7Ef3dF2479B62f03ddabAEa922d5"
 )
-HYPEREVM_FUSION_FACTORY = Web3.to_checksum_address(
+HYPEREVM_FUSION_FACTORY = to_checksum_address(
     "0x6bBc827F34b4e862d15215ABd4AC0E3886181665"
 )
 # The executor asset equals the vault underlying, so this source cancels in the
 # conversion ratio. Lifecycle assertions remain HTEST-denominated, never USD.
-ARBITRUM_WBTC_USD_FEED = Web3.to_checksum_address(
+ARBITRUM_WBTC_USD_FEED = to_checksum_address(
     "0xd0C7101eACbB49F3deCcCc166d238410D6D46d57"
 )
-HYPEREVM_ONE_VALUE_FEED = Web3.to_checksum_address(
+HYPEREVM_ONE_VALUE_FEED = to_checksum_address(
     "0xb00121888530a090a124913bBdBc39c68F804904"
 )
-OWNER = Web3.to_checksum_address("0x3F48E1FfC0Ea0b1f908770Ec3372eA0F50dA2af2")
-RESCUE_GUARDIAN = Web3.to_checksum_address("0x0000000000000000000000000000000000000B22")
-BALANCE_PROPOSER = Web3.to_checksum_address(
-    "0x0000000000000000000000000000000000000A33"
-)
-BALANCE_APPROVER = Web3.to_checksum_address(
-    "0x0000000000000000000000000000000000000B44"
-)
-ZERO_ADDRESS = Web3.to_checksum_address("0x0000000000000000000000000000000000000000")
-SIMULATED_DEPLOYER = Web3.to_checksum_address(
-    "0x000000000000000000000000000000000000D00D"
-)
+OWNER = to_checksum_address("0x3F48E1FfC0Ea0b1f908770Ec3372eA0F50dA2af2")
+RESCUE_GUARDIAN = to_checksum_address("0x0000000000000000000000000000000000000B22")
+BALANCE_PROPOSER = to_checksum_address("0x0000000000000000000000000000000000000A33")
+BALANCE_APPROVER = to_checksum_address("0x0000000000000000000000000000000000000B44")
+ZERO_ADDRESS = to_checksum_address("0x0000000000000000000000000000000000000000")
+SIMULATED_DEPLOYER = to_checksum_address("0x000000000000000000000000000000000000D00D")
 
 ASSETS = {
     "HTEST": (
-        Web3.to_checksum_address("0x8c3f237ae7d31Bc141f321892B7f23c663243B43"),
-        Web3.to_checksum_address("0x78B79a86F74374C59354f37EF7B92aF38AbB2438"),
+        to_checksum_address("0x8c3f237ae7d31Bc141f321892B7f23c663243B43"),
+        to_checksum_address("0x78B79a86F74374C59354f37EF7B92aF38AbB2438"),
     ),
     "qWHYPE": (
-        Web3.to_checksum_address("0x30E12aFF2ce43d8C286d4702EB833A22d8405816"),
-        Web3.to_checksum_address("0x30E12aFF2ce43d8C286d4702EB833A22d8405816"),
+        to_checksum_address("0x30E12aFF2ce43d8C286d4702EB833A22d8405816"),
+        to_checksum_address("0x30E12aFF2ce43d8C286d4702EB833A22d8405816"),
     ),
     "CCIP-BnM": (
-        Web3.to_checksum_address("0x69D7121d9e444ECFfBC92fA9B9cf3B42264778cd"),
-        Web3.to_checksum_address("0xECFF67559c0583027A5fbd85136E33bC4D66eeA0"),
+        to_checksum_address("0x69D7121d9e444ECFfBC92fA9B9cf3B42264778cd"),
+        to_checksum_address("0xECFF67559c0583027A5fbd85136E33bC4D66eeA0"),
     ),
     "TEST": (
-        Web3.to_checksum_address("0x00d88A4c69B90b9dCb4AF59A90Ae4bCb2ba191EA"),
-        Web3.to_checksum_address("0x6C46eFABF37a6705286Aa5D792664a98200a5Ca5"),
+        to_checksum_address("0x00d88A4c69B90b9dCb4AF59A90Ae4bCb2ba191EA"),
+        to_checksum_address("0x6C46eFABF37a6705286Aa5D792664a98200a5Ca5"),
     ),
     "TESTTR": (
-        Web3.to_checksum_address("0x83cB78b9009d48C57F29A453dd5bc774b1545682"),
-        Web3.to_checksum_address("0x3DAc7a0294B6399468F908A7bB2B0c7f15ae71A6"),
+        to_checksum_address("0x83cB78b9009d48C57F29A453dd5bc774b1545682"),
+        to_checksum_address("0x3DAc7a0294B6399468F908A7bB2B0c7f15ae71A6"),
     ),
 }
 
@@ -219,7 +213,7 @@ class RehearsalAsset:
 
     @property
     def asset_id(self) -> bytes:
-        return bytes(Web3.keccak(text=self.symbol))
+        return bytes(keccak(text=self.symbol))
 
     @property
     def deposit_amount(self) -> Amount:
@@ -239,16 +233,16 @@ HTEST = RehearsalAsset(
 USDC = RehearsalAsset(
     "USDC",
     (
-        Web3.to_checksum_address("0xaf88d065e77c8cC2239327C5EDb3A432268e5831"),
-        Web3.to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f"),
+        to_checksum_address("0xaf88d065e77c8cC2239327C5EDb3A432268e5831"),
+        to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f"),
     ),
     6,
     # Same timestamp on both chains (2026-10-01): Chainlink feeds and the
     # USDC token lanes as the source generation's rehearsal sees them.
     (510_648_595, 47_375_011),
     (
-        Web3.to_checksum_address("0x50834F3163758fcC1Df9973b6e91f0F0F0434aD3"),
-        Web3.to_checksum_address("0xA0Adc43ce7AfE3EE7d7eac3C994E178D0620223B"),
+        to_checksum_address("0x50834F3163758fcC1Df9973b6e91f0F0F0434aD3"),
+        to_checksum_address("0xA0Adc43ce7AfE3EE7d7eac3C994E178D0620223B"),
     ),
 )
 REHEARSAL_ASSETS = (HTEST, USDC)
@@ -307,9 +301,7 @@ def test_simulate_contract_creation(web3_arb):
 
 def test_compile_and_deploy_crosschain_fuses(web3_arb):
     artifacts = _compile_crosschain_contracts()
-    market_id = int.from_bytes(
-        Web3.keccak(text="IPOR_FUSION_CROSSCHAIN_HTEST_V1"), "big"
-    )
+    market_id = int.from_bytes(keccak(text="IPOR_FUSION_CROSSCHAIN_HTEST_V1"), "big")
     simulator = VaultSimulator(
         web3_arb,
         alpha=SIMULATED_DEPLOYER,
@@ -325,8 +317,8 @@ def test_compile_and_deploy_crosschain_fuses(web3_arb):
         )
         for nonce, contract in enumerate(FUSE_CONTRACTS)
     }
-    market_id_call = bytes(Web3.keccak(text="MARKET_ID()")[:4])
-    version_call = bytes(Web3.keccak(text="VERSION()")[:4])
+    market_id_call = bytes(keccak(text="MARKET_ID()")[:4])
+    version_call = bytes(keccak(text="VERSION()")[:4])
     market_ids = {
         contract: simulator.observe(
             Call[int](to=address, data=market_id_call, output_types=["uint256"]),
@@ -340,7 +332,7 @@ def test_compile_and_deploy_crosschain_fuses(web3_arb):
                 to=address,
                 data=version_call,
                 output_types=["address"],
-                decoder=Web3.to_checksum_address,
+                decoder=to_checksum_address,
             ),
             label=f"version_{contract.name}",
         )
@@ -495,7 +487,7 @@ def _configure_source_factory(
         from_=OWNER,
         label="execute_dispatcher_deployment_gas_limit",
     )
-    return bytes(Web3.keccak(executor_code))
+    return bytes(keccak(executor_code))
 
 
 def _source_route(peer_selector: int, max_fee: int) -> CcipRouteConfig:
@@ -651,7 +643,7 @@ def _require_token_lanes(web3_arb, web3_hyperevm, asset: RehearsalAsset) -> None
 def _feed_read(ctx, address, signature, output_types):
     return Call(
         to=address,
-        data=bytes(Web3.keccak(text=signature)[:4]),
+        data=bytes(keccak(text=signature)[:4]),
         output_types=output_types,
     ).call(ctx)
 
@@ -913,7 +905,7 @@ def test_simulate_usdc_cctp_fee_in_both_directions(
         sent=_ccip_message(transfers[1]).token_transfer[0].amount,
         received=transfers[1].token_amount,
     )
-    below_minimum_topic = Web3.keccak(
+    below_minimum_topic = keccak(
         text="ReturnBelowMinimumCredited(uint256,bytes32,uint256,uint256)"
     )
     below_minimum = [
@@ -1080,7 +1072,7 @@ def _prepare_asset_run(
     hub_instance = hub_clone.call(arb_ctx)
     spoke_instance = spoke_clone.call(hyper_ctx)
 
-    user_salt = Web3.keccak(text="ipor-fusion.py Arbitrum HyperEVM full lifecycle")
+    user_salt = keccak(text="ipor-fusion.py Arbitrum HyperEVM full lifecycle")
     simulator = CrosschainSimulator(transport or _asset_transport(asset))
     hub = simulator.add_chain(
         ARBITRUM,
@@ -1362,12 +1354,12 @@ def test_hyperevm_one_value_feed_is_ready(web3_hyperevm):
     ctx = _ctx(web3_hyperevm, HYPEREVM, HYPEREVM_BLOCK)
     decimals = Call(
         to=HYPEREVM_ONE_VALUE_FEED,
-        data=bytes(Web3.keccak(text="decimals()")[:4]),
+        data=bytes(keccak(text="decimals()")[:4]),
         output_types=["uint8"],
     )
     latest_round_data = Call(
         to=HYPEREVM_ONE_VALUE_FEED,
-        data=bytes(Web3.keccak(text="latestRoundData()")[:4]),
+        data=bytes(keccak(text="latestRoundData()")[:4]),
         output_types=["uint80", "int256", "uint256", "uint256", "uint80"],
     )
 
