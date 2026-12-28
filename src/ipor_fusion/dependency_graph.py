@@ -125,14 +125,16 @@ def compute_update_reach(
     When ``updateMarketsBalances(market)`` is called on-chain, the contract
     refreshes *market* itself **and** every market reachable by following
     dependency edges.  This function returns that full reachable set
-    (excluding the root market itself).
+    (excluding the root market itself).  Market 0 is no market to the contract:
+    it neither refreshes it nor follows its edges.
     """
     result: dict[MarketId, set[MarketId]] = {}
-    for root in graph:
+    edges = {m: [d for d in deps if d != 0] for m, deps in graph.items() if m != 0}
+    for root in edges:
         reachable: set[MarketId] = set()
         stack = [root]
         while stack:
-            for dep in graph.get(stack.pop(), []):
+            for dep in edges.get(stack.pop(), []):
                 if dep not in reachable:
                     reachable.add(dep)
                     stack.append(dep)

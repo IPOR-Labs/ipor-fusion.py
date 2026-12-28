@@ -82,6 +82,10 @@ class TestComputeUpdateReach:
             ({1: [2], 2: [3], 3: [1, 7]}, {1: {2, 3, 7}, 2: {1, 3, 7}, 3: {1, 2, 7}}),
             ({1: [1]}, {}),
             ({1: [1, 2, 2]}, {1: {2}}),
+            # The contract drops market 0 wherever it stands.
+            ({1: [0], 0: [7]}, {}),
+            ({1: [0, 2], 0: [7]}, {1: {2}}),
+            ({0: [1], 1: [2]}, {1: {2}}),
         ],
     )
     def test_cycles_reach_as_far_as_the_contract_goes(self, graph, expected):
@@ -89,13 +93,14 @@ class TestComputeUpdateReach:
 
     @given(
         st.dictionaries(
-            st.integers(1, 7), st.lists(st.integers(1, 8), max_size=4), max_size=7
+            st.integers(0, 7), st.lists(st.integers(0, 8), max_size=4), max_size=8
         )
     )
     def test_reach_is_the_transitive_closure(self, graph):
-        """A market reaches exactly the others that some path of edges ends in."""
+        """A market reaches exactly the others that some path of edges ends in,
+        no path leading through market 0."""
         nodes = range(1, 9)
-        path = {(a, b) for a, deps in graph.items() for b in deps}
+        path = {(a, b) for a, deps in graph.items() for b in deps if a and b}
         for via in nodes:
             path |= {
                 (a, b)
