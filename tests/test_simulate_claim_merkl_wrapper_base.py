@@ -34,7 +34,12 @@ from dataclasses import dataclass
 from _simulate import address_substrate, assert_all_success
 from constants import BASE_MERKL_CLAIM_WRAPPER_FUSE
 from eth_abi import decode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    keccak,
+    to_checksum_address,
+    to_hex,
+)
 from web3 import Web3
 
 from ipor_fusion import (
@@ -53,18 +58,16 @@ from ipor_fusion.types import ChainId
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-VAULT_ADDRESS = Web3.to_checksum_address("0xe883426B4fc84A7f5cc86415CAbBef43E73a4CC8")
-ALPHA_ADDRESS = Web3.to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
+VAULT_ADDRESS = to_checksum_address("0xe883426B4fc84A7f5cc86415CAbBef43E73a4CC8")
+ALPHA_ADDRESS = to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
 # On-chain holder of FUSE_MANAGER_ROLE (300) — only used by the zero-delta
 # test to grant an extra substrate; the claim itself needs no governance.
-FUSE_MANAGER_HOLDER = Web3.to_checksum_address(
-    "0xd556a9FA4dd83aDE79B89f4A431c57169D00D4a6"
-)
+FUSE_MANAGER_HOLDER = to_checksum_address("0xd556a9FA4dd83aDE79B89f4A431c57169D00D4a6")
 # Claimed wrapper token (aBascbETH wrapper) that self-unwraps on transfer.
-WRAPPER = Web3.to_checksum_address("0xa1A67b55a88ab8Dcc86B765C1Cd85887e24ad7AA")
+WRAPPER = to_checksum_address("0xa1A67b55a88ab8Dcc86B765C1Cd85887e24ad7AA")
 # Token actually received by the vault after the wrapper unwraps: aBascbETH,
 # the Aave Base cbETH aToken (REBASING). Shares its symbol with WRAPPER above.
-A_BAS_CB_ETH = Web3.to_checksum_address("0xcf3D55c10DB69f28fD1A75Bd73f3D8A2d9c595ad")
+A_BAS_CB_ETH = to_checksum_address("0xcf3D55c10DB69f28fD1A75Bd73f3D8A2d9c595ad")
 
 # One block before the real production claim tx (see module docstring).
 PINNED_BLOCK = 49185302
@@ -82,11 +85,11 @@ REBASE_TOLERANCE_WEI = 2
 CLAIM_REWARDS_SELECTOR = function_signature_to_4byte_selector(
     "claimRewards((address,bytes)[])"
 )
-REWARDS_CLAIMED_TOPIC = Web3.keccak(
-    text="MerklClaimWrapperFuseRewardsClaimed(address,address,uint256,address)"
-).to_0x_hex()
+REWARDS_CLAIMED_TOPIC = to_hex(
+    keccak(text="MerklClaimWrapperFuseRewardsClaimed(address,address,uint256,address)")
+)
 UNSUPPORTED_TOKEN_SELECTOR = bytes(
-    Web3.keccak(text="MerklClaimWrapperFuseUnsupportedReceivedToken(address)")[:4]
+    keccak(text="MerklClaimWrapperFuseUnsupportedReceivedToken(address)")[:4]
 ).hex()
 
 # Merkle proof for (vault, WRAPPER, CLAIM_AMOUNT) — from the real claim tx

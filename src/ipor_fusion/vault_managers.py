@@ -7,8 +7,9 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from eth_abi.exceptions import DecodingError
+from eth_typing import ChecksumAddress
 from web3.exceptions import ContractLogicError
-from web3.types import ChecksumAddress, Timestamp
+from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import (

@@ -27,7 +27,7 @@ from _guide import guide_address
 from _simulate import address_substrate, assert_all_success
 from addresses import BASE_USDC
 from constants import ANVIL_WALLET, BASE_AAVE_V3_SUPPLY_FUSE
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -47,12 +47,10 @@ log = logging.getLogger(__name__)
 
 # --- deployed BASE addresses (known) ----------------------------------------
 
-BASE_FUSION_FACTORY = Web3.to_checksum_address(
-    "0x1455717668fA96534f675856347A973fA907e922"
-)
+BASE_FUSION_FACTORY = to_checksum_address("0x1455717668fA96534f675856347A973fA907e922")
 # Address we control as the vault's initial owner in the simulation. Any address
 # works since validation=False lets us impersonate it.
-OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+OWNER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 
 AAVE_MARKET = IporFusionMarkets.AAVE_V3
 ONE_YEAR_SECONDS = 365 * 24 * 3600
@@ -104,7 +102,7 @@ def _clone_args() -> dict:
         pytest.param(
             PINNED_BLOCK,
             BASE_AAVE_V3_SUPPLY_FUSE,
-            Web3.to_checksum_address(BASE_AAVE_V3_BALANCE_FUSE),
+            to_checksum_address(BASE_AAVE_V3_BALANCE_FUSE),
             id="live_vault_pair",
         ),
         pytest.param(
@@ -118,7 +116,7 @@ def _clone_args() -> dict:
 def test_simulate_vault_from_scratch_supply_aave_v3(
     web3_base, block, supply_fuse, balance_fuse
 ):
-    whale = Web3.to_checksum_address(BASE_USDC_WHALE)
+    whale = to_checksum_address(BASE_USDC_WHALE)
 
     ctx = Web3Context(web3=web3_base, chain_id=ChainId(8453), signer=OWNER).at_block(
         block

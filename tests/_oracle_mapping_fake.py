@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Generic, TypedDict, TypeVar
 
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.types import Price
 
@@ -14,7 +14,7 @@ T = TypeVar("T")
 
 
 def addr(n: int) -> str:
-    return Web3.to_checksum_address(f"0x{n:040x}")
+    return to_checksum_address(f"0x{n:040x}")
 
 
 class Feed(TypedDict, total=False):

@@ -16,7 +16,7 @@ from constants import (
     ETHEREUM_AAVE_V3_BORROW_FUSE,
     ETHEREUM_AAVE_V3_SUPPLY_FUSE,
 )
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -38,9 +38,9 @@ from ipor_fusion.types import ChainId, Period
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-VAULT_ADDRESS = Web3.to_checksum_address("0x1fdf5dc3F915Cb40E0AD5690DE51E3cB464d1BAD")
-ATOMIST = Web3.to_checksum_address("0x46B48240f61C831B85fCf4c198C98028Ab8EE68d")
-WBTC_HOLDER = Web3.to_checksum_address("0xE940ae8cF59fE2709BBc572CBAD2633fB45Abf46")
+VAULT_ADDRESS = to_checksum_address("0x1fdf5dc3F915Cb40E0AD5690DE51E3cB464d1BAD")
+ATOMIST = to_checksum_address("0x46B48240f61C831B85fCf4c198C98028Ab8EE68d")
+WBTC_HOLDER = to_checksum_address("0xE940ae8cF59fE2709BBc572CBAD2633fB45Abf46")
 PINNED_BLOCK = (
     22616438  # mirrors anvil.reset_fork(...) in test_borrow_aave_v3_mainnet.py
 )
@@ -148,15 +148,9 @@ def test_simulate_borrow_aave_v3(web3_eth):
 # Multi-block (move_time +60s before ERC4626 withdraw)
 # ─────────────────────────────────────────────────────────────────────────
 
-ERC4626_FUSE_ADDRESS = Web3.to_checksum_address(
-    "0x970b4f5522685D4826eceb0377B3DdBF12836dFd"
-)
-WETH_VAULT_ADDRESS = Web3.to_checksum_address(
-    "0x9824dCdac89F208Bf8b5Cb5C4Dc41F04a0878607"
-)
-WETH_VAULT_ATOMIST = Web3.to_checksum_address(
-    "0xf2C6a2225BE9829eD77263b032E3D92C52aE6694"
-)
+ERC4626_FUSE_ADDRESS = to_checksum_address("0x970b4f5522685D4826eceb0377B3DdBF12836dFd")
+WETH_VAULT_ADDRESS = to_checksum_address("0x9824dCdac89F208Bf8b5Cb5C4Dc41F04a0878607")
+WETH_VAULT_ATOMIST = to_checksum_address("0xf2C6a2225BE9829eD77263b032E3D92C52aE6694")
 PINNED_BLOCK_DEPOSIT = 22687555  # mirrors anvil.reset_fork(...) in the original test
 
 

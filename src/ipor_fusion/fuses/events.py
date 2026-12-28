@@ -4,7 +4,7 @@ from typing import Protocol, TypeVar
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 from web3.types import TxReceipt
 
 from ipor_fusion.core.logs import RawLog
@@ -19,7 +19,7 @@ def extract_events(
     abi_types: list[str],
     dataclass_type: Callable[..., T],
 ) -> list[T]:
-    sig_hash = Web3.keccak(text=event_signature)
+    sig_hash = keccak(text=event_signature)
     events: list[T] = []
     for log in receipt["logs"]:
         if log["topics"][0] == sig_hash:
@@ -27,7 +27,7 @@ def extract_events(
             events.append(
                 dataclass_type(
                     *(
-                        Web3.to_checksum_address(value) if abi == "address" else value
+                        to_checksum_address(value) if abi == "address" else value
                         for abi, value in zip(abi_types, decoded, strict=True)
                     )
                 )
@@ -40,7 +40,7 @@ def abi_value(abi_type: str, value: object) -> int | bool | bytes | ChecksumAddr
     decodes to: an address checksummed, a ``uintN`` / ``intN`` an int, a
     ``bool`` a bool, a ``bytesN`` bytes. Anything else raises ``TypeError``."""
     if abi_type == "address" and isinstance(value, str):
-        return Web3.to_checksum_address(value)
+        return to_checksum_address(value)
     if abi_type == "bool" and isinstance(value, bool):
         return value
     if (
@@ -166,7 +166,7 @@ def decode_event_log(
     if not isinstance(address, str | bytes):
         raise error(f"{spec.name}: emitter")
     try:
-        emitter = Web3.to_checksum_address(address)
+        emitter = to_checksum_address(address)
     except ValueError as exc:
         raise error(f"{spec.name}: emitter") from exc
     return classes[spec.name](

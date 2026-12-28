@@ -24,6 +24,7 @@ from constants import (
 )
 from eth_abi.abi import encode
 from eth_typing import ChecksumAddress
+from eth_utils import keccak, to_checksum_address, to_hex
 from web3 import Web3
 
 from ipor_fusion import (
@@ -47,13 +48,13 @@ from ipor_fusion.types import MAX_UINT256, Amount, ChainId, MarketId
 
 PINNED_BLOCK = 26_348_000  # after the last of the four fuses was deployed
 
-FACTORY = Web3.to_checksum_address("0xcd05909C4A1F8E501e4ED554cEF4Ed5E48D9b852")
-COMET = Web3.to_checksum_address("0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C")
-COMET_REWARDS = Web3.to_checksum_address("0x561e8E1E7EB56f558922C198A3C228545093f32d")
+FACTORY = to_checksum_address("0xcd05909C4A1F8E501e4ED554cEF4Ed5E48D9b852")
+COMET = to_checksum_address("0x207158a267CBD2598BB3d611D8CBdEE2709F2F8C")
+COMET_REWARDS = to_checksum_address("0x561e8E1E7EB56f558922C198A3C228545093f32d")
 # Governor of both the Comet and its CometRewards.
-GOVERNOR = Web3.to_checksum_address("0x4f05f11CA5De8946958d58aD765f16755f23b113")
-COMP = Web3.to_checksum_address("0xc00e94Cb662C3520282E6f5717214004A7f26888")
-OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+GOVERNOR = to_checksum_address("0x4f05f11CA5De8946958d58aD765f16755f23b113")
+COMP = to_checksum_address("0xc00e94Cb662C3520282E6f5717214004A7f26888")
+OWNER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 
 MARKET = IporFusionMarkets.COMPOUND_V3_INSTITUTIONAL_USDC
 ERC20_MARKET = IporFusionMarkets.ERC20_VAULT_BALANCE
@@ -125,9 +126,9 @@ class _Vault:
 
 
 def _user_basic_key(account: ChecksumAddress) -> str:
-    return Web3.keccak(
-        encode(["address", "uint256"], [account, COMET_USER_BASIC_SLOT])
-    ).to_0x_hex()
+    return to_hex(
+        keccak(encode(["address", "uint256"], [account, COMET_USER_BASIC_SLOT]))
+    )
 
 
 def _granted(*tokens: ChecksumAddress) -> list[bytes]:
@@ -211,7 +212,7 @@ def _clone_borrowing_vault(web3: Web3) -> _Vault:
 
 
 def _revert_selector(signature: str) -> str:
-    return bytes(Web3.keccak(text=signature)[:4]).hex()
+    return bytes(keccak(text=signature)[:4]).hex()
 
 
 @pytest.mark.parametrize(
@@ -227,13 +228,13 @@ def test_deployed_fuse_is_bound_to_market_57_and_its_comet(
 ):
     ctx = Web3Context(web3=web3_eth, chain_id=ChainId(1)).at_block(PINNED_BLOCK)
     assert _Fuse(fuse).market_id().call(ctx) == market
-    assert Web3.to_checksum_address(_Fuse(fuse).comet().call(ctx)) == COMET
+    assert to_checksum_address(_Fuse(fuse).comet().call(ctx)) == COMET
 
 
 def test_deployed_claim_fuse_is_bound_to_the_market_rewards(web3_eth):
     ctx = Web3Context(web3=web3_eth, chain_id=ChainId(1)).at_block(PINNED_BLOCK)
     bound = _Fuse(CLAIM.address).comet_rewards().call(ctx)
-    assert Web3.to_checksum_address(bound) == COMET_REWARDS
+    assert to_checksum_address(bound) == COMET_REWARDS
 
 
 def test_simulate_supply_and_withdraw_usdc_with_nav_at_each_step(web3_eth):

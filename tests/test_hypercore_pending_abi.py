@@ -14,9 +14,9 @@ from __future__ import annotations
 import pytest
 from eth_abi import encode
 from eth_abi.exceptions import DecodingError
+from eth_utils import to_checksum_address
 from hypothesis import given
 from hypothesis import strategies as st
-from web3 import Web3
 
 from ipor_fusion.hypercore import HyperCorePendingReader, HyperCorePendingState
 from ipor_fusion.types import ZERO_ADDRESS
@@ -55,7 +55,7 @@ _FIELDS: list[tuple[str | None, str]] = [
     ("current_timestamp", "uint64"),
     ("l1_block_available", "bool"),
 ]
-_READER = Web3.to_checksum_address("0x" + "43" * 20)
+_READER = to_checksum_address("0x" + "43" * 20)
 
 
 def _word(solidity_type: str, value: object) -> bytes:
@@ -76,7 +76,7 @@ def _strategy(solidity_type: str) -> st.SearchStrategy[object]:
         return st.binary(min_size=32, max_size=32)
     if solidity_type == "address":
         return st.binary(min_size=20, max_size=20).map(
-            lambda raw: Web3.to_checksum_address("0x" + raw.hex())
+            lambda raw: to_checksum_address("0x" + raw.hex())
         )
     if solidity_type == "bool":
         return st.booleans()
@@ -111,7 +111,7 @@ def _extreme(solidity_type: str, *, high: bool) -> object:
     if solidity_type == "bytes32":
         return (b"\xff" if high else b"\x00") * 32
     if solidity_type == "address":
-        return Web3.to_checksum_address("0x" + ("ff" if high else "00") * 20)
+        return to_checksum_address("0x" + ("ff" if high else "00") * 20)
     if solidity_type == "bool":
         return high
     return (1 << int(solidity_type.removeprefix("uint"))) - 1 if high else 0

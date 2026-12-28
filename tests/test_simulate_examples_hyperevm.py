@@ -24,6 +24,7 @@ from _hypercore_model import HyperCoreSimulationModel, market55_model
 from _hypercore_shadow import compile_hypercore_shadow_runtimes
 from _live import archive_context, unavailable
 from eth_typing import ChecksumAddress
+from eth_utils import to_checksum_address
 from web3 import Web3
 
 from ipor_fusion import StateOverrideProvider, is_simulate_v1_supported
@@ -108,7 +109,7 @@ def test_hypercore_example_core_leg_on_redirected_precompiles(hyper_web3, load_e
         if item
     )
     addresses = {
-        name: Web3.to_checksum_address(address)
+        name: to_checksum_address(address)
         for name, address in OFFICIAL["contracts"].items()
     }
     runtimes = compile_hypercore_shadow_runtimes(

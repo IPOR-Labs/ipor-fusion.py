@@ -7,8 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.crosschain import (
     ActiveCommand,
@@ -30,10 +29,10 @@ from ipor_fusion.crosschain import (
     TrackedVaultPricing,
 )
 
-ADDR = Web3.to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
-VAULT = Web3.to_checksum_address("0x0Aa75BfD30Ae2d4061FF8261453b933Ab5959991")
-PEER = Web3.to_checksum_address("0x" + "11" * 20)
-POOL = Web3.to_checksum_address("0xc026395860Db2d07ee33e05fE50ed7bD583189C7")
+ADDR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
+VAULT = to_checksum_address("0x0Aa75BfD30Ae2d4061FF8261453b933Ab5959991")
+PEER = to_checksum_address("0x" + "11" * 20)
+POOL = to_checksum_address("0xc026395860Db2d07ee33e05fE50ed7bD583189C7")
 ASSET_ID = b"\xd6" + b"\x00" * 31
 
 

@@ -5,8 +5,11 @@ from unittest.mock import MagicMock
 import pytest
 from _multicall import multicall_aware, sequenced
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    is_checksum_address,
+    to_checksum_address,
+)
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.errors import MorphoMarketNotFoundError, UnsupportedChainError
@@ -38,12 +41,12 @@ from ipor_fusion.readers.uniswap_v3 import UniswapV3Position, UniswapV3Reader
 from ipor_fusion.types import Amount
 
 # Deterministic test addresses
-CONTRACT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-USER_ADDR = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-TOKEN_A = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
-TOKEN_B = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
-ORACLE = Web3.to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
-IRM = Web3.to_checksum_address("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
+CONTRACT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+USER_ADDR = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+TOKEN_A = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+TOKEN_B = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+ORACLE = to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
+IRM = to_checksum_address("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
 
 MARKET_ID = "a" * 64
 
@@ -155,12 +158,10 @@ class TestAaveV3Reader:
 
 
 class TestAaveV3ReaderReserveTokens:
-    A_TOKEN = Web3.to_checksum_address("0x1010101010101010101010101010101010101010")
-    STABLE_DEBT = Web3.to_checksum_address("0x2020202020202020202020202020202020202020")
-    VARIABLE_DEBT = Web3.to_checksum_address(
-        "0x3030303030303030303030303030303030303030"
-    )
-    IR_STRATEGY = Web3.to_checksum_address("0x4040404040404040404040404040404040404040")
+    A_TOKEN = to_checksum_address("0x1010101010101010101010101010101010101010")
+    STABLE_DEBT = to_checksum_address("0x2020202020202020202020202020202020202020")
+    VARIABLE_DEBT = to_checksum_address("0x3030303030303030303030303030303030303030")
+    IR_STRATEGY = to_checksum_address("0x4040404040404040404040404040404040404040")
 
     def _encode_reserve_data(self) -> bytes:
         return encode(
@@ -213,12 +214,10 @@ class TestAaveV3ReaderReserveTokens:
 
 
 class TestAaveV3ReaderPositionBreakdown:
-    A_TOKEN = Web3.to_checksum_address("0x1010101010101010101010101010101010101010")
-    STABLE_DEBT = Web3.to_checksum_address("0x2020202020202020202020202020202020202020")
-    VARIABLE_DEBT = Web3.to_checksum_address(
-        "0x3030303030303030303030303030303030303030"
-    )
-    ZERO = Web3.to_checksum_address("0x0000000000000000000000000000000000000000")
+    A_TOKEN = to_checksum_address("0x1010101010101010101010101010101010101010")
+    STABLE_DEBT = to_checksum_address("0x2020202020202020202020202020202020202020")
+    VARIABLE_DEBT = to_checksum_address("0x3030303030303030303030303030303030303030")
+    ZERO = to_checksum_address("0x0000000000000000000000000000000000000000")
 
     @staticmethod
     def _reserve_data(stable_debt_token, a_token, variable_debt_token) -> bytes:
@@ -252,7 +251,7 @@ class TestAaveV3ReaderPositionBreakdown:
                 a_token,
                 stable_debt_token,
                 variable_debt_token,
-                Web3.to_checksum_address("0x" + "44" * 20),
+                to_checksum_address("0x" + "44" * 20),
                 0,
                 0,
                 0,
@@ -312,14 +311,14 @@ class TestAaveV3ReaderPositionBreakdown:
         """Reserve tokens for every asset, then every balance: two eth_calls. An
         asset whose reserve data or a balance fails is None, the rest stand."""
         reader, ctx = _make_reader(AaveV3Reader)
-        broken_a_token = Web3.to_checksum_address("0x" + "55" * 20)
+        broken_a_token = to_checksum_address("0x" + "55" * 20)
         reserve = function_signature_to_4byte_selector("getReserveData(address)")
         balance_of = function_signature_to_4byte_selector("balanceOf(address)")
         balances = {self.A_TOKEN: 7, self.VARIABLE_DEBT: 3}
 
         def handler(to: str, data: bytes) -> bytes:
             if data[:4] == reserve:
-                asset = Web3.to_checksum_address(data[16:36])
+                asset = to_checksum_address(data[16:36])
                 if asset == TOKEN_A:
                     return self._reserve_data(
                         self.ZERO, self.A_TOKEN, self.VARIABLE_DEBT
@@ -350,8 +349,8 @@ class TestAaveV3ReaderPositionBreakdown:
 
 
 class TestAaveV3FuseReaderPool:
-    PROVIDER = Web3.to_checksum_address("0x3030303030303030303030303030303030303030")
-    POOL = Web3.to_checksum_address("0x4040404040404040404040404040404040404040")
+    PROVIDER = to_checksum_address("0x3030303030303030303030303030303030303030")
+    POOL = to_checksum_address("0x4040404040404040404040404040404040404040")
 
     def test_pool_reads_provider_from_fuse_then_pool_from_provider(self):
         reader, ctx = _make_reader(AaveV3FuseReader)
@@ -383,7 +382,7 @@ class TestEulerV2VaultReader:
         reader, ctx = _make_reader(EulerV2VaultReader)
         call = reader.debt_of(USER_ADDR)
         (account,) = self._args(call, "debtOf(address)", ["address"])
-        assert Web3.to_checksum_address(account) == USER_ADDR
+        assert to_checksum_address(account) == USER_ADDR
         ctx.call.return_value = encode(["uint256"], [1_234_567])
 
         assert call.call(ctx) == 1_234_567
@@ -394,7 +393,7 @@ class TestEulerV2VaultReader:
         account, liquidation = self._args(
             call, "accountLiquidityFull(address,bool)", ["address", "bool"]
         )
-        assert Web3.to_checksum_address(account) == USER_ADDR
+        assert to_checksum_address(account) == USER_ADDR
         assert liquidation is True
         ctx.call.return_value = encode(
             ["address[]", "uint256[]", "uint256"],
@@ -424,7 +423,7 @@ class TestEulerV2VaultReader:
         reader, ctx = _make_reader(EulerV2VaultReader)
         call = reader.ltv_liquidation(TOKEN_A)
         (collateral,) = self._args(call, "LTVLiquidation(address)", ["address"])
-        assert Web3.to_checksum_address(collateral) == TOKEN_A
+        assert to_checksum_address(collateral) == TOKEN_A
         ctx.call.return_value = encode(["uint16"], [9_700])
 
         assert call.call(ctx) == 9_700
@@ -524,7 +523,7 @@ class TestMorphoReaderPositionBreakdown:
 class TestMorphoBlueAddress:
     def test_ethereum_and_base_share_the_create2_address(self):
         assert morpho_blue_address(1) == morpho_blue_address(8453)
-        assert morpho_blue_address(1) == Web3.to_checksum_address(
+        assert morpho_blue_address(1) == to_checksum_address(
             "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb"
         )
 
@@ -534,7 +533,7 @@ class TestMorphoBlueAddress:
 
     def test_every_entry_is_checksummed(self):
         for address in MORPHO_BLUE_ADDRESSES.values():
-            assert Web3.is_checksum_address(address)
+            assert is_checksum_address(address)
 
     def test_unknown_chain_raises_with_known_chains_listed(self):
         with pytest.raises(UnsupportedChainError) as exc_info:
@@ -630,9 +629,9 @@ class TestMorphoReaderRates:
         )
         params = MorphoMarketParams(
             loan_token=TOKEN_A,
-            collateral_token=Web3.to_checksum_address("0x" + "00" * 20),
-            oracle=Web3.to_checksum_address("0x" + "00" * 20),
-            irm=Web3.to_checksum_address("0x" + "00" * 20),
+            collateral_token=to_checksum_address("0x" + "00" * 20),
+            oracle=to_checksum_address("0x" + "00" * 20),
+            irm=to_checksum_address("0x" + "00" * 20),
             lltv=0,
         )
 

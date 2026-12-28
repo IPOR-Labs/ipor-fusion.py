@@ -29,9 +29,8 @@ from constants import (
 from eth_abi import decode as abi_decode
 from eth_abi import encode
 from eth_abi.packed import encode_packed
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -55,7 +54,7 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 PINNED_BLOCK = 254084008  # mirrors anvil.reset_fork(...)
-UNISWAP_V3_UNIVERSAL_ROUTER = Web3.to_checksum_address(
+UNISWAP_V3_UNIVERSAL_ROUTER = to_checksum_address(
     "0x5E325eDA8064b456f4781070C0738d849c824258"
 )
 DEADLINE_OFFSET = 1000  # seconds past block.timestamp
@@ -257,7 +256,7 @@ def _extract_new_position_token_id(execute_logs):
     eth_simulateV1 log dicts (not web3.py Receipt objects).
     """
     target_topic = HexBytes(
-        Web3.keccak(
+        keccak(
             text=(
                 "UniswapV3NewPositionFuseEnter(address,uint256,uint128,uint256,"
                 "uint256,address,address,uint24,int24,int24)"

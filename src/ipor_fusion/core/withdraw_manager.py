@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 from eth_abi import decode
 from eth_typing import BlockNumber, ChecksumAddress
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractPanicError
 from web3.types import LogReceipt, Timestamp
 
@@ -59,7 +59,7 @@ class AccountRequest:
 
 
 def _plasma_vault_address(value: str) -> PlasmaVaultAddress:
-    return PlasmaVaultAddress(Web3.to_checksum_address(value))
+    return PlasmaVaultAddress(to_checksum_address(value))
 
 
 def _withdraw_request_info_decoder(
@@ -270,7 +270,7 @@ class WithdrawManager(ContractWrapper):
             ):
                 accounts.append(account)
 
-        checksummed = [Web3.to_checksum_address(account) for account in accounts]
+        checksummed = [to_checksum_address(account) for account in accounts]
         calls = [self.request_info(account) for account in checksummed]
         infos = Multicall3(ctx).try_aggregate(calls)
         results: list[tuple[AccountRequest, Period]] = []
@@ -300,7 +300,7 @@ class WithdrawManager(ContractWrapper):
         from_block: BlockNumber | None = None,
     ) -> list[LogReceipt]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="WithdrawRequestUpdated(address,uint256,uint32)")
+            keccak(text="WithdrawRequestUpdated(address,uint256,uint32)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(

@@ -3,8 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.core.plasma_vault import BalanceFuse
 from ipor_fusion.market_ids import IporFusionMarkets
@@ -17,7 +16,7 @@ from ipor_fusion.validation import _unpriceable_token_findings
 
 
 def _addr(byte: int) -> str:
-    return Web3.to_checksum_address("0x" + f"{byte:02x}" * 20)
+    return to_checksum_address("0x" + f"{byte:02x}" * 20)
 
 
 ORACLE = _addr(0x0A)
