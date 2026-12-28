@@ -2,6 +2,213 @@
 
 <!-- version list -->
 
+## v4.6.0 (2026-12-28)
+
+### Bug Fixes
+
+- **mcp**: Tell clients to treat on-chain text as data
+  ([`7da4337`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7da433768e821023ea84a49c6622948140523802))
+
+- **sdk**: Accept single-sided liquidity in Uniswap V3 and Ramses V2
+  ([`fd9be14`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fd9be14893b4262e7ae0f1e55a7a1cb69f3661bf))
+
+- **sdk**: Accrue interest and pin the block in Morpho vault snapshots
+  ([`66e8311`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/66e8311cf1714068c32fb432d1fcddee43629bb8))
+
+- **sdk**: Bound the memory that calldata with shared offsets can take
+  ([`13960cb`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/13960cb502fdaa90d966fff73cae3311101aa6da))
+
+- **sdk**: Check a hash-pinned Morpho snapshot is still canonical
+  ([`6c9ed6d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6c9ed6db129e8fd41b73e31e13f4a3257b22e8ac))
+
+- **sdk**: Check address digits whatever the prefix, refuse whitespace
+  ([`f4c49e0`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f4c49e0f3d7b036d6ec0b305276856521445ed95))
+
+- **sdk**: Check every action of a one-shot batch in the preflight
+  ([`76661eb`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/76661ebb64c7c1cb69e3c98e14bd05642577e5d8))
+
+- **sdk**: Check every Morpho snapshot is still canonical
+  ([`74f0747`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/74f0747779d2922323c3d5e297add60069f00b59))
+
+- **sdk**: Check the number of Multicall3 results per chunk
+  ([`c866696`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c8666961de2cedd94024f33f6b02dbeb1ac950c8))
+
+- **sdk**: Checksum the address FuseWhitelist.get_fuse_by_address returns
+  ([`365b16a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/365b16ab545cf2250f60ed3bfd718e93cbe24e23))
+
+- **sdk**: Decode HyperCore spot grants and name the newer markets
+  ([`fe55fab`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fe55fabb628a838cb5046a05e7dd586e2d633d9b))
+
+- **sdk**: Decode the substrate layouts deployed vaults grant
+  ([`49d537a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/49d537a0e31bd83530ee7763fd9e8045b1e3759f))
+
+- **sdk**: Drop the TAC and Botanix chains
+  ([`69177cd`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/69177cdfa5eb11219cdea2fd52677e8aadb628e6))
+
+- **sdk**: Encode every item of a one-shot iterable
+  ([`320af5b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/320af5ba27ceefe2b0d161bff56c409f6231a923))
+
+- **sdk**: Flag substrate words whose padding the contracts compare
+  ([`f423b28`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/f423b28ad65b62381192ee11a320e15f962622c6))
+
+- **sdk**: Follow the dependency graph through cycles
+  ([`a244273`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a244273bbeaeeca9060e9b4ba37a45292104bc1d))
+
+- **sdk**: Format a negative amount with its own digits
+  ([`d3b4b19`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/d3b4b19de758d0c9f54102aad3c94047d6dd5542))
+
+- **sdk**: Harden Morpho snapshots against idle markets and odd answers
+  ([`0b8e0b4`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/0b8e0b43bd62296b53ebb8d311e9b2c42f060c54))
+
+- **sdk**: Keep a Morpho vault snapshot when its event scan cannot finish
+  ([`7d35c10`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7d35c10166947152672c5b28bdf1222b082e7315))
+
+- **sdk**: Keep external state actions passed as an iterator
+  ([`4378c2a`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/4378c2a8d8754fdb5302af9c6d738b8dbba6bc53))
+
+- **sdk**: Keep the fraction of an asset unit in the high-water mark
+  ([`cf0199e`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/cf0199eab762e695a893fc43add6d0bd9dbb7174))
+
+- **sdk**: Keep the vault's e-mode in a default Aave V3 supply
+  ([`41e1f1b`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/41e1f1bdc3f63b218aad28bff340049ef96f063c))
+
+- **sdk**: Leave market 0 out of the update reach
+  ([`386fd68`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/386fd68f1508da0c0941f54a9906de6f43a9efe8))
+
+- **sdk**: Read a hash-pinned Morpho snapshot by its hash
+  ([`9ced937`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/9ced93707af70b3ac774fc1fa277ff730ef9d2bd))
+
+- **sdk**: Read Morpho vaults and markets from the chain
+  ([`1bfaeae`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/1bfaeae0147ea76bee19057c2fb16ccb99659bd0))
+
+- **sdk**: Refuse a pending block without a hash as a Morpho snapshot
+  ([`8f32728`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/8f327280b3fa473fc0d59dadabb213be4f338ad3))
+
+- **sdk**: Refuse an address with a wrong EIP-55 checksum when encoding
+  ([`cdfa441`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/cdfa441e57173a82fdcab402378e09243abf4893))
+
+- **sdk**: Refuse Euler V2 substrate flags that are not booleans
+  ([`fe37a4f`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/fe37a4f1932e53100288619ab4f33b537f8f46b4))
+
+- **sdk**: Refuse HyperCore values the fuses reject and compare the NAV by pending state
+  ([`b8741c8`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/b8741c8ad0df1bf915f7d8350b187f2958576423))
+
+- **sdk**: Reject a Merkle proof node that is not 32 bytes
+  ([`faf2629`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/faf26295996a7f4721a932a7e321adfe351acaff))
+
+- **sdk**: Report a read the node refused instead of an absent value
+  ([`ee73353`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ee73353d1f173b57be6df40a21f451732083703d))
+
+- **sdk**: Report the high-water mark in assets per share
+  ([`6156a97`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6156a97fabd0e2d9937d81df303aa2090c81106d))
+
+- **sdk**: Report WithdrawManager getters that fail instead of a plain zero
+  ([`5cf04df`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/5cf04df55d322a475e6e90e6c5843f7cc86ae345))
+
+- **sdk**: Sanitize the names HyperCore tokens and perp markets carry
+  ([`063d354`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/063d3541efc6505b3a84fe98678b393a010d1ca2))
+
+- **sdk**: Sanitize the on-chain text of FusionInstance
+  ([`5c56c5d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/5c56c5d7516151fd1cb7cee80c025f10f56c54f2))
+
+- **sdk**: Say what a failed Morpho event scan leaves unknown
+  ([`df7c2f4`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/df7c2f4d290dd2c2695b040c513f66aa24f293f3))
+
+- **sdk**: Show the grants of market 62 and advise only removing its edge
+  ([`79d596d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/79d596d971979021a5b5ade7dcd30dfaa8bf5eea))
+
+- **sdk**: Size a release by what capped requests can redeem
+  ([`54584bf`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/54584bf199f61e63f595af744d15f4dd682280be))
+
+- **sdk**: Size pending withdrawal shares for the release timestamp
+  ([`030dd00`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/030dd003b9903bbbd58f715ac268997f3590210a))
+
+- **sdk**: Use the active Aave V3 supply fuse on Base in guides
+  ([`1e6dbbe`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/1e6dbbe3b7e6d7bd817dcb21aca73d2bf0b80cd1))
+
+- **sdk**: Validate Morpho market IDs before ABI encoding
+  ([`264d7da`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/264d7da2824eb5d959fd25fca8bb3273e87bf727))
+
+- **sdk**: Warn about grants whose padding the contracts compare
+  ([`6c05f20`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6c05f20a6e02a445bcc7c0153adb717d266e5178))
+
+- **sdk**: Warn about unread values validation counted as absent
+  ([`8183011`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/8183011e33e33082a8acc88ea1d322fe3f798184))
+
+### Continuous Integration
+
+- Pin actions/upload-artifact by commit SHA
+  ([`aab3129`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/aab3129b4290932c41f7d9a96b148e6121bd51a3))
+
+- Test on Python 3.14
+  ([`566e2ba`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/566e2ba916db449505e22a4e1cb51ea79832954b))
+
+### Documentation
+
+- Point package, skill and plugin links at ipor.io/docs
+  ([`0f1d755`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/0f1d7553b41b686d2c5511aeb9a33dcf775b1cee))
+
+- **sdk**: Name the virtual balance as an Aave V3 liquidity limit
+  ([`a890788`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a890788687e0ee87a18df066a12d69c434291afd))
+
+- **sdk**: Say the Merkl wrapper claim must list every token paid out
+  ([`0e209f4`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/0e209f47eacbae4ac0659c308ba3c884ba3bef04))
+
+### Features
+
+- **sdk**: Add a JSON-RPC client of the SDK's own beside web3
+  ([`0e2adbe`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/0e2adbe5c71d8990d8e00edb82df59207561c25a))
+
+- **sdk**: Add MerklClaimFuse
+  ([`bb2bb20`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/bb2bb2035f158e5309dfe1cb15b99f09378bab91))
+
+- **sdk**: Encode the newer ERC-4626 supply fuse ABIs
+  ([`6967fc3`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6967fc3b88edbf004353c35492edc66b621a5b91))
+
+- **sdk**: Encode Uniswap V3 swaps through several pools
+  ([`1af33b9`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/1af33b98df6751245648cc15be1fb2787bd42024))
+
+- **sdk**: Release funds against an expected reserve
+  ([`2e439ad`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/2e439ad7c303eac6de807e39f2cea3c7c01089db))
+
+- **sdk**: Warn when a grant leaves a token recipient to the alpha
+  ([`a15343c`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/a15343cbc887ce28344f71d6d285d8ad99e95992))
+
+### Refactoring
+
+- **sdk**: Keep the supply fuses sharing the ERC-4626 encoder unrelated types
+  ([`6d80202`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/6d8020273246711f0d28f81b60c229b7655be69e))
+
+- **sdk**: List extraData in the block shape
+  ([`7df954d`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/7df954d3cbcffee785584298649a3d4013ab48a5))
+
+- **sdk**: Take hashing and address helpers from eth_utils
+  ([`ea37470`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/ea37470130e2ae7e0b42eef8df0379f212fc1a9f))
+
+### Testing
+
+- **sdk**: Check Morpho vault snapshots live on Base too
+  ([`c66c00c`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c66c00c3b3834519391509424078246344ee429c))
+
+- **sdk**: Explain why two tests keep a deprecated Base Aave fuse
+  ([`07ccbae`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/07ccbaed86172ef21fc1acbb428352041ac60429))
+
+- **sdk**: Group the Merkl claim fuse with the Ethereum fuse addresses
+  ([`c900341`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/c900341d671080c9531562cea57221c495dade95))
+
+- **sdk**: Pin that the calldata read bound grows with the calldata
+  ([`662d0d1`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/662d0d1dfc1edfb06afad09af67d66b5fda73fd8))
+
+- **sdk**: Prove typed swapper words are not read as selectors
+  ([`aa6e1fe`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/aa6e1fe2374c9c3b485b8b602892b008e6d7f6e9))
+
+- **sdk**: Retry the Solidity source fetch on a transient GitHub answer
+  ([`3e91eff`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/3e91eff7f8aa479e1154c20378316fed27492151))
+
+- **sdk**: Take hashing and address helpers from eth_utils
+  ([`95848cc`](https://github.com/IPOR-Labs/ipor-fusion.py/commit/95848cc888d8dc322703719b7c1d68a5f6d794b1))
+
+
 ## v4.5.0 (2026-12-16)
 
 ### Bug Fixes
