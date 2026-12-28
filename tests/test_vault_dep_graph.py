@@ -1,5 +1,9 @@
 """Tests for dependency balance graph analysis."""
 
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
 from ipor_fusion.dependency_graph import (
     NO_BALANCE_FUSE_MARKETS,
     compute_update_groups,
@@ -67,6 +71,49 @@ class TestComputeUpdateReach:
         reach = compute_update_reach(graph)
         assert reach[1] == {2, 3}
         assert reach[2] == {1, 3}
+
+    @pytest.mark.parametrize(
+        ("graph", "expected"),
+        [
+            # Market 7 hangs on market 1, which market 2 reaches only by going
+            # back along the cycle.
+            ({1: [2, 7], 2: [1]}, {1: {2, 7}, 2: {1, 7}}),
+            ({2: [1], 1: [2, 7]}, {1: {2, 7}, 2: {1, 7}}),
+            ({1: [2], 2: [3], 3: [1, 7]}, {1: {2, 3, 7}, 2: {1, 3, 7}, 3: {1, 2, 7}}),
+            ({1: [1]}, {}),
+            ({1: [1, 2, 2]}, {1: {2}}),
+            # The contract drops market 0 wherever it stands.
+            ({1: [0], 0: [7]}, {}),
+            ({1: [0, 2], 0: [7]}, {1: {2}}),
+            ({0: [1], 1: [2]}, {1: {2}}),
+        ],
+    )
+    def test_cycles_reach_as_far_as_the_contract_goes(self, graph, expected):
+        assert compute_update_reach(graph) == expected
+
+    @given(
+        st.dictionaries(
+            st.integers(0, 7), st.lists(st.integers(0, 8), max_size=4), max_size=8
+        )
+    )
+    def test_reach_is_the_transitive_closure(self, graph):
+        """A market reaches exactly the others that some path of edges ends in,
+        no path leading through market 0."""
+        nodes = range(1, 9)
+        path = {(a, b) for a, deps in graph.items() for b in deps if a and b}
+        for via in nodes:
+            path |= {
+                (a, b)
+                for a in nodes
+                for b in nodes
+                if (a, via) in path and (via, b) in path
+            }
+        expected = {a: {b for b in nodes if (a, b) in path and a != b} for a in nodes}
+        assert compute_update_reach(graph) == {a: r for a, r in expected.items() if r}
+
+    def test_a_long_chain_does_not_exhaust_the_stack(self):
+        graph = {market: [market + 1] for market in range(1, 1500)}
+        assert len(compute_update_reach(graph)[1]) == 1499
 
     def test_leaf_not_in_result(self):
         graph = {1: [2]}
@@ -226,6 +273,15 @@ class TestFindMarketsMissingErc20Dependency:
             {self.morpho_lim: [self.euler], self.euler: [self.erc20]},
         )
         assert not result
+
+    @pytest.mark.parametrize("euler_first", [True, False])
+    def test_a_dependency_behind_a_cycle_counts(self, euler_first):
+        edges = [(self.euler, [self.morpho_lim, self.erc20])]
+        edges.insert(0 if not euler_first else 1, (self.morpho_lim, [self.euler]))
+        result = find_markets_missing_erc20_dependency(
+            {self.euler, self.morpho_lim}, dict(edges)
+        )
+        assert result == []
 
     def test_cycle_without_erc20_is_missing(self):
         result = find_markets_missing_erc20_dependency(

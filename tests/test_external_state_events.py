@@ -7,8 +7,8 @@ import re
 import pytest
 from _event_args import assert_event_class_mirrors_spec
 from eth_abi import encode
+from eth_utils import to_checksum_address
 from test_solidity_mirrors import IPOR_FUSION_REF, _solidity_source
-from web3 import Web3
 
 from ipor_fusion import (
     EXTERNAL_STATE_EVENT_CLASSES,
@@ -100,7 +100,7 @@ def test_unpause_decodes_signer_total_nonce_and_the_raw_identity():
     assert event.name == "ExternalStateUnpaused"
     assert event.emitter == VAULT
     assert event.args == {
-        "signer": Web3.to_checksum_address(SIGNER),
+        "signer": to_checksum_address(SIGNER),
         "confirmedTotalBalance": 32_928_135,
         "nonce": 7,
     }
@@ -113,9 +113,7 @@ def test_hex_text_data_and_topics_from_an_indexer_decode_too():
     log["data"] = "0x" + log["data"].hex()
     log["transactionHash"] = "0x" + "fb" * 32
     event = decode_external_state_event(log)
-    assert event is not None and event.args == {
-        "asset": Web3.to_checksum_address(SIGNER)
-    }
+    assert event is not None and event.args == {"asset": to_checksum_address(SIGNER)}
     assert event.transaction_hash == "0x" + "fb" * 32
 
 
@@ -252,7 +250,7 @@ def test_a_full_raw_json_rpc_log_decodes_to_typed_identity():
     }
     event = decode_external_state_event(raw)
     assert event is not None
-    assert event.args == {"asset": Web3.to_checksum_address(SIGNER)}
+    assert event.args == {"asset": to_checksum_address(SIGNER)}
     assert (event.block_number, event.log_index) == (0x2DC1A73, 2)
     assert isinstance(event.block_number, int) and isinstance(event.log_index, int)
     assert event.transaction_hash == "0x" + "fb" * 32 and event.emitter == VAULT

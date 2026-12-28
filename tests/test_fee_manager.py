@@ -3,8 +3,7 @@
 from unittest.mock import MagicMock
 
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.types import Timestamp
 
 from ipor_fusion.core.fee_manager import (
@@ -15,15 +14,11 @@ from ipor_fusion.core.fee_manager import (
 )
 from ipor_fusion.types import Fee, Period
 
-FEE_MANAGER_ADDR = Web3.to_checksum_address(
-    "0x1111111111111111111111111111111111111111"
-)
-FEE_ACCOUNT_ADDR = Web3.to_checksum_address(
-    "0x2222222222222222222222222222222222222222"
-)
-RECIPIENT_1 = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-RECIPIENT_2 = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
-DAO_RECIPIENT = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+FEE_MANAGER_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+FEE_ACCOUNT_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")
+RECIPIENT_1 = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+RECIPIENT_2 = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+DAO_RECIPIENT = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
 
 
 def _make_fee_manager() -> tuple[FeeManager, MagicMock]:
@@ -116,6 +111,12 @@ class TestFeeManagerViews:
             update_interval=Period(86400),
         )
 
+    def test_high_water_mark_scale(self):
+        manager, ctx = _make_fee_manager()
+        ctx.call.return_value = encode(["uint256"], [10**12])
+
+        assert manager.high_water_mark_scale().call(ctx) == 10**12
+
 
 class TestFeeManagerSelectors:
     """Selectors must match the Solidity signatures exactly — a mismatch in
@@ -141,6 +142,7 @@ class TestFeeManagerSelectors:
                 encoder.get_plasma_vault_high_water_mark_performance_fee(),
                 "getPlasmaVaultHighWaterMarkPerformanceFee()",
             ),
+            (encoder.high_water_mark_scale(), "HIGH_WATER_MARK_SCALE()"),
         ]:
             assert call.calldata == function_signature_to_4byte_selector(signature), (
                 signature

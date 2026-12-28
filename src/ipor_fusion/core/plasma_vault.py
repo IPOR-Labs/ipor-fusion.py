@@ -5,14 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TypeVar, cast
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.types import LogReceipt, Timestamp
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
@@ -38,11 +38,9 @@ T = TypeVar("T")
 
 WAD = Wad(10**18)
 
-_BALANCE_FUSE_ADDED_TOPIC = HexBytes(
-    Web3.keccak(text="BalanceFuseAdded(uint256,address)")
-)
+_BALANCE_FUSE_ADDED_TOPIC = HexBytes(keccak(text="BalanceFuseAdded(uint256,address)"))
 _BALANCE_FUSE_REMOVED_TOPIC = HexBytes(
-    Web3.keccak(text="BalanceFuseRemoved(uint256,address)")
+    keccak(text="BalanceFuseRemoved(uint256,address)")
 )
 
 # ERC-7201 slots in PlasmaVaultStorageLib. BalanceFuses.fuseAddresses is the
@@ -127,25 +125,25 @@ def _universal_read_decoder(
 
 
 def _address_in_word(word: bytes) -> ChecksumAddress:
-    return Web3.to_checksum_address(bytes(word)[-20:])
+    return to_checksum_address(bytes(word)[-20:])
 
 
 def _address_list_decoder(value: tuple[str, ...]) -> list[ChecksumAddress]:
-    return [Web3.to_checksum_address(item) for item in value]
+    return [to_checksum_address(item) for item in value]
 
 
 def _fuse_list_decoder(value: tuple[str, ...]) -> list[FuseAddress]:
-    return [FuseAddress(Web3.to_checksum_address(item)) for item in value]
+    return [FuseAddress(to_checksum_address(item)) for item in value]
 
 
 def _access_manager_decoder(value: str) -> AccessManagerAddress:
-    return AccessManagerAddress(Web3.to_checksum_address(value))
+    return AccessManagerAddress(to_checksum_address(value))
 
 
 def _performance_fee_data_decoder(value: tuple[str, int]) -> PerformanceFeeData:
     fee_account, fee_in_percentage = value
     return PerformanceFeeData(
-        fee_account=Web3.to_checksum_address(fee_account),
+        fee_account=to_checksum_address(fee_account),
         fee_in_percentage=Fee(fee_in_percentage),
     )
 
@@ -155,7 +153,7 @@ def _management_fee_data_decoder(
 ) -> ManagementFeeData:
     fee_account, fee_in_percentage, last_update_timestamp = value
     return ManagementFeeData(
-        fee_account=Web3.to_checksum_address(fee_account),
+        fee_account=to_checksum_address(fee_account),
         fee_in_percentage=Fee(fee_in_percentage),
         last_update_timestamp=Timestamp(last_update_timestamp),
     )
@@ -255,6 +253,7 @@ class PlasmaVault(ContractWrapper):
         hook) with that hook's bytes32 substrates. One implementation and one
         substrate list per selector, in the same order. A HyperCore vault's
         wiring is ``ipor_fusion.hypercore.HyperCorePreHookWiring``."""
+        substrates = [list(group) for group in substrates]
         if not (len(selectors) == len(implementations) == len(substrates)):
             raise ValueError(
                 "selectors, implementations and substrates must have equal length"
@@ -270,7 +269,7 @@ class PlasmaVault(ContractWrapper):
             "setPreHookImplementations(bytes4[],address[],bytes32[][])",
             list(selectors),
             list(implementations),
-            [list(group) for group in substrates],
+            substrates,
         )
 
     def universal_read(self, target: ChecksumAddress, data: bytes) -> Call[bytes]:
@@ -328,7 +327,7 @@ class PlasmaVault(ContractWrapper):
             "getPreHookImplementation(bytes4)",
             selector,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def update_dependency_balance_graphs(
@@ -372,6 +371,7 @@ class PlasmaVault(ContractWrapper):
         no uint256, and the vault reverts ``MarketLimitSetupInPercentageIsTooHigh``
         above 100%.
         """
+        limits = list(limits)
         for market, limit in limits:
             if not 0 <= limit <= WAD:
                 raise ValueError(
@@ -379,7 +379,7 @@ class PlasmaVault(ContractWrapper):
                     " 0..10**18; above 100% the vault reverts"
                     " MarketLimitSetupInPercentageIsTooHigh"
                 )
-        return self._write("setupMarketsLimits((uint256,uint256)[])", list(limits))
+        return self._write("setupMarketsLimits((uint256,uint256)[])", limits)
 
     def update_markets_balances(self, market_ids: list[MarketId]) -> Call[None]:
         """UPDATE_MARKETS_BALANCES-only: re-read and cache each market's balance
@@ -412,6 +412,20 @@ class PlasmaVault(ContractWrapper):
     def balance_of(self, account: ChecksumAddress) -> Call[Shares]:
         return self._view(
             "balanceOf(address)", account, output_types=["uint256"], decoder=Shares
+        )
+
+    def get_request_cap(self, account: ChecksumAddress) -> Call[Shares]:
+        """The most of its withdrawal request ``account`` can still redeem: its
+        lowest balance since it filed the request, never above the request. A
+        used-up or expired request leaves its cap behind. Only vaults from
+        contract sources of 2026-11-19 or later have the getter, and only a
+        manager that answers true to
+        `WithdrawManager.vault_keeps_request_caps` applies the cap."""
+        return self._view(
+            "getRequestCap(address)",
+            account,
+            output_types=["uint256"],
+            decoder=Shares,
         )
 
     def get_total_supply_cap(self) -> Call[Shares]:
@@ -576,6 +590,7 @@ class PlasmaVault(ContractWrapper):
     ) -> Call[None]:
         """The floor of each role's execution delay; the access manager refuses
         to grant the role with a shorter one."""
+        delays = list(delays)
         return self._write(
             "setMinimalExecutionDelaysForRoles(uint64[],uint256[])",
             [role for role, _ in delays],
@@ -622,7 +637,7 @@ class PlasmaVault(ContractWrapper):
 
     def underlying_asset_address(self) -> Call[ChecksumAddress]:
         return self._view(
-            "asset()", output_types=["address"], decoder=Web3.to_checksum_address
+            "asset()", output_types=["address"], decoder=to_checksum_address
         )
 
     def get_access_manager_address(self) -> Call[AccessManagerAddress]:
@@ -636,7 +651,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getRewardsClaimManagerAddress()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_rewards_manager_address(self) -> Call[ChecksumAddress]:
@@ -645,7 +660,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getRewardsManagerAddress()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_performance_fee_data(self) -> Call[PerformanceFeeData]:
@@ -672,7 +687,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getPriceOracleMiddleware()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_price_oracle_address(self) -> Call[ChecksumAddress]:
@@ -681,7 +696,7 @@ class PlasmaVault(ContractWrapper):
         return self._view(
             "getPriceOracle()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def read_price_oracle_address(self, ctx: Web3Context) -> ChecksumAddress:
@@ -795,7 +810,7 @@ class PlasmaVault(ContractWrapper):
             to=candidate,
             data=_GET_PLASMA_VAULT_ADDRESS,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
         try:
             return call.call(ctx) == self._address
@@ -805,9 +820,7 @@ class PlasmaVault(ContractWrapper):
     def _balance_fuse_in_storage(
         self, ctx: Web3Context, market_id: MarketId
     ) -> FuseAddress:
-        slot = Web3.keccak(
-            encode(["uint256", "uint256"], [market_id, _BALANCE_FUSES_SLOT])
-        )
+        slot = keccak(encode(["uint256", "uint256"], [market_id, _BALANCE_FUSES_SLOT]))
         return FuseAddress(self._address_at(ctx, int.from_bytes(slot)))
 
     def _replay_balance_fuses(self, ctx: Web3Context) -> list[BalanceFuse]:
@@ -822,7 +835,7 @@ class PlasmaVault(ContractWrapper):
         state: dict[MarketId, BalanceFuse] = {}
         for event in events:
             (market_id, fuse) = decode(["uint256", "address"], event["data"])
-            checksum = FuseAddress(Web3.to_checksum_address(fuse))
+            checksum = FuseAddress(to_checksum_address(fuse))
             if HexBytes(event["topics"][0]) == _BALANCE_FUSE_ADDED_TOPIC:
                 state[market_id] = BalanceFuse(market_id=market_id, fuse=checksum)
             else:
@@ -858,14 +871,14 @@ class PlasmaVault(ContractWrapper):
         if not sorted_events:
             return None
         (decoded_address,) = decode(["address"], sorted_events[0]["data"])
-        checksum = Web3.to_checksum_address(decoded_address)
+        checksum = to_checksum_address(decoded_address)
         return None if checksum == ZERO_ADDRESS else checksum
 
     def _get_withdraw_manager_changed_events(
         self, ctx: Web3Context
     ) -> list[LogReceipt]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="WithdrawManagerChanged(address)")
+            keccak(text="WithdrawManagerChanged(address)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])

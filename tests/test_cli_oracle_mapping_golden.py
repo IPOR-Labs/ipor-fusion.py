@@ -25,7 +25,7 @@ from _golden import FIXTURES as GOLDEN_FIXTURES
 from _golden import assert_golden, mcp_tool_text
 from _oracle_mapping_fake import FakeReader, FakeVault, addr, chainlink_asset
 from click.testing import CliRunner
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.cli import config_store
 from ipor_fusion.cli.config_store import FusionConfig, save_config
@@ -60,7 +60,7 @@ REGISTRY = addr(0x61)
 
 def _reader() -> FakeReader:
     r = FakeReader()
-    zero = Web3.to_checksum_address(ZERO_ADDRESS)
+    zero = to_checksum_address(ZERO_ADDRESS)
 
     chainlink_asset(r, USDC, addr(0x11), symbol="USDC")
     r.feeds[addr(0x11)].update(

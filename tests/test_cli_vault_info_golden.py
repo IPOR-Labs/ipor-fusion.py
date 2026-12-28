@@ -24,7 +24,7 @@ from _golden import FrozenDatetime, assert_golden, mcp_tool_text
 from _multicall import multicall_aware
 from click.testing import CliRunner
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3 import Web3
 from web3.exceptions import ContractLogicError
 from web3.types import Timestamp
@@ -94,7 +94,7 @@ FIXTURES = GOLDEN_FIXTURES / "vault_info_golden"
 
 
 def _addr(suffix: str) -> str:
-    return Web3.to_checksum_address("0x" + suffix.rjust(40, "0"))
+    return to_checksum_address("0x" + suffix.rjust(40, "0"))
 
 
 VAULT = _addr("1111")
@@ -163,7 +163,7 @@ class _Chain:
         self.prices = {ASSET: WAD, TOKEN_STALE: 2 * WAD, TOKEN_EMPTY: WAD}
 
     def handle(self, to: str, data: bytes) -> bytes:
-        to = Web3.to_checksum_address(to)
+        to = to_checksum_address(to)
         selector, args = data[:4], data[4:]
         if to == VAULT and selector == _selector("totalAssetsInMarket(uint256)"):
             (market,) = decode(["uint256"], args)
@@ -172,14 +172,16 @@ class _Chain:
             return encode(["uint256"], [self.convert_to_assets])
         if to == ORACLE and selector == _selector("getAssetPrice(address)"):
             (token,) = decode(["address"], args)
-            if (price := self.prices.get(Web3.to_checksum_address(token))) is None:
+            if (price := self.prices.get(to_checksum_address(token))) is None:
                 raise ContractLogicError("no price")
             return encode(["uint256", "uint256"], [price, 18])
         if selector == _selector("decimals()") and to in self.decimals:
             return encode(["uint8"], [self.decimals[to]])
         if selector == _selector("balanceOf(address)") and to in self.balances:
             return encode(["uint256"], [self.balances[to]])
-        raise ContractLogicError(f"unexpected call to {to} 0x{data[:4].hex()}")
+        raise ContractLogicError(
+            f"execution reverted: unexpected call to {to} 0x{data[:4].hex()}"
+        )
 
 
 def _rich_vault() -> tuple[VaultData, _Chain]:
@@ -391,11 +393,11 @@ def _hypercore() -> HyperCoreVaultState:
             action_nonce=32,
             effect_kind=HyperCoreEffectKind.NONE,
             effect_token_index=0,
-            effect_evm_asset=Web3.to_checksum_address("0x" + "00" * 20),
+            effect_evm_asset=to_checksum_address("0x" + "00" * 20),
             timeout_at=0,
             expected_balance=0,
             last_order_l1_block=0,
-            effect_rewards_manager=Web3.to_checksum_address("0x" + "00" * 20),
+            effect_rewards_manager=to_checksum_address("0x" + "00" * 20),
             effect_rewards_update_balance_timestamp=0,
             expected_rewards_raw_sum=0,
             expected_rewards_vested_sum=0,
@@ -494,10 +496,11 @@ def _full_vault() -> tuple[VaultData, _Chain]:
             RecipientFee(recipient=ATOMIST, fee_value=Fee(90)),
         ],
         high_water_mark=HighWaterMarkPerformanceFee(
-            high_water_mark=1_020_000,
+            high_water_mark=1_020_000 * 10**12,
             last_update=Timestamp(1_729_000_000),
             update_interval=Period(604_800),
         ),
+        high_water_mark_scale=10**12,
     )
     data.hypercore = _hypercore()
     data.role_accounts = [

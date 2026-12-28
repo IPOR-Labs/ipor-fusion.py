@@ -75,7 +75,12 @@ from typing import NamedTuple, TypedDict
 
 from eth_abi.abi import decode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    keccak,
+    to_checksum_address,
+    to_hex,
+)
 from web3 import Web3
 from web3.types import Timestamp
 
@@ -326,9 +331,9 @@ PROPOSAL_HASH_MISMATCH_SELECTOR = function_signature_to_4byte_selector(
 )
 # topic0 of ExternalStateExecutorDeployed(address executor, uint256 marketId),
 # emitted in the vault's context when the first enter creates the executor.
-EXECUTOR_DEPLOYED_TOPIC = Web3.keccak(
-    text="ExternalStateExecutorDeployed(address,uint256)"
-).to_0x_hex()
+EXECUTOR_DEPLOYED_TOPIC = to_hex(
+    keccak(text="ExternalStateExecutorDeployed(address,uint256)")
+)
 
 
 # ── Inlined helpers (kept local so this file is self-contained) ──────────────
@@ -424,13 +429,13 @@ def _executor_from_logs(
         if topics[0] != EXECUTOR_DEPLOYED_TOPIC:
             continue
         emitter = entry.get("address")
-        if not isinstance(emitter, str) or Web3.to_checksum_address(emitter) != vault:
+        if not isinstance(emitter, str) or to_checksum_address(emitter) != vault:
             continue
         data = entry.get("data")
         if not isinstance(data, str):
             continue
         executor, _market_id = decode(["address", "uint256"], bytes.fromhex(data[2:]))
-        return Web3.to_checksum_address(executor)
+        return to_checksum_address(executor)
     raise AssertionError(
         f"no ExternalStateExecutorDeployed log from vault {vault} in the enter"
     )
@@ -1121,12 +1126,13 @@ def run_simulation(web3: Web3) -> SimulationResult:
     total_assets_after_exit = sim.observe(plasma_vault.total_assets())
     plan.append("alpha exits the market (executor -> vault)")
 
-    # release_funds marks every request filed up to `timestamp` as withdrawable,
+    # release_funds marks every request filed before `timestamp` as withdrawable,
     # for at most `shares` shares. "One second ago" is the SDK's own idiom for
-    # "everything requested so far" (see WithdrawManager.read_pending_requests_info),
-    # and the timestamp must be in the past. This is the last thing the alpha does
-    # for a scheduled exit; the user's own redemption is theirs to send, and out
-    # of scope here.
+    # every request that started before that second (read_pending_requests_info
+    # sums the shares of exactly those; one filed during a redemption lock starts
+    # when the lock ends), and the timestamp must be in the past. This is the
+    # last thing the alpha does for a scheduled exit; the user's own redemption is
+    # theirs to send, and out of scope here.
     sim.add_call(
         call=withdraw_manager.release_funds(
             timestamp=Timestamp(baseline_timestamp + RELEASE_OFFSET - 1),

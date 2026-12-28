@@ -7,9 +7,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from _validation import validate
+from eth_utils import to_checksum_address
 from test_mcp_hypercore import BOUND, FUSE, PENDING, REWARDS_MANAGER, _state
 from test_validation import State
-from web3 import Web3
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
@@ -26,7 +26,7 @@ from ipor_fusion.hypercore import (
 from ipor_fusion.types import Amount, Decimals, MarketId, Price
 from ipor_fusion.vault_data import _fetch_hypercore_state
 
-VAULT = Web3.to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
+VAULT = to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
 
 
 def test_text_block_lists_nav_legs_markets_and_pending(capsys):
@@ -46,6 +46,38 @@ def test_text_block_lists_nav_legs_markets_and_pending(capsys):
     assert (
         "Pending action: none (last TRANSFER #32 settled); L1 block 1168823034" in out
     )
+
+
+IN_WINDOW = replace(PENDING, pending=True, settled=False)
+SETTLED_NAV = _state(pending=None).nav.value_wad
+
+
+@pytest.mark.parametrize(
+    ("pending", "fuse_value", "matches", "verdict"),
+    [
+        (PENDING, SETTLED_NAV, True, "match"),
+        (PENDING, 10**16, False, "MISMATCH"),
+        (IN_WINDOW, 10**16, True, "pending, the value cached at enqueue"),
+        (IN_WINDOW, SETTLED_NAV, False, "MISMATCH with the value cached at enqueue"),
+        (None, SETTLED_NAV, True, "match"),
+        (None, 10**16, None, "differs, pending state unknown"),
+    ],
+)
+def test_the_balance_fuse_verdict_follows_the_pending_state(
+    capsys, pending, fuse_value, matches, verdict
+):
+    state = replace(_state(pending=pending), balance_fuse_value_wad=fuse_value)
+    assert state.nav_matches_balance_fuse is matches
+    _print_hypercore(MagicMock(hypercore=state))
+    assert f" USD ({verdict})\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pending", [None, PENDING, IN_WINDOW])
+def test_an_unread_fuse_value_has_no_verdict(capsys, pending):
+    state = replace(_state(pending=pending), balance_fuse_value_wad=None)
+    assert state.nav_matches_balance_fuse is None
+    _print_hypercore(MagicMock(hypercore=state))
+    assert "| balance fuse: unavailable\n" in capsys.readouterr().out
 
 
 def test_a_perp_leg_line_shows_amount_price_and_value():
@@ -257,6 +289,25 @@ def test_the_balance_fuse_is_compared_with_what_it_should_report(
 )
 def test_nothing_is_compared_without_both_sides(fuse_value, pending):
     assert _nav_findings(fuse_value, pending) == []
+
+
+def test_each_grant_that_authorizes_no_order_is_a_warning():
+    hypercore = replace(
+        _state(pending=PENDING), unsupported_perp_assets=(10_000, 100_000_000)
+    )
+    found = [
+        (f.severity, f.message)
+        for f in validate(HyperCoreSnapshot(hypercore=hypercore), 100 * 10**18).findings
+        if f.check == "hypercore_perp_unsupported"
+    ]
+    assert found == [
+        (
+            "warning",
+            f"WARNING — PerpMarket grant of asset {asset}: neither a native nor a "
+            "HIP-3 perp asset, so the grant authorizes no order",
+        )
+        for asset in (10_000, 100_000_000)
+    ]
 
 
 def test_a_snapshot_without_hypercore_gets_no_check():

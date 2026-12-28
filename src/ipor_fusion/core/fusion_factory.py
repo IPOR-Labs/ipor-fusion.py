@@ -29,11 +29,11 @@ from dataclasses import dataclass, fields
 
 from eth_abi import decode as abi_decode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from web3.types import TxReceipt
 
 from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     AccessManagerAddress,
     Decimals,
@@ -182,10 +182,12 @@ _FusionInstanceTuple = tuple[
 
 
 def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
+    # The one constructor for chain data: the deployer chooses the three strings,
+    # so every route that reads an instance goes through here.
     # eth_abi.decode returns address fields as lowercase hex strings; the
     # FusionInstance dataclass declares them as ChecksumAddress, so normalize
     # to EIP-55 before constructing — otherwise equality against checksummed
-    # inputs (e.g. `Web3.to_checksum_address(...)`) silently fails.
+    # inputs (e.g. `to_checksum_address(...)`) silently fails.
     (
         index,
         version,
@@ -205,15 +207,15 @@ def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
         context_manager,
         price_manager,
     ) = values
-    addr = Web3.to_checksum_address
+    addr = to_checksum_address
     return FusionInstance(
         index=index,
         version=version,
-        asset_name=asset_name,
-        asset_symbol=asset_symbol,
+        asset_name=sanitize_onchain_text(asset_name),
+        asset_symbol=sanitize_onchain_text(asset_symbol),
         asset_decimals=Decimals(asset_decimals),
         underlying_token=addr(underlying_token),
-        underlying_token_symbol=underlying_token_symbol,
+        underlying_token_symbol=sanitize_onchain_text(underlying_token_symbol),
         underlying_token_decimals=Decimals(underlying_token_decimals),
         initial_owner=addr(initial_owner),
         plasma_vault=PlasmaVaultAddress(addr(plasma_vault)),
@@ -240,7 +242,7 @@ _FACTORY_ADDRESSES_TUPLE_TYPE = "(" + ",".join(["address"] * 7) + ")"
 def _factory_addresses_decoder(
     values: tuple[str, str, str, str, str, str, str],
 ) -> FactoryAddresses:
-    return FactoryAddresses(*(Web3.to_checksum_address(value) for value in values))
+    return FactoryAddresses(*(to_checksum_address(value) for value in values))
 
 
 _CLONE_ARG_TYPES = ["string", "string", "address", "uint256", "address", "uint256"]
@@ -313,13 +315,13 @@ def _event_values(
     contract_address: ChecksumAddress | None = None,
     instance_index: int | None = None,
 ) -> tuple[object, ...]:
-    topic = bytes(Web3.keccak(text=event_signature))
+    topic = bytes(keccak(text=event_signature))
     matches: list[tuple[object, ...]] = []
     for log in receipt["logs"]:
         if not log["topics"] or bytes(log["topics"][0]) != topic:
             continue
         if contract_address is not None and (
-            Web3.to_checksum_address(log["address"]) != contract_address
+            to_checksum_address(log["address"]) != contract_address
         ):
             continue
         values: tuple[object, ...] = tuple(abi_decode(abi_types, bytes(log["data"])))
@@ -412,21 +414,26 @@ class FusionFactory(ContractWrapper):
                 address_position,
             ) in _COMPONENT_EVENTS.items()
         }
-        return FusionInstance(
-            index=instance_index,
-            version=_integer(values[1]),
-            asset_name=_text(values[2]),
-            asset_symbol=_text(values[3]),
-            asset_decimals=Decimals(_integer(values[4])),
-            underlying_token=_address(values[5]),
-            underlying_token_symbol=_text(values[6]),
-            underlying_token_decimals=Decimals(_integer(values[7])),
-            initial_owner=_address(values[8]),
-            plasma_vault=PlasmaVaultAddress(_address(values[9])),
-            plasma_vault_base=_address(values[10]),
-            fee_manager=_address(values[11]),
-            access_manager=AccessManagerAddress(components.pop("access_manager")),
-            **components,
+        return _fusion_instance_decoder(
+            (
+                instance_index,
+                _integer(values[1]),
+                _text(values[2]),  # assetName
+                _text(values[3]),  # assetSymbol
+                _integer(values[4]),
+                _text(values[5]),  # underlyingToken
+                _text(values[6]),  # underlyingTokenSymbol
+                _integer(values[7]),
+                _text(values[8]),  # initialOwner
+                _text(values[9]),  # plasmaVault
+                _text(values[10]),  # plasmaVaultBase
+                components["access_manager"],
+                _text(values[11]),  # feeManager
+                components["rewards_manager"],
+                components["withdraw_manager"],
+                components["context_manager"],
+                components["price_manager"],
+            )
         )
 
     def get_factory_addresses(self) -> Call[FactoryAddresses]:
@@ -443,6 +450,10 @@ class FusionFactory(ContractWrapper):
     @classmethod
     def decode_clone_calldata(cls, calldata: bytes) -> CloneArgs:
         """Decode raw `clone(...)` calldata (selector + ABI-encoded args) → `CloneArgs`.
+
+        The name and symbol are raw: exactly what the signer would send, so
+        re-encoding them gives the same bytes. Unlike `FusionInstance`, they
+        may carry control or invisible characters; escape them before display.
 
         Symmetric to `decode_clone_result` but for the *input* side: pulls
         asset name / symbol / underlying / owner / etc. out of a pending tx's
@@ -470,9 +481,9 @@ class FusionFactory(ContractWrapper):
         return CloneArgs(
             asset_name=asset_name,
             asset_symbol=asset_symbol,
-            underlying_token=Web3.to_checksum_address(underlying_token),
+            underlying_token=to_checksum_address(underlying_token),
             redemption_delay_seconds=Period(redemption_delay_seconds),
-            owner=Web3.to_checksum_address(owner),
+            owner=to_checksum_address(owner),
             dao_fee_package_index=int(dao_fee_package_index),
         )
 

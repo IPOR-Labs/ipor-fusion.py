@@ -147,9 +147,20 @@ class HighWaterMark(_Base):
     """Performance-fee high-water mark and its update schedule."""
 
     high_water_mark: int = Field(
-        description="Exchange rate the performance fee is measured against: the "
-        "assets one whole share converts to, in underlying-asset units scaled "
-        "by 10**asset_decimals."
+        description="Exchange rate the performance fee is measured against, as "
+        "stored: the raw underlying-asset units one whole share converts to, "
+        "times high_water_mark_scale."
+    )
+    high_water_mark_scale: int = Field(
+        default=1,
+        description="Factor the stored mark is multiplied by, read from the "
+        "FeeManager (HIGH_WATER_MARK_SCALE); 1 on a FeeManager that stores the "
+        "mark unscaled.",
+    )
+    assets_per_share: str | None = Field(
+        default=None,
+        description="The mark as a decimal amount of the underlying asset per "
+        "whole share, at most six decimals.",
     )
     last_update_timestamp: int = Field(
         description="Unix timestamp of the last high-water-mark update; 0 if "

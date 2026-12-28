@@ -28,7 +28,7 @@ from eth_utils import function_signature_to_4byte_selector
 from web3.exceptions import ContractLogicError, Web3Exception, Web3RPCError
 
 from ipor_fusion.core.access import AccessManager, CallPermission
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.context import Web3Context, refused_call
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.fuse_decoding import decode_execute_calldata, fuse_classes_for
@@ -434,12 +434,11 @@ def _precompile_probe_failure(ctx: Web3Context) -> str | None:
             {"to": probe.to, "data": probe.data, "gas": _PROBE_GAS},
             block_identifier="latest",
         )
-    except ContractLogicError:
-        return _PRECOMPILES_UNANSWERED
-    except Web3RPCError as exc:
-        if "out of gas" in str(exc).lower():
+    except (ContractLogicError, Web3RPCError) as exc:
+        failure = refused_call(exc) if isinstance(exc, ContractLogicError) else exc
+        if failure is None or "out of gas" in str(failure).lower():
             return _PRECOMPILES_UNANSWERED
-        return _probe_not_run(exc)
+        return _probe_not_run(failure)
     except _PROBE_ERRORS as exc:
         return _probe_not_run(exc)
     if len(answer) != 32:
@@ -538,6 +537,7 @@ def preflight_execute(
     active in the chain's Fuse Whitelist (the ``ipor-abi`` registry plus two
     Multicall3 batches); a failure to read it is a warning too. Read-only.
     """
+    actions = list(actions)
     if not actions:
         raise ValueError("preflight needs at least one action")
     _validate_drop_bps(max_total_assets_drop_bps)

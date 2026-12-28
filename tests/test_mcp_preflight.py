@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from _addresses import miscased
+from eth_utils import to_checksum_address
 from mcp.server.fastmcp.exceptions import ToolError
-from web3 import Web3
 
 from ipor_fusion import (
     AaveV3SupplyFuse,
@@ -27,13 +27,13 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
 )
 
-VAULT = PlasmaVaultAddress(Web3.to_checksum_address("0x" + "11" * 20))
-SENDER = Web3.to_checksum_address("0x" + "33" * 20)
+VAULT = PlasmaVaultAddress(to_checksum_address("0x" + "11" * 20))
+SENDER = to_checksum_address("0x" + "33" * 20)
 # Hex letters, so it can carry a wrong checksum; SENDER has none.
 SENDER_HEX = "0x" + "ab" * 20
-FUSE = FuseAddress(Web3.to_checksum_address("0x" + "55" * 20))
+FUSE = FuseAddress(to_checksum_address("0x" + "55" * 20))
 ACTION = AaveV3SupplyFuse(FUSE).supply(
-    asset=Web3.to_checksum_address("0x" + "44" * 20), amount=Amount(10)
+    asset=to_checksum_address("0x" + "44" * 20), amount=Amount(10)
 )
 CALLDATA = "0x" + PlasmaVault(VAULT).execute([ACTION]).calldata.hex()
 

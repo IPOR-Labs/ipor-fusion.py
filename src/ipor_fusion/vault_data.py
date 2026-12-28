@@ -15,11 +15,10 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TypeVar
 
-from eth_typing import HexAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_typing import ChecksumAddress, HexAddress
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
-from web3.types import ChecksumAddress, Timestamp
+from web3.types import Timestamp
 
 from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
 from ipor_fusion.chains import ensure_supported_chain
@@ -95,6 +94,7 @@ from ipor_fusion.vault_positions import (
 )
 from ipor_fusion.vault_reads import (
     _ROLE_SCAN_ERRORS,
+    _reported_call,
     _safe_call,
     _unless_unimplemented,
 )
@@ -108,6 +108,7 @@ GET_TOTAL_SUPPLY_CAP = "getTotalSupplyCap()"
 # Validation inputs `VaultData.failed_reads` names.
 _LENDING_HEALTH = "lending_health"
 _UNPRICEABLE_PRICED_TOKENS = "unpriceable_priced_tokens"
+_STORED_MARKETS_TOTAL = "stored_markets_total"
 _HYPERCORE = "hypercore"
 _HYPERCORE_BALANCE_FUSE = "hypercore_balance_fuse"
 _HYPERCORE_PENDING = "hypercore_pending"
@@ -196,7 +197,8 @@ class VaultData:
     # with no matching balance fuse, which silently drop positions from
     # totalAssets).
     fuse_markets: dict[FuseAddress, MarketId] | None = None
-    # Substrates registered for each balance-fuse market. Allows the fuse
+    # Substrates registered for each balance-fuse market, and for market 62
+    # (RESERVE_VAULT_BOOST), which has grants and no balance fuse. Allows the fuse
     # tables to report substrate counts per fuse without duplicating reads.
     market_substrates: dict[MarketId, list[bytes]] | None = None
     # The HyperCore market's live state (NAV legs, pending action, perp
@@ -210,7 +212,10 @@ class VaultData:
     unimplemented_getters: list[str] = field(default_factory=list)
     # Validation inputs whose read failed ("lending_health",
     # "unpriceable_priced_tokens", or "unpriceable_priced_tokens: <what>" for one
-    # substrate the check could not cover); validation warns on each.
+    # substrate the check could not cover) and optional data the node did not
+    # answer, so its None is not "absent" ("stored_markets_total", "fee_manager",
+    # "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
+    # "shares_to_release", "last_release_funds_timestamp"); validation warns on each.
     failed_reads: list[str] = field(default_factory=list)
     # totalAssetsInMarket of every balance-fuse market, once per market, in
     # balance-fuse order.
@@ -271,7 +276,7 @@ def resolve_token_symbol(ctx: Web3Context, address: HexAddress) -> str:
     if cached := cache_get(ctx.cache, [key]).get(key):
         return cached
 
-    checksum = Web3.to_checksum_address(address)
+    checksum = to_checksum_address(address)
     code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
     if not code:
         return _NO_CONTRACT
@@ -305,7 +310,7 @@ def resolve_token_decimals(ctx: Web3Context, address: HexAddress) -> Decimals | 
     if (cached := _cached_int(cache_get(ctx.cache, [key]), key)) is not None:
         return Decimals(cached)
 
-    checksum = Web3.to_checksum_address(address)
+    checksum = to_checksum_address(address)
     code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
     if not code:
         return None
@@ -434,7 +439,7 @@ def _fetch_vault_reads(
     batch = Multicall3(ctx).batch()
     asset_decimals = batch.add(asset_erc20.decimals())
     underlying_balance = batch.add(
-        asset_erc20.balance_of(Web3.to_checksum_address(pv.address))
+        asset_erc20.balance_of(to_checksum_address(pv.address))
     )
     symbol = batch.try_add(asset_erc20.symbol())
     price = batch.try_add(oracle.get_asset_price(asset))
@@ -511,7 +516,7 @@ def _fetch_role_accounts(
 class _MarketReads:
     balance_fuses: list[BalanceFuse]
     dependency_graph: dict[MarketId, list[MarketId]]
-    # Only markets with at least one substrate.
+    # Balance-fuse markets and market 62 with at least one substrate.
     market_substrates: dict[MarketId, list[bytes]]
     aave_pools: dict[MarketId, ChecksumAddress]
     comets: dict[MarketId, ChecksumAddress]
@@ -523,8 +528,9 @@ class _MarketReads:
 def _fetch_market_reads(
     ctx: Web3Context, plasma_vault: PlasmaVault, *, with_lending_venues: bool
 ) -> _MarketReads:
-    """Balance fuses, then every market's dependency graph and substrates in
-    one batch, then (optionally) the Aave V3 Pools and Comets behind the markets."""
+    """Balance fuses, then every market's dependency graph and substrates, and
+    those of market 62 (no balance fuse), in one batch, then (optionally) the
+    Aave V3 Pools and Comets behind the markets."""
     balance_fuses = plasma_vault.read_balance_fuses(ctx)
     market_ids = [bf.market_id for bf in balance_fuses]
     venues = list(dict.fromkeys(market_ids))
@@ -536,7 +542,12 @@ def _fetch_market_reads(
     balances = [
         (mid, batch.add(plasma_vault.total_assets_in_market(mid))) for mid in venues
     ]
-    substrate_calls = [plasma_vault.get_market_substrates(mid) for mid in market_ids]
+    substrate_markets = list(market_ids)
+    if IporFusionMarkets.RESERVE_VAULT_BOOST not in substrate_markets:
+        substrate_markets.append(IporFusionMarkets.RESERVE_VAULT_BOOST)
+    substrate_calls = [
+        plasma_vault.get_market_substrates(mid) for mid in substrate_markets
+    ]
     batched_substrates = [batch.try_add(call) for call in substrate_calls]
     try:
         batch.run()
@@ -550,7 +561,9 @@ def _fetch_market_reads(
         balance_fuses=balance_fuses,
         dependency_graph={mid: deps.value for mid, deps in graphs if deps.value},
         market_substrates={
-            mid: subs for mid, subs in zip(market_ids, substrates, strict=True) if subs
+            mid: subs
+            for mid, subs in zip(substrate_markets, substrates, strict=True)
+            if subs
         },
         aave_pools=_fetch_aave_pools(ctx, balance_fuses) if with_lending_venues else {},
         comets=_fetch_comets(ctx, balance_fuses) if with_lending_venues else {},
@@ -595,6 +608,7 @@ def _fetch_lending_reads(
         ),
     )
     morpho_unread: list[str] = []
+    aave_failed: list[str] = []
     f_morpho = pool.submit(
         _fetch_morpho_positions,
         ctx,
@@ -603,13 +617,21 @@ def _fetch_lending_reads(
         morpho_unread,
     )
     aave_positions = _fetch_aave_positions(
-        ctx, pool, vault_addr, markets.aave_pools, markets.market_substrates
+        ctx,
+        pool,
+        vault_addr,
+        markets.aave_pools,
+        markets.market_substrates,
+        aave_failed,
     )
     morpho_positions = f_morpho.result()
     lending_health = f_health.result()
     return _LendingReads(
         lending_health=lending_health,
-        failed=[_LENDING_HEALTH] if lending_health is None else [],
+        failed=[
+            *([_LENDING_HEALTH] if lending_health is None else []),
+            *sorted(aave_failed),
+        ],
         morpho_positions=morpho_positions,
         aave_positions=aave_positions,
         morpho_unread=morpho_unread,
@@ -670,11 +692,15 @@ def fetch_vault_data(
         # them waits on a pool future, so they cannot starve the pool.
         f_timestamp = pool.submit(_block_timestamp, ctx, resolved_block, head_timestamp)
         f_vault = pool.submit(_fetch_vault_reads, ctx, plasma_vault)
-        f_fees = pool.submit(_fetch_fee_data, ctx, plasma_vault)
-        f_withdraw = pool.submit(_fetch_withdraw_manager, ctx, plasma_vault)
+        failed: list[str] = []
+        f_fees = pool.submit(_fetch_fee_data, ctx, plasma_vault, failed)
+        f_withdraw = pool.submit(_fetch_withdraw_manager, ctx, plasma_vault, failed)
         f_roles = pool.submit(_fetch_role_accounts, ctx, plasma_vault)
         f_stored_total = pool.submit(
-            _safe_call, partial(plasma_vault.read_stored_markets_total, ctx)
+            _reported_call,
+            partial(plasma_vault.read_stored_markets_total, ctx),
+            _STORED_MARKETS_TOTAL,
+            failed,
         )
         f_markets = pool.submit(
             _fetch_market_reads, ctx, plasma_vault, with_lending_venues=lending
@@ -712,6 +738,7 @@ def fetch_vault_data(
             role_accounts=f_roles.result(),
             hypercore=f_hypercore.result(),
             stored_markets_total=f_stored_total.result(),
+            failed=sorted(failed),
         )
 
 
@@ -736,6 +763,7 @@ def _snapshot(
     role_accounts: list[RoleAccount] | None,
     hypercore: tuple[HyperCoreVaultState | None, list[str]],
     stored_markets_total: Amount | None,
+    failed: list[str],
 ) -> VaultData:
     """`VaultData` from the pipelines' results."""
     return VaultData(
@@ -763,7 +791,7 @@ def _snapshot(
         asset_price_usd=reads.asset_price_usd,
         fuse_markets=reads.fuse_markets,
         unimplemented_getters=reads.unimplemented_getters,
-        failed_reads=[*lending.failed, *derived.failed, *hypercore[1]],
+        failed_reads=[*failed, *lending.failed, *derived.failed, *hypercore[1]],
         withdraw_manager=withdraw[0],
         withdraw_manager_data=withdraw[1],
         fee_data=fee_data,
@@ -908,9 +936,7 @@ def _token_metadata(
     missing_decimals = sorted(breakdown - decimals.keys())
     if not missing_symbols and not missing_decimals:
         return symbols, decimals
-    tokens = {
-        a: ERC20(Web3.to_checksum_address(a)) for a in breakdown | substrate_addresses
-    }
+    tokens = {a: ERC20(to_checksum_address(a)) for a in breakdown | substrate_addresses}
     batch = Multicall3(ctx).batch()
     symbol_reads = [(a, batch.try_add(tokens[a].symbol())) for a in missing_symbols]
     decimals_reads = [

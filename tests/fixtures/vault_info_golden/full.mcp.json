@@ -97,12 +97,14 @@
     ],
     "performance_fee_recipients_note": "Named recipients of the performance fee and their shares. Excludes the IPOR DAO, whose share is the remainder up to performance_fee_manager_percent.",
     "high_water_mark": {
-      "high_water_mark": 1020000,
+      "high_water_mark": 1020000000000000000,
+      "high_water_mark_scale": 1000000000000,
+      "assets_per_share": "1.02",
       "last_update_timestamp": 1729000000,
       "last_update_utc": "2024-10-15T13:46:40Z",
       "update_interval_seconds": 604800
     },
-    "high_water_mark_note": "The performance fee applies only to gains above this exchange rate: the assets one whole share converts to, in underlying-asset units scaled by 10**asset_decimals. null when not known - most often because this vault's FeeManager predates high-water-mark support.",
+    "high_water_mark_note": "The performance fee applies only to gains above this exchange rate: the assets one whole share converts to. The raw value is in underlying-asset units times high_water_mark_scale, which differs between FeeManager deployments; assets_per_share is the same rate in whole assets. null when not known - most often because this vault's FeeManager predates high-water-mark support.",
     "management_fee_percent": 1.0,
     "management_fee_bps": 100,
     "management_fee_percent_note": "Management Fee the vault actually charges, annualized on total assets.",
@@ -615,7 +617,7 @@
     "balance_fuse_value_wad": 8240000000000000,
     "balance_fuse_value_wad_note": "balanceOf() of the HyperCore balance fuse evaluated in the vault's storage context through the universal reader: the figure updateMarketsBalances would store now. Null when the read failed, for example when the fuse's NAV-jump check against the stored market value reverts. nav_wad does not apply that check.",
     "nav_matches_balance_fuse": true,
-    "nav_matches_balance_fuse_note": "nav_wad == balance_fuse_value_wad at this block; null when the fuse value is unavailable, a NAV-jump revert included. While a HyperCore action is pending the fuse reports the value cached when it was enqueued, so a mismatch is expected then; with no action pending a mismatch means the SDK's identity and the contract disagree and must be investigated.",
+    "nav_matches_balance_fuse_note": "Whether balance_fuse_value_wad is what the fuse should report at this block: nav_wad, or pending.cached_value_wad while a HyperCore action is pending. False means the SDK's identity and the contract disagree and must be investigated. Null when the fuse value is unavailable, a NAV-jump revert included, and when it differs from nav_wad while the pending state is unknown.",
     "spot": [
       {
         "token_index": 0,
@@ -654,7 +656,7 @@
         "reduce_only_required": false
       }
     ],
-    "perp_markets_note": "Granted PerpMarket substrates: action asset, HIP-3 dex and read index, the perpAssetInfo coin name, the per-order notional cap (USD, 6 decimals) and whether only reduce-only orders are admitted.",
+    "perp_markets_note": "Granted PerpMarket substrates: action asset, HIP-3 dex and read index, the perpAssetInfo coin name, the per-order notional cap (USD, 6 decimals) and whether only reduce-only orders are admitted. A grant of an asset that is neither native nor HIP-3 authorizes no order; it is left out and named in a validation warning.",
     "pending": {
       "pending": false,
       "settled": true,
@@ -700,7 +702,8 @@
       "ERC20 holdings not covered by balance fuses:",
       "    STALE            10.0 ($20.00) — ($20.00) not reflected in totalAssets (stale cache)",
       "updateMarketsBalances needed — ERC20_VAULT_BALANCE cache stale",
-      "No price feed for 0x00000000000000000000000000000000000000b2 (NOPRICE)"
+      "No price feed for 0x00000000000000000000000000000000000000b2 (NOPRICE)",
+      "WARNING — the balance or decimals of token 0x00000000000000000000000000000000000000b4 (BROKEN) could not be read: it is left out of the ERC20 holdings and their checks"
     ],
     "criticals": [
       "CRITICAL — action fuse(s) registered for market COMPOUND_V3_USDC (2) but no balance fuse — positions via these fuses will not contribute to totalAssets: 0x00000000000000000000000000000000000000F5",

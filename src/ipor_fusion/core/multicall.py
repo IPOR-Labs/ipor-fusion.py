@@ -5,7 +5,7 @@ from typing import Generic, TypeVar
 
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion.core.context import Web3Context
@@ -15,7 +15,7 @@ from ipor_fusion.errors import EmptyCallResultError
 T = TypeVar("T")
 
 # Deterministic deployment, same address on every chain that has Multicall3.
-MULTICALL3_ADDRESS: ChecksumAddress = Web3.to_checksum_address(
+MULTICALL3_ADDRESS: ChecksumAddress = to_checksum_address(
     "0xcA11bde05977b3631167028862bE2a173976CA11"
 )
 
@@ -116,9 +116,16 @@ class Multicall3:
         for start in range(0, len(calls), self._batch_size):
             chunk = calls[start : start + self._batch_size]
             try:
-                results.extend(self._contract.aggregate3(chunk).call(self._ctx))
+                answers = self._contract.aggregate3(chunk).call(self._ctx)
             except EmptyCallResultError:
                 return None
+            # Checked per chunk: a short one and a long one can add up to the
+            # right total with every result between them on the wrong call.
+            if len(answers) != len(chunk):
+                raise DecodingError(
+                    f"aggregate3 returned {len(answers)} results for {len(chunk)} calls"
+                )
+            results.extend(answers)
         return results
 
 

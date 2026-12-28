@@ -57,6 +57,7 @@ from ipor_fusion.validation import (
 from ipor_fusion.vault_data import (
     VaultData,
 )
+from ipor_fusion.vault_managers import FeeData
 
 BLOCK_EXPLORER_URLS: dict[ChainId, str] = {
     ChainId(1): "https://etherscan.io",
@@ -162,6 +163,8 @@ class RecipientFeeJson(TypedDict):
 
 class HighWaterMarkJson(TypedDict):
     high_water_mark: int
+    high_water_mark_scale: int
+    assets_per_share: str
     last_update_timestamp: Timestamp
     last_update_utc: str | None
     update_interval_seconds: Period
@@ -627,13 +630,23 @@ def _build_recipient_fees_json(
     ]
 
 
+def _format_high_water_mark(
+    hwm: HighWaterMarkPerformanceFee, scale: int, asset_decimals: int
+) -> str:
+    # Six more digits than the asset has, so that a fraction of its unit shows.
+    return _format_amount(hwm.high_water_mark * 10**6 // scale, asset_decimals + 6)
+
+
 def _build_high_water_mark_json(
-    hwm: HighWaterMarkPerformanceFee | None,
+    fees: FeeData, asset_decimals: int
 ) -> HighWaterMarkJson | None:
-    if hwm is None:
+    if (hwm := fees.high_water_mark) is None:
         return None
+    scale = fees.high_water_mark_scale
     return {
         "high_water_mark": hwm.high_water_mark,
+        "high_water_mark_scale": scale,
+        "assets_per_share": _format_high_water_mark(hwm, scale, asset_decimals),
         "last_update_timestamp": hwm.last_update,
         "last_update_utc": (
             _unix_to_iso(hwm.last_update) if hwm.last_update > 0 else None
@@ -702,7 +715,7 @@ def _build_fees_json(data: VaultData) -> FeesJson | None:
             fees.performance_fee_recipients
         ),
         "performance_fee_recipients_note": _FEE_DOCS["performance_fee_recipients"],
-        "high_water_mark": _build_high_water_mark_json(fees.high_water_mark),
+        "high_water_mark": _build_high_water_mark_json(fees, data.asset_decimals),
         "high_water_mark_note": _FEE_DOCS["high_water_mark"],
         "management_fee_percent": _bps_to_percent(fees.management_fee_vault_bps),
         "management_fee_bps": fees.management_fee_vault_bps,
@@ -1091,15 +1104,17 @@ def _substrates_json(
     data: VaultData,
     resolve_name: Callable[[HexAddress], str],
 ) -> dict[str, list[SubstrateEntryJson]]:
-    """Decoded substrates per balance-fuse market, with the snapshot's symbols
+    """Decoded substrates per market of the snapshot (balance-fuse markets
+    first, in fuse order), with the snapshot's symbols
     and contract names resolved concurrently for every substrate address."""
     market_substrates = data.market_substrates or {}
     decoded: list[tuple[str, list[SubstrateInfo]]] = []
     addresses: set[HexAddress] = set()
-    for bf in data.balance_fuses:
-        if subs := market_substrates.get(bf.market_id):
-            infos = [decode_substrate(sub, market_id=bf.market_id) for sub in subs]
-            decoded.append((format_market_label(bf.market_id), infos))
+    fused = [bf.market_id for bf in data.balance_fuses]
+    for market_id in dict.fromkeys([*fused, *market_substrates]):
+        if subs := market_substrates.get(market_id):
+            infos = [decode_substrate(sub, market_id=market_id) for sub in subs]
+            decoded.append((format_market_label(market_id), infos))
             addresses.update(info.address for info in infos if info.address)
 
     contract_futs = {addr: pool.submit(resolve_name, addr) for addr in addresses}

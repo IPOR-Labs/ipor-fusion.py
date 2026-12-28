@@ -5,10 +5,12 @@ import logging
 import re
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from eth_account import Account
 from eth_typing import ChecksumAddress, HexStr
-from eth_utils import encode_hex
+from eth_utils import encode_hex, to_checksum_address
 from hexbytes import HexBytes
 from requests import ConnectionError as RequestsConnectionError
 from requests import ConnectTimeout, HTTPError, Timeout
@@ -145,6 +147,51 @@ def _is_unrecognized_revert(exc: Web3RPCError) -> bool:
     return message is not None and _UNRECOGNIZED_REVERT_MARKER in message
 
 
+# What web3 puts in ``ContractLogicError.data`` when the error had none.
+_NO_ERROR_DATA = "no data"
+_REVERT_DATA = re.compile(r"0x[0-9a-fA-F]{8,}")
+
+
+def refused_call(exc: ContractLogicError) -> Web3RPCError | None:
+    """The node's refusal web3 reported as a revert; ``None`` for a revert.
+
+    web3 raises ``ContractLogicError`` for any ``eth_call`` or
+    ``eth_estimateGas`` error whose ``data`` is null, an object or a long
+    enough string, whatever its message, so a rate limit would read as a
+    contract without the getter. Such an error is a revert only if it carries
+    revert data or its text says so.
+    """
+    message, data = exc.message or "execution reverted", exc.data
+    if data == _NO_ERROR_DATA:  # recognized by its code or message
+        return None
+    if isinstance(data, dict):
+        # The prefix is web3's own; Hardhat nests the revert data.
+        message = message.removeprefix("execution reverted: ")
+        data = data.get("data")
+    if isinstance(data, str) and _REVERT_DATA.fullmatch(data):
+        return None
+    if "revert" in f"{message} {data}".lower():
+        return None
+    return Web3RPCError(message)
+
+
+@contextmanager
+def _node_errors_told_apart() -> Iterator[None]:
+    """Correct web3's reading of an error answer in both directions: a revert
+    it misses and a refusal it takes for a revert."""
+    try:
+        yield
+    except ContractLogicError as exc:
+        refusal = refused_call(exc)
+        if refusal is None:
+            raise
+        raise refusal from exc
+    except Web3RPCError as exc:
+        if _is_unrecognized_revert(exc):
+            raise ContractLogicError("execution reverted", data=None) from exc
+        raise
+
+
 class Web3Context:
     """Manages Web3 connection, signing, and transaction dispatch."""
 
@@ -203,7 +250,7 @@ class Web3Context:
             self._signer = signer
         elif private_key:
             account = Account.from_key(private_key)
-            self._signer = Web3.to_checksum_address(account.address)
+            self._signer = to_checksum_address(account.address)
 
     @property
     def web3(self) -> Web3:
@@ -301,14 +348,10 @@ class Web3Context:
         data: bytes,
         block: BlockIdentifier | None = None,
     ) -> HexBytes:
-        try:
+        with _node_errors_told_apart():
             return self.web3.eth.call(
                 {"to": to, "data": data}, block_identifier=self._resolve_block(block)
             )
-        except Web3RPCError as exc:
-            if _is_unrecognized_revert(exc):
-                raise ContractLogicError("execution reverted", data=None) from exc
-            raise
 
     def _resolve_block(self, block: BlockIdentifier | None) -> BlockIdentifier:
         return block if block is not None else self._default_block
@@ -554,15 +597,11 @@ class Web3Context:
         from_address: ChecksumAddress,
         block: BlockIdentifier = "latest",
     ) -> int:
-        try:
+        with _node_errors_told_apart():
             estimated = self.web3.eth.estimate_gas(
                 {"to": to, "from": from_address, "data": data},
                 block_identifier=block,
             )
-        except Web3RPCError as exc:
-            if _is_unrecognized_revert(exc):
-                raise ContractLogicError("execution reverted", data=None) from exc
-            raise
         # State can shift between estimate and execution, so pad the limit; it is
         # only a ceiling, and unused gas is not charged.
         return int(self._gas_multiplier * estimated)

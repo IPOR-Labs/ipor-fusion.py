@@ -12,8 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 from _multicall import multicall_aware
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import (
@@ -37,6 +36,7 @@ from ipor_fusion.hypercore import (
     perp_px_decimals,
     read_hypercore_nav,
 )
+from ipor_fusion.onchain_text import MAX_ONCHAIN_TEXT_CHARS
 from ipor_fusion.readers.hypercore import (
     ACCOUNT_MARGIN_SUMMARY_PRECOMPILE,
     CORE_USER_EXISTS_PRECOMPILE,
@@ -59,13 +59,13 @@ from ipor_fusion.types import (
     Price,
 )
 
-ZERO = Web3.to_checksum_address("0x" + "00" * 20)
-VAULT = Web3.to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
-READER = Web3.to_checksum_address("0x01fcd96f5049946bd10396b86e0b3d3ae7fff539")
-BALANCE_FUSE = Web3.to_checksum_address("0x66f605b579dbe23c552edcf480de71198f3c4cd1")
-ORACLE = Web3.to_checksum_address("0x310ab1069ef88bc7752f3a64299cbdc80cc223f7")
-USDC = Web3.to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
-USDC_CORE_EVM = Web3.to_checksum_address("0x6b9e773128f453f5c2c60935ee2de2cbc5390a24")
+ZERO = to_checksum_address("0x" + "00" * 20)
+VAULT = to_checksum_address("0x41c46c328036fa7865d5cb15d531d7c5120f05c8")
+READER = to_checksum_address("0x01fcd96f5049946bd10396b86e0b3d3ae7fff539")
+BALANCE_FUSE = to_checksum_address("0x66f605b579dbe23c552edcf480de71198f3c4cd1")
+ORACLE = to_checksum_address("0x310ab1069ef88bc7752f3a64299cbdc80cc223f7")
+USDC = to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
+USDC_CORE_EVM = to_checksum_address("0x6b9e773128f453f5c2c60935ee2de2cbc5390a24")
 MARKET = MarketId(54)
 
 # The vault's market grants on 2026-10-02, as `getMarketSubstrates(54)` returned them.
@@ -136,7 +136,7 @@ class TestPrecompileCalls:
             "USDC",
             (),
             0,
-            Web3.to_checksum_address("0x" + "00" * 20),
+            to_checksum_address("0x" + "00" * 20),
             USDC_CORE_EVM,
             8,
             8,
@@ -165,10 +165,35 @@ class TestPrecompileCalls:
             self.reader.core_user_exists(VAULT).decode(encode(["bool"], [True])) is True
         )
 
+    @pytest.mark.parametrize(
+        ("raw", "shown"),
+        [
+            ("xyz:NVDA", "xyz:NVDA"),
+            ("", ""),
+            ("BTC\x1b]0;title\x07", "BTC]0;title"),
+            ("BTC\n  NAV: 1.00 USD", "BTC   NAV: 1.00 USD"),
+            ("B\u202eT\u200bC", "BTC"),
+            ("x" * 10_000, "x" * MAX_ONCHAIN_TEXT_CHARS + "…"),
+        ],
+        ids=["plain", "empty", "terminal-escape", "line-break", "invisible", "long"],
+    )
+    def test_names_a_deployer_chose_are_sanitized(self, raw, shown):
+        info = self.reader.perp_asset_info(1).decode(
+            encode(["(string,uint32,uint8,uint8,bool)"], [(raw, 1, 5, 50, False)])
+        )
+        token = self.reader.token_info(1).decode(
+            encode(
+                ["(string,uint64[],uint64,address,address,uint8,uint8,int8)"],
+                [(raw, *TOKEN_INFO[1:])],
+            )
+        )
+
+        assert (info.coin, token.name) == (shown, shown)
+
     def test_bbo_takes_the_action_asset(self):
         call = self.reader.bbo(110_002)
         # The literal, so a wrong BBO_PRECOMPILE fails.
-        assert call.to == Web3.to_checksum_address("0x" + "00" * 18 + "080e")
+        assert call.to == to_checksum_address("0x" + "00" * 18 + "080e")
         assert call.data == encode(["uint32"], [110_002])
         bbo = call.decode(encode(["uint64", "uint64"], [213_750, 213_770]))
         assert bbo == HyperCoreBbo(bid=213_750, ask=213_770)
@@ -194,8 +219,8 @@ class TestPrecompileCalls:
             self.reader.bbo(1 << 32)
 
 
-USDC = Web3.to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
-REWARDS_MANAGER = Web3.to_checksum_address("0x" + "5e" * 20)
+USDC = to_checksum_address("0xb88339cb7199b77e23db6e890353e22632ba630f")
+REWARDS_MANAGER = to_checksum_address("0x" + "5e" * 20)
 
 
 def _pending_action(**over) -> tuple:
@@ -514,11 +539,11 @@ def _universal_read(
 ) -> bytes:
     """`PlasmaVault.read` double: the pending reader or the balance fuse."""
     target, inner = decode(["address", "bytes"], data[4:])
-    if Web3.to_checksum_address(target) == READER:
+    if to_checksum_address(target) == READER:
         if pending_payload is not None:
             return pending_payload
         return _pending_state_raw(pending=False, settled=True, **pending_action)
-    assert Web3.to_checksum_address(target) == BALANCE_FUSE
+    assert to_checksum_address(target) == BALANCE_FUSE
     assert bytes(inner) == _selector("balanceOf()")
     return encode(["(bytes)"], [(encode(["uint256"], [8_245_000_000_000_000]),)])
 
@@ -559,10 +584,10 @@ def _vault_state_handler(
     def asset_price(data: bytes) -> bytes:
         assert data[:4] == _selector("getAssetPrice(address)")
         (asset,) = decode(["address"], data[4:])
-        if asset_prices and Web3.to_checksum_address(asset) in asset_prices:
+        if asset_prices and to_checksum_address(asset) in asset_prices:
             return encode(
                 ["uint256", "uint256"],
-                list(asset_prices[Web3.to_checksum_address(asset)]),
+                list(asset_prices[to_checksum_address(asset)]),
             )
         if isinstance(price, BaseException):
             raise price
@@ -605,7 +630,7 @@ _UNKNOWN_CONFIG_KEY = bytes.fromhex(
 # A second PerpDexIds grant beside the one in SUBSTRATES.
 _DUPLICATE_PERP_DEX_IDS = HyperCoreSubstrates.config(HyperCoreConfigKey.PERP_DEX_IDS, 2)
 # A second spot token, at another index and with its own oracle key.
-OTHER_ASSET = Web3.to_checksum_address("0x" + "0a" * 20)
+OTHER_ASSET = to_checksum_address("0x" + "0a" * 20)
 _OTHER_SPOT_TOKEN = HyperCoreSubstrates.spot_token(HyperCoreTokenIndex(7), OTHER_ASSET)
 
 
@@ -945,6 +970,25 @@ class TestVaultState:
         assert (market.asset, market.dex, market.read_index) == (110_002, 1, 10_002)
         assert (market.coin, market.max_notional_usd6) == ("xyz:NVDA", 15_000_000)
         assert market.reduce_only_required is False
+
+    def test_a_perp_grant_outside_both_families_leaves_the_rest_readable(self):
+        """The contracts value such a vault: only trading the asset reverts."""
+        strays = (10_000, 109_999, 100_000_000)
+        # PerpMarket layout: type byte 2, asset at bit 216, cap at bit 128.
+        words = [
+            (2 << 248 | asset << 216 | 1 << 128).to_bytes(32, "big") for asset in strays
+        ]
+        ctx = _ctx()
+        ctx.chain_id = 999
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(xyz_value=0, substrates=[*words, *SUBSTRATES])
+        )
+        state = read_hypercore_vault_state(
+            ctx, VAULT, BALANCE_FUSE, MARKET, pending_reader=READER
+        )
+        assert state.unsupported_perp_assets == strays
+        assert [market.asset for market in state.perp_markets] == [110_002]
+        assert state.nav_matches_balance_fuse is True
 
     def test_without_a_known_reader_the_pending_state_is_none(self):
         ctx = _ctx()

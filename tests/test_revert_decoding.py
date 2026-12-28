@@ -4,8 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 from _simulate import run_with_response, simulate_response
 from eth_abi import encode as abi_encode
-from eth_utils import function_signature_to_4byte_selector, keccak
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 
 from ipor_fusion import VaultSimulator
 from ipor_fusion.abi_signature import split_param_types
@@ -231,8 +230,8 @@ def test_get_revert_reason_data_not_hex_prefix():
 # carrying no revert payload at all.
 # ---------------------------------------------------------------------------
 
-_SIM_VAULT = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-_SIM_ALPHA = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
+_SIM_VAULT = to_checksum_address("0x1111111111111111111111111111111111111111")
+_SIM_ALPHA = to_checksum_address("0x2222222222222222222222222222222222222222")
 
 
 def _sim_with_one_execute() -> VaultSimulator:
@@ -285,7 +284,7 @@ def test_registered_custom_error_decodes_every_argument_kind():
     owner = "0x" + "ab" * 20
     data = _custom(signature, 42, owner, b"\x01" * 32, True, "why")
     assert _decode_revert_reason(data) == (
-        f'SdkTestError(42, {Web3.to_checksum_address(owner)}, 0x{"01" * 32}, true, "why")'
+        f'SdkTestError(42, {to_checksum_address(owner)}, 0x{"01" * 32}, true, "why")'
     )
 
 
@@ -299,7 +298,7 @@ def test_registered_custom_error_keeps_a_tuple_parameter_whole():
     owner = "0x" + "ab" * 20
     data = _custom(signature, (5, owner), True)
     assert _decode_revert_reason(data) == (
-        f"SdkTestTuple((5, {Web3.to_checksum_address(owner)}), true)"
+        f"SdkTestTuple((5, {to_checksum_address(owner)}), true)"
     )
 
 
@@ -311,7 +310,7 @@ def test_registered_custom_error_decodes_a_nested_tuple():
     owner = "0x" + "cd" * 20
     data = _custom(signature, (9, (owner, b"\x03" * 32)))
     assert _decode_revert_reason(data) == (
-        f"SdkTestNested((9, ({Web3.to_checksum_address(owner)}, 0x{'03' * 32})))"
+        f"SdkTestNested((9, ({to_checksum_address(owner)}, 0x{'03' * 32})))"
     )
 
 
@@ -332,8 +331,7 @@ def test_registered_custom_error_formats_array_elements():
     owner = "0x" + "ef" * 20
     data = _custom(signature, [owner], [(1, "a\nb")], [b"\x01\x02", b"\x03\x04"])
     assert _decode_revert_reason(data) == (
-        f'SdkTestArrays([{Web3.to_checksum_address(owner)}], [(1, "a b")], '
-        "[0x0102, 0x0304])"
+        f'SdkTestArrays([{to_checksum_address(owner)}], [(1, "a b")], [0x0102, 0x0304])'
     )
 
 

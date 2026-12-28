@@ -22,11 +22,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
-from eth_utils import keccak
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
+from ipor_fusion.abi_encoding import address_bytes, encode
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.contract import _encode_calldata
 from ipor_fusion.core.logs import RawLog
@@ -59,14 +59,14 @@ def _uint(value: int, bits: int, name: str) -> bytes:
 
 def address_to_bytes32(address: ChecksumAddress) -> bytes:
     """``AddressCast.toBytes32``: left-pad a 20-byte address to 32 bytes."""
-    return bytes(12) + bytes.fromhex(address.removeprefix("0x"))
+    return bytes(12) + address_bytes(address)
 
 
 def bytes32_to_address(value: bytes) -> ChecksumAddress:
     """``AddressCast.toAddress``: the address in the low 20 bytes."""
     if len(value) != 32 or value[:12] != bytes(12):
         raise ValueError(f"not a left-padded address: 0x{value.hex()}")
-    return Web3.to_checksum_address(value[12:])
+    return to_checksum_address(value[12:])
 
 
 @dataclass(frozen=True, slots=True)

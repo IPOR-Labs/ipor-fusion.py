@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from typing import Protocol, TypeVar, runtime_checkable
 
 from eth_typing import ChecksumAddress
+from eth_utils import function_signature_to_4byte_selector
 from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
@@ -80,6 +81,39 @@ _UNIMPLEMENTED_GETTER_IMPACT = {
 }
 
 _UNPRICEABLE_BLOCKS = "updateMarketsBalances and every execute on this market"
+
+# ERC20 calls whose arguments name who receives (or may later pull) the tokens.
+_TOKEN_MOVES = {
+    "0x" + function_signature_to_4byte_selector(signature).hex(): signature.split("(")[
+        0
+    ]
+    for signature in (
+        "transfer(address,uint256)",
+        "approve(address,uint256)",
+        "transferFrom(address,address,uint256)",
+    )
+}
+
+# Markets whose substrates grant (target, selector) calls made by an executor,
+# with the Fuse Whitelist types whose source was read to check neither more; the
+# first is the public one. RWAOperationFuse is its earlier build.
+_TARGET_CALL_FUSES = {
+    IporFusionMarkets.ASYNC_ACTION: ("AsyncActionFuse",),
+    IporFusionMarkets.EXTERNAL_STATE: (
+        "ExternalStateOperationFuse",
+        "RWAOperationFuse",
+    ),
+}
+
+# Fuses of those markets that never call a granted target.
+_NO_TARGET_CALL_TYPES = frozenset(
+    {
+        "AsyncActionBalanceFuse",
+        "ExternalStateBalanceFuse",
+        "ExternalStateRescueFuse",
+        "ExternalStateUnpauseFuse",
+    }
+)
 
 
 class WithdrawQueue(Protocol):
@@ -178,7 +212,8 @@ class VaultState(Protocol):
     @property
     def failed_reads(self) -> Sequence[str]:
         """Validation inputs whose read failed (``lending_health``,
-        ``unpriceable_priced_tokens``): their checks did not run."""
+        ``unpriceable_priced_tokens``), so their checks did not run, and optional
+        data the node did not answer (``stored_markets_total``, ...)."""
         ...
 
     @property
@@ -350,8 +385,8 @@ def _vault_fuses(state: VaultState) -> dict[FuseAddress, MarketId]:
 
 
 def _fuses_without_market(state: VaultState) -> list[FuseAddress]:
-    """Fuses whose ``MARKET_ID()`` could not be read: the whitelist check, which
-    works per market, cannot cover them."""
+    """Fuses whose ``MARKET_ID()`` could not be read: the whitelist and orphan
+    fuse checks, which work per market, cannot cover them."""
     known = {*(state.fuse_markets or {}), *(bf.fuse for bf in state.balance_fuses)}
     return [fuse for fuse in state.fuses if fuse not in known]
 
@@ -381,10 +416,13 @@ def validate_vault_state(
         *_dependency_without_balance_fuse_findings(state),
         *_hyperlend_untracked_asset_findings(state),
         *_hyperlend_malformed_substrate_findings(state),
+        *_noncanonical_substrate_findings(state),
+        *_free_recipient_findings(state, fuse_whitelist),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
         *_euler_pool_debt_findings(state),
         *_failed_read_findings(state),
+        *_unvalued_pending_withdrawals_findings(state),
         *_reconciliation_findings(state, reconciliation),
         *_erc20_findings(state, state.erc20),
         *_fuse_whitelist_findings(state, fuse_whitelist),
@@ -544,6 +582,7 @@ def _hypercore_findings(state: VaultState) -> list[Finding]:
     return [
         *_hypercore_nav_findings(state.hypercore),
         *_hypercore_perp_findings(state.hypercore.nav),
+        *_hypercore_perp_asset_findings(state.hypercore),
     ]
 
 
@@ -553,12 +592,10 @@ def _hypercore_nav_findings(hypercore: HyperCoreVaultState) -> list[Finding]:
     otherwise, so the expected figure depends on the pending state; with any
     of the three unread there is nothing to compare (an incomplete read)."""
     fuse_value, pending = hypercore.balance_fuse_value_wad, hypercore.pending
-    if fuse_value is None or pending is None:
+    expected = hypercore.expected_balance_fuse_value_wad
+    if fuse_value is None or pending is None or expected is None:
         return []
-    if pending.pending:
-        expected, source = pending.cached_value_wad, "the value cached at enqueue"
-    else:
-        expected, source = hypercore.nav.value_wad, "the live NAV"
+    source = "the value cached at enqueue" if pending.pending else "the live NAV"
     line = (
         f"HyperCore balance fuse {format_fixed(fuse_value, WAD_DECIMALS)} USD "
         f"vs {source} {format_fixed(expected, WAD_DECIMALS)} USD"
@@ -596,16 +633,28 @@ def _hypercore_perp_findings(nav: HyperCoreNav) -> list[Finding]:
     ]
 
 
+def _hypercore_perp_asset_findings(hypercore: HyperCoreVaultState) -> list[Finding]:
+    return [
+        Finding(
+            "hypercore_perp_unsupported",
+            "warning",
+            f"WARNING — PerpMarket grant of asset {asset}: neither a native nor a "
+            "HIP-3 perp asset, so the grant authorizes no order",
+        )
+        for asset in hypercore.unsupported_perp_assets
+    ]
+
+
 def _fuse_whitelist_findings(
     state: VaultState, check: FuseWhitelistCheck | None
 ) -> list[Finding]:
+    unread = _unread_fuse_market_findings(state)
     if check is None:
-        return []
+        return unread
     issues = fuse_whitelist_issues(
         check, _vault_fuses(state), (bf.fuse for bf in state.balance_fuses)
     )
-    unchecked = _fuses_without_market(state)
-    if not issues and not unchecked:
+    if not issues and not unread:
         return [
             Finding(
                 "fuse_whitelist", "ok", "Every fuse is active in the Fuse Whitelist"
@@ -615,16 +664,21 @@ def _fuse_whitelist_findings(
         Finding("fuse_whitelist", "warning", f"WARNING — {issue.message}")
         for issue in issues
     ]
-    if unchecked:
-        findings.append(
-            Finding(
-                "incomplete_read",
-                "warning",
-                f"WARNING — MARKET_ID() of {', '.join(unchecked)} could not be"
-                " read: not checked against the Fuse Whitelist",
-            )
+    return [*findings, *unread]
+
+
+def _unread_fuse_market_findings(state: VaultState) -> list[Finding]:
+    unchecked = _fuses_without_market(state)
+    if not unchecked:
+        return []
+    return [
+        Finding(
+            "incomplete_read",
+            "warning",
+            f"WARNING — MARKET_ID() of {', '.join(unchecked)} could not be read:"
+            " not checked for a missing balance fuse or against the Fuse Whitelist",
         )
-    return findings
+    ]
 
 
 def _orphan_fuse_findings(state: VaultState) -> list[Finding]:
@@ -695,7 +749,8 @@ def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding
 
     A refresh expands the graph transitively and reverts with
     ``MarketWithoutBalanceFuse`` on the first market that has none, so every
-    ``execute`` touching a market that reaches it reverts.
+    ``execute`` touching a market that reaches it reverts. Market 62 has no
+    balance fuse and allows no edge, so only the removal is advised for it.
     """
     balance_markets = {bf.market_id for bf in state.balance_fuses}
     sources: dict[MarketId, list[MarketId]] = {}
@@ -711,11 +766,19 @@ def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding
             f"but is a dependency of "
             f"{', '.join(format_market_label(m) for m in sorted(sources[dep]))} "
             f"— every balance refresh that reaches it reverts with "
-            f"MarketWithoutBalanceFuse({dep}) — fix: register a balance fuse "
-            f"for market {dep} or remove the edge",
+            f"MarketWithoutBalanceFuse({dep}) — fix: {_balance_edge_fix(dep)}",
         )
         for dep in sorted(sources)
     ]
+
+
+def _balance_edge_fix(market_id: MarketId) -> str:
+    if market_id == IporFusionMarkets.RESERVE_VAULT_BOOST:
+        return (
+            f"remove the edge (market {market_id} only lists the reserve vaults "
+            "to settle: it takes no balance fuse and no dependency edge)"
+        )
+    return f"register a balance fuse for market {market_id} or remove the edge"
 
 
 def _hyperlend_untracked_asset_findings(state: VaultState) -> list[Finding]:
@@ -796,6 +859,94 @@ def _hyperlend_malformed_substrate_findings(state: VaultState) -> list[Finding]:
     return findings
 
 
+def _noncanonical_substrate_findings(state: VaultState) -> list[Finding]:
+    """Words ``decode_substrate`` reports as noncanonical, in any market read
+    but Hyperlend, which has its own findings. Other decoding errors (an unknown
+    type) are a gap of the SDK, not of the vault, and are not reported.
+    """
+    return [
+        Finding(
+            "malformed_substrate",
+            "warning",
+            f"WARNING — market {format_market_label(market_id)}: substrate "
+            f"0x{raw.hex()} is not a canonical word — no action reads it as a "
+            f"grant — fix: grant the substrate list again with the canonical "
+            f"word or without it",
+        )
+        for market_id, words in sorted((state.market_substrates or {}).items())
+        if market_id != IporFusionMarkets.HYPERLEND
+        for raw in words
+        if decode_substrate(raw, market_id=market_id).type_label == "noncanonical"
+    ]
+
+
+def _token_move_grants(state: VaultState, market_id: MarketId) -> list[str]:
+    """``<call> on <token>`` for each token-moving call the market grants."""
+    grants = set()
+    for raw in (state.market_substrates or {}).get(market_id, []):
+        info = decode_substrate(raw, market_id=market_id)
+        move = _TOKEN_MOVES.get(info.extra.get("selector", ""))
+        if move is None or info.address is None or int(info.address, 16) == 0:
+            continue
+        grants.add(f"{move} on {info.address}")
+    return sorted(grants)
+
+
+def _unread_fuses_note(
+    fuses: list[FuseAddress], check: FuseWhitelistCheck | None, market_id: MarketId
+) -> str:
+    """Which of ``fuses`` the recipient claim was not verified for."""
+    entries = check.entries if check else {}
+    read = _TARGET_CALL_FUSES[market_id]
+    unread = [f for f in fuses if f not in entries or entries[f].type_name not in read]
+    if not unread:
+        return ""
+    return (
+        f"; not verified for {', '.join(unread)}, which the Fuse Whitelist does "
+        f"not confirm to be a {read[0]}"
+    )
+
+
+def _fuses_calling_targets(
+    state: VaultState, check: FuseWhitelistCheck | None, market_id: MarketId
+) -> list[FuseAddress]:
+    """Installed action fuses of the market that may make the granted calls:
+    all but those the Fuse Whitelist types as never making them."""
+    entries = check.entries if check else {}
+    return sorted(
+        fuse
+        for fuse, market in (state.fuse_markets or {}).items()
+        if market == market_id
+        and not (fuse in entries and entries[fuse].type_name in _NO_TARGET_CALL_TYPES)
+    )
+
+
+def _free_recipient_findings(
+    state: VaultState, check: FuseWhitelistCheck | None
+) -> list[Finding]:
+    """Grants that let the caller of a fuse pick who gets the tokens."""
+    findings = []
+    for market_id, (fuse_name, *_) in _TARGET_CALL_FUSES.items():
+        grants = _token_move_grants(state, market_id)
+        fuses = _fuses_calling_targets(state, check, market_id)
+        if not grants or not fuses:
+            continue
+        findings.append(
+            Finding(
+                "free_recipient",
+                "warning",
+                f"WARNING — market {format_market_label(market_id)}: substrates "
+                f"grant {', '.join(grants)} to the market's executor, and action "
+                f"fuse(s) {', '.join(fuses)} are installed — the public "
+                f"{fuse_name} checks the target and the selector of a call, not "
+                f"its arguments, so the holder of ALPHA_ROLE may choose the "
+                f"recipient of the executor's tokens"
+                f"{_unread_fuses_note(fuses, check, market_id)}",
+            )
+        )
+    return findings
+
+
 def _unpriceable_token_findings(state: VaultState) -> list[Finding]:
     """Critical only when ``balanceOf()`` demonstrably reverts now; a latent or
     unread position is a warning."""
@@ -858,6 +1009,14 @@ _FAILED_READ_IMPACT = {
     "lending_health": "the liquidation risk of the lending positions is unknown",
     "unpriceable_priced_tokens": "tokens the price oracle cannot price were not "
     "looked for",
+    "stored_markets_total": "whether totalAssets leaves out the unrealized "
+    "management fee is unknown, so the reconciliation does not net it",
+    "fee_manager": "the FeeManager's fees and recipients are missing",
+    "withdraw_window": "the WithdrawManager's window is shown as 0",
+    "shares_to_release": "pending withdrawals count as 0 in the reconciliation",
+    "last_release_funds_timestamp": "the WithdrawManager's last release is shown "
+    "as none",
+    "aave_positions": "its positions are missing from the breakdown",
     "hypercore": "the HyperCore NAV was not valued or compared with its balance fuse",
     "hypercore_balance_fuse": "the HyperCore NAV was not compared with what its "
     "balance fuse reports",
@@ -1012,6 +1171,24 @@ def _reconciliation_findings(
     return findings
 
 
+def _unvalued_pending_withdrawals_findings(state: VaultState) -> list[Finding]:
+    queue = state.withdraw_manager_data
+    if (
+        queue is None
+        or queue.shares_to_release <= 0
+        or queue.shares_to_release_assets is not None
+    ):
+        return []
+    return [
+        Finding(
+            "incomplete_read",
+            "warning",
+            "WARNING — the value of sharesToRelease could not be read: pending "
+            "withdrawals count as 0 in the reconciliation",
+        )
+    ]
+
+
 def _substrate_addresses(state: VaultState) -> set[str]:
     """Lowercase addresses among the substrates of every balance-fuse market."""
     substrates = state.market_substrates or {}
@@ -1052,6 +1229,21 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
     findings.extend(
         Finding("missing_price_feed", "warning", f"No price feed for {token}")
         for token in erc20.unpriced_tokens
+    )
+    # Once per token: a market can grant one twice.
+    unread = dict.fromkeys(
+        f"{token.address} ({token.symbol})"
+        for token in erc20.tokens
+        if token.balance is None or token.decimals is None
+    )
+    findings.extend(
+        Finding(
+            "incomplete_read",
+            "warning",
+            f"WARNING — the balance or decimals of token {token} could not be read: "
+            "it is left out of the ERC20 holdings and their checks",
+        )
+        for token in unread
     )
     return findings
 
@@ -1114,7 +1306,7 @@ def _format_amount(raw: int, decimals: int) -> str:
     """A raw amount with thousands separators and at most six decimals."""
     if decimals == 0:
         return f"{raw:,}"
-    integer_part = raw // (10**decimals)
-    fractional_part = raw % (10**decimals)
+    integer_part, fractional_part = divmod(abs(raw), 10**decimals)
     frac_str = str(fractional_part).zfill(decimals)[:6].rstrip("0") or "0"
-    return f"{integer_part:,}.{frac_str}"
+    sign = "-" if raw < 0 else ""
+    return f"{sign}{integer_part:,}.{frac_str}"

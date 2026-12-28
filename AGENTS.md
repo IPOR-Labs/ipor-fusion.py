@@ -183,6 +183,10 @@ checkout's default profile), the pending reader included.
 - Dependencies: `>=x,<next-major` ranges in `pyproject.toml`, resolved by
   `uv.lock`; `pyright` is pinned exactly. `certifi` is the deliberate exception: it
   is calendar-versioned, and its floor only forces a CA bundle with recent revocations.
+- web3 is the JSON-RPC transport only. Hashing, checksums and address checks come
+  from `eth_utils`, never from `Web3.*`; `tests/test_sdk_layering.py` lists every
+  module that touches the web3 client and every web3 type and exception in use.
+  Remove an entry with the use it names; do not add one for a helper.
 - Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
   resolution from a package index in the project (`uv lock`, `uv add`, the build
   requirements of `uv build`) take only artifacts uploaded at least 14 days earlier, and refuse an
@@ -246,6 +250,10 @@ checkout's default profile), the pending reader included.
 - `abi_signature.py` — `split_param_types`, the one splitter of a signature's
   parameter types (tuples stay whole); a leaf, so that the modules `core`
   imports, `errors` among them, can use it too
+- `abi_encoding.py` — `encode` and `encode_packed`, `eth_abi` with an address
+  encoder that refuses a wrong EIP-55 checksum. The package never imports them from
+  `eth_abi` (`tests/test_abi_encoding.py` enforces it); an address packed by hand
+  goes through its `address_bytes`. A leaf
 - `chains.py` chain registry; `market_ids.py` `IporFusionMarkets`; `types.py`; `errors.py`
   defines every SDK exception class (`tests/test_error_hierarchy.py` pins it)
 - `fusion_errors.py` — `FUSION_ERROR_SIGNATURES`, every custom error of the
@@ -334,6 +342,12 @@ checkout's default profile), the pending reader included.
   filter, falling back to the scan on `LogSourceUnavailable`;
   prefer a storage or view read over a scan, as `read_balance_fuses` and
   `read_withdraw_manager_address` do), `plasma_vault`, `access`, `withdraw_manager`, `rewards_manager`, `fee_manager`,
+  `rpc` (`RpcClient`: the SDK's own JSON-RPC client, not used by `Web3Context` yet; it
+  serves only the methods the SDK calls and leaves transport failures as `requests`
+  raises them), `rpc_types` (the shapes it takes and returns) and `rpc_codec` (its
+  parameters and answers: any answer decodes or raises an `RpcError`;
+  `tests/test_rpc_differential.py` compares both with web3 on the same bytes and lists
+  every deliberate difference in `DEVIATIONS`),
   `simulation` (`VaultSimulator`, eth_simulateV1, `erc20_balance_slot` and ERC-20 balance
   overrides), `simulation_result` (the run's records, `SimulatedLog`, and the parsing
   of the node's response), `oracle`, `fusion_factory`,
@@ -645,8 +659,12 @@ decoder adds its own fields.
 - A validation input that cannot be read is never a silent `ok`: a lending
   position whose reads fail is an `UnreadableLendingMarket` (a `lending_health`
   warning), a failed lending-health or unpriceable-token read is named in
-  `VaultData.failed_reads` (an `incomplete_read` warning). Catch the chain and
-  transport errors only; degrade-to-`None` is for display-only data.
+  `VaultData.failed_reads` (an `incomplete_read` warning). So is optional data the
+  node did not answer (`_reported_call`): its `None` must not read as "the vault has
+  none". Catch the chain and transport errors only.
+- A `ContractLogicError` may be a node's refusal: web3 raises it for any `eth_call`
+  error with null or object `data`. `Web3Context.call` and `.estimate_gas` turn those
+  back into a `Web3RPCError`; a direct `web3.eth.call` asks `refused_call`.
 - Reconciliation: `totalAssets = balance_fuses_sum + underlying_on_vault +
   rewards_manager_balance` (`PlasmaVault._getGrossTotalAssets` adds
   `IRewardsClaimManager.balanceOf()`, the vested rewards, when a manager is set;

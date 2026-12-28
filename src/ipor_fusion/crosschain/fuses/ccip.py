@@ -299,6 +299,7 @@ class CcipCrosschainCommandFuse(CrosschainCommandFuse):
             raise ValueError("REGISTER_ROUTE requires route")
         if command_type in self._WITH_COMMAND and command == EMPTY_COMMAND:
             raise ValueError(f"{command_type.name} requires command")
+        plasma_vaults = list(plasma_vaults)
         for index, vault in enumerate(plasma_vaults):
             self._validate_address(vault, f"plasma_vaults[{index}]")
         return self._action_raw(
@@ -309,7 +310,7 @@ class CcipCrosschainCommandFuse(CrosschainCommandFuse):
                     executor,
                     chain_id,
                     (route or _EMPTY_ROUTE).as_tuple(),
-                    list(plasma_vaults),
+                    plasma_vaults,
                     vaults_allowed,
                     vaults_replace,
                     command.as_tuple(),

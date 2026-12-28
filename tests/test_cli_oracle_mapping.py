@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.cli import config_store
 from ipor_fusion.cli.config_store import FusionConfig, save_config
@@ -214,8 +214,8 @@ class TestOracleMappingCommand:
         node.source_type = "ERC4626PriceFeed"
         node.path = ["wsrUSD", "convertToAssets(1 share)", "USDC", "Chainlink feed"]
         node.source_detail = {
-            "vault": Web3.to_checksum_address(FEED),
-            "underlying": Web3.to_checksum_address(USDC),
+            "vault": to_checksum_address(FEED),
+            "underlying": to_checksum_address(USDC),
             "share_decimals": None,
             "rate": None,
         }

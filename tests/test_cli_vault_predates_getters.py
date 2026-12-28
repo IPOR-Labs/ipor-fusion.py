@@ -15,8 +15,7 @@ from _multicall import multicall_aware
 from _validation import validate
 from click.testing import CliRunner
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from web3.exceptions import ContractLogicError
 
 from ipor_fusion import UnsupportedVaultVersionError
@@ -37,13 +36,13 @@ from ipor_fusion.vault_data import (
     _fetch_vault_reads,
 )
 
-VAULT = Web3.to_checksum_address("0x" + "11" * 20)
-ASSET = Web3.to_checksum_address("0x" + "22" * 20)
-ACCESS_MANAGER = Web3.to_checksum_address("0x" + "33" * 20)
-ORACLE = Web3.to_checksum_address("0x" + "44" * 20)
-LEGACY_ORACLE = Web3.to_checksum_address("0x" + "45" * 20)
-FUSE = Web3.to_checksum_address("0x" + "55" * 20)
-REWARDS_MANAGER = Web3.to_checksum_address("0x" + "66" * 20)
+VAULT = to_checksum_address("0x" + "11" * 20)
+ASSET = to_checksum_address("0x" + "22" * 20)
+ACCESS_MANAGER = to_checksum_address("0x" + "33" * 20)
+ORACLE = to_checksum_address("0x" + "44" * 20)
+LEGACY_ORACLE = to_checksum_address("0x" + "45" * 20)
+FUSE = to_checksum_address("0x" + "55" * 20)
+REWARDS_MANAGER = to_checksum_address("0x" + "66" * 20)
 UINT256_MAX = 2**256 - 1
 
 Response = bytes | Exception
@@ -173,7 +172,8 @@ class TestMarketReads:
         reads = _market_reads(CURRENT)
 
         assert reads.substrates_available is True
-        assert set(reads.market_substrates) == {1, 2}
+        # 62 is read without a balance fuse; this fake answers every market.
+        assert set(reads.market_substrates) == {1, 2, 62}
 
     def test_reverting_substrate_read_stays_loud(self):
         responses = {**CURRENT, GET_MARKET_SUBSTRATES: ContractLogicError("boom")}

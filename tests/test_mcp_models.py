@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 from eth_typing import ChecksumAddress, HexAddress, HexStr
+from eth_utils import to_checksum_address
 from pydantic import BaseModel, ValidationError
-from web3 import Web3
 from web3.types import Timestamp
 
 from ipor_fusion import (
@@ -183,9 +183,9 @@ def _full_vault_info_dict() -> VaultInfoJson:
             ],
             "performance_fee_recipients_note": _FEE_NOTES["performance_fee_recipients"],
             "high_water_mark": {
-                # Asset units per whole share: 6 decimals here, not the 18
-                # share decimals this fixture's vault has.
-                "high_water_mark": 10**6,
+                "high_water_mark": 10**18,
+                "high_water_mark_scale": 10**12,
+                "assets_per_share": "1.0",
                 "last_update_timestamp": Timestamp(1700000000),
                 "last_update_utc": "2023-11-14T22:13:20Z",
                 "update_interval_seconds": Period(86400),
@@ -438,11 +438,11 @@ def _full_vault_info_dict() -> VaultInfoJson:
                 "cached_value_wad": 10**16,
                 "effect_kind": "NONE",
                 "effect_token_index": HyperCoreTokenIndex(0),
-                "effect_evm_asset": Web3.to_checksum_address("0x" + "00" * 20),
+                "effect_evm_asset": to_checksum_address("0x" + "00" * 20),
                 "expected_balance": 0,
                 "timeout_at": Timestamp(0),
                 "last_order_l1_block": 0,
-                "effect_rewards_manager": Web3.to_checksum_address("0x" + "00" * 20),
+                "effect_rewards_manager": to_checksum_address("0x" + "00" * 20),
                 "effect_rewards_update_balance_timestamp": Timestamp(0),
                 "expected_rewards_raw_sum": 0,
                 "expected_rewards_vested_sum": 0,

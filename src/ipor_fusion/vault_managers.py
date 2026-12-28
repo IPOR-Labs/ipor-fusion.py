@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from eth_abi.exceptions import DecodingError
-from web3.types import ChecksumAddress, Timestamp
+from eth_typing import ChecksumAddress
+from web3.exceptions import ContractLogicError
+from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import (
@@ -21,7 +23,7 @@ from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.core.withdraw_manager import AccountRequest, WithdrawManager
 from ipor_fusion.errors import EmptyCallResultError
 from ipor_fusion.types import ZERO_ADDRESS, Amount, Fee, Period, Shares
-from ipor_fusion.vault_reads import _safe_call, _scan_or_none
+from ipor_fusion.vault_reads import _reported_call, _scan_or_none
 
 
 @dataclass
@@ -54,6 +56,9 @@ class FeeData:
     performance_fee_recipients: list[RecipientFee] | None = None
     management_fee_recipients: list[RecipientFee] | None = None
     high_water_mark: HighWaterMarkPerformanceFee | None = None
+    # Divides `high_water_mark.high_water_mark` into raw asset units per whole
+    # share; 1 on a FeeManager that stores the mark unscaled.
+    high_water_mark_scale: int = 1
 
 
 @dataclass
@@ -80,9 +85,10 @@ class WithdrawManagerData:
 
 
 def _fetch_withdraw_manager(
-    ctx: Web3Context, plasma_vault: PlasmaVault
+    ctx: Web3Context, plasma_vault: PlasmaVault, failed: list[str]
 ) -> tuple[ChecksumAddress | None, WithdrawManagerData | None]:
-    """Resolve the vault's WithdrawManager and snapshot its state."""
+    """Resolve the vault's WithdrawManager and snapshot its state. A value kept
+    as 0 because its getter failed is added to ``failed``."""
     address = plasma_vault.read_withdraw_manager_address(ctx)
     if not address:
         return None, None
@@ -94,6 +100,15 @@ def _fetch_withdraw_manager(
     shares = batch.try_add(wm.get_shares_to_release())
     last_ts = batch.try_add(wm.get_last_release_funds_timestamp())
     batch.run()
+    failed.extend(
+        name
+        for name, read in (
+            ("withdraw_window", window),
+            ("shares_to_release", shares),
+            ("last_release_funds_timestamp", last_ts),
+        )
+        if read.value is None
+    )
     pending = _scan_or_none(partial(wm.read_pending_requests, ctx))
     to_release = shares.value or Shares(0)
     assets = Multicall3(ctx).batch()
@@ -118,30 +133,37 @@ def _fetch_withdraw_manager(
 
 
 def _fetch_fee_manager_address(
-    ctx: Web3Context, fee_account: ChecksumAddress
+    ctx: Web3Context, fee_account: ChecksumAddress, failed: list[str]
 ) -> ChecksumAddress | None:
-    """Resolve FeeAccount.FEE_MANAGER(); None when it is not a FeeAccount.
+    """Resolve FeeAccount.FEE_MANAGER(); None when it is not a FeeAccount, or,
+    with ``fee_manager`` added to ``failed``, when the node did not answer.
 
     The fee account reported by a vault is not guaranteed to be a FeeAccount
     contract — older deployments can name a plain recipient address. An EOA
     answers eth_call with empty data (`EmptyCallResultError`) instead of
-    reverting, so `_safe_call` alone does not cover it; data too short to
-    decode is treated the same.
+    reverting; data too short to decode is treated the same.
     """
-    try:
-        return _safe_call(partial(FeeAccount(fee_account).fee_manager().call, ctx))
-    except (EmptyCallResultError, DecodingError):
-        return None
+
+    def read() -> ChecksumAddress | None:
+        try:
+            return FeeAccount(fee_account).fee_manager().call(ctx)
+        except (ContractLogicError, EmptyCallResultError, DecodingError):
+            return ZERO_ADDRESS
+
+    return _reported_call(read, "fee_manager", failed)
 
 
-def _fetch_fee_data(ctx: Web3Context, plasma_vault: PlasmaVault) -> FeeData:
+def _fetch_fee_data(
+    ctx: Web3Context, plasma_vault: PlasmaVault, failed: list[str]
+) -> FeeData:
     """Fetch the vault's fee configuration, including the FeeManager hop.
 
     Three dependent round trips: vault-level fee data, then
     FeeAccount.FEE_MANAGER() to discover the FeeManager, then the FeeManager
     getters. Nothing raises on a revert — every read degrades to ``None``, so
     vaults without a fee account and FeeManagers predating the deposit fee or
-    high-water mark still produce a usable snapshot.
+    high-water mark still produce a usable snapshot. A FeeManager the node did
+    not name is added to ``failed``.
     """
     batch = Multicall3(ctx).batch()
     perf_read = batch.try_add(plasma_vault.get_performance_fee_data())
@@ -170,7 +192,7 @@ def _fetch_fee_data(ctx: Web3Context, plasma_vault: PlasmaVault) -> FeeData:
     if fee_account is None:
         return result
 
-    fee_manager_addr = _fetch_fee_manager_address(ctx, fee_account)
+    fee_manager_addr = _fetch_fee_manager_address(ctx, fee_account, failed)
     if not fee_manager_addr or fee_manager_addr == ZERO_ADDRESS:
         return result
     result.fee_manager = fee_manager_addr
@@ -186,6 +208,7 @@ def _fetch_fee_data(ctx: Web3Context, plasma_vault: PlasmaVault) -> FeeData:
     high_water_mark = batch.try_add(
         fee_manager.get_plasma_vault_high_water_mark_performance_fee()
     )
+    high_water_mark_scale = batch.try_add(fee_manager.high_water_mark_scale())
     batch.run()
     result.deposit_fee_wad = deposit_fee.value
     result.performance_fee_manager_bps = performance_fee.value
@@ -194,4 +217,5 @@ def _fetch_fee_data(ctx: Web3Context, plasma_vault: PlasmaVault) -> FeeData:
     result.management_fee_recipients = management_recipients.value
     result.ipor_dao_fee_recipient = dao_recipient.value
     result.high_water_mark = high_water_mark.value
+    result.high_water_mark_scale = high_water_mark_scale.value or 1
     return result

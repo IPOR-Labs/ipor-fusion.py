@@ -15,6 +15,7 @@ import pytest
 import requests
 from eth_abi import encode
 from eth_account import Account
+from eth_utils import is_checksum_address, keccak, to_checksum_address, to_hex
 from hexbytes import HexBytes
 from requests.exceptions import (
     ChunkedEncodingError,
@@ -65,8 +66,8 @@ from ipor_fusion.errors import (
 )
 from ipor_fusion.types import ChainId, parse_tx_hash
 
-ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-TO_ADDR = Web3.to_checksum_address("0x2222222222222222222222222222222222222222")
+ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+TO_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")
 
 # A valid Ethereum private key (32 bytes, hex-encoded)
 PRIVATE_KEY = "0x" + "ab" * 32
@@ -101,7 +102,7 @@ class TestConstructor:
         ctx = _make_ctx(private_key=PRIVATE_KEY)
         assert ctx.signer is not None
         # The derived address should be a valid checksum address
-        assert Web3.is_checksum_address(ctx.signer)
+        assert is_checksum_address(ctx.signer)
 
     def test_no_signer_when_neither_provided(self):
         ctx = _make_ctx()
@@ -127,7 +128,7 @@ class TestFromUrl:
         mock_web3_cls.return_value = mock_web3_instance
 
         # to_checksum_address is used when private_key is set
-        mock_web3_cls.to_checksum_address = Web3.to_checksum_address
+        mock_web3_cls.to_checksum_address = to_checksum_address
 
         ctx = Web3Context.from_url(
             "http://localhost:8545",
@@ -206,7 +207,7 @@ class TestFromUrl:
 
         with patch.object(HTTPProvider, "make_request", make_request):
             ctx = Web3Context.from_url("http://localhost:8545")
-            target = Web3.to_checksum_address("0x" + "11" * 20)
+            target = to_checksum_address("0x" + "11" * 20)
             ctx.call(target, b"\x12\x34\x56\x78")
             ctx.call(target, b"\x12\x34\x56\x78")
 
@@ -284,6 +285,47 @@ class TestCallErrorShapes:
             ctx.call(TO_ADDR, b"\x31\x1d\x5c\x62")
 
         assert not isinstance(info.value, ContractLogicError)
+
+
+# Refusals web3 raises as a ContractLogicError because of their `data` alone.
+REFUSALS = [
+    {"code": -32005, "message": "rate limited", "data": None},
+    {"code": -32005, "message": "rate limited", "data": {"retry_after": 1}},
+    {"code": -32005, "message": "rate limited", "data": {"data": "0x"}},
+    {"code": -32000, "message": "upstream failed", "data": "all upstreams failed"},
+]
+REVERTS = [
+    {"code": 3, "message": "execution reverted", "data": "0x"},
+    {"code": 3, "message": "execution reverted", "data": None},
+    {"code": 3, "message": "out of luck"},
+    {"code": -32000, "message": "execution reverted"},
+    {"code": -32015, "message": "VM execution error.", "data": "Reverted 0x"},
+    {"code": -32000, "message": "call failed", "data": "0x82b42900"},
+    {"code": -32603, "message": "call failed", "data": {"data": "0x82b42900"}},
+    {"code": -32603, "message": "Error: VM reverted", "data": {"txHash": "0x"}},
+]
+
+
+class TestRefusalsAreNotReverts:
+    @pytest.mark.parametrize("error", REFUSALS)
+    def test_a_refused_read_is_an_rpc_error(self, error):
+        ctx = _context_answering_with(error, private_key=PRIVATE_KEY)
+        for read in (ctx.call, ctx.estimate_gas):
+            with pytest.raises(Web3RPCError):
+                read(TO_ADDR, b"\x31\x1d\x5c\x62")
+
+    @pytest.mark.parametrize("error", REVERTS)
+    def test_a_revert_stays_a_revert(self, error):
+        ctx = _context_answering_with(error, private_key=PRIVATE_KEY)
+        for read in (ctx.call, ctx.estimate_gas):
+            with pytest.raises(ContractLogicError):
+                read(TO_ADDR, b"\x31\x1d\x5c\x62")
+
+    def test_a_refused_oracle_probe_does_not_pick_a_middleware(self):
+        """The probe tells two middleware versions apart by a revert."""
+        ctx = _context_answering_with(REFUSALS[0])
+        with pytest.raises(Web3RPCError, match="rate limited"):
+            price_oracle_middleware(ctx, TO_ADDR)
 
 
 class TestEstimateGasErrorShapes:
@@ -741,7 +783,7 @@ class TestSendTransport:
         ctx.send(TO_ADDR, b"\x01")
         raw = ctx.web3.eth.send_raw_transaction.call_args.args[0]
         ctx.web3.eth.wait_for_transaction_receipt.assert_called_once_with(
-            Web3.keccak(raw).to_0x_hex()
+            to_hex(keccak(raw))
         )
 
     @pytest.mark.parametrize(
