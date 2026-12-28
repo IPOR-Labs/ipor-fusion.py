@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import count
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -16,7 +17,8 @@ class SimulateNode(RpcClient):
     """A node that knows blocks, all at ``timestamp``, and ``eth_simulateV1``.
 
     ``payloads`` keeps the parameters of every simulation. Each simulated call
-    gets its entry of ``results``, or what `answer` returns when there is none."""
+    gets what `answer` returns, unless ``results`` is set: these are then the
+    calls of the only block of the answer."""
 
     def __init__(self, timestamp: int = 1_790_000_000) -> None:
         super().__init__(URL)
@@ -35,12 +37,15 @@ class SimulateNode(RpcClient):
         self.payloads.append(params)
         if self.results is not None:
             return [{"calls": self.results}]
-        calls = [
-            (block, call)
+        index = count()
+        return [
+            {
+                "calls": [
+                    self.answer(next(index), block, call) for call in block["calls"]
+                ]
+            }
             for block in self.payloads[-1][0]["blockStateCalls"]
-            for call in block["calls"]
         ]
-        return [{"calls": [self.answer(i, *entry) for i, entry in enumerate(calls)]}]
 
     def answer(self, _index: int, _block: dict, _call: dict) -> dict:
         """The result of call number ``_index`` of the run, made in ``_block``."""

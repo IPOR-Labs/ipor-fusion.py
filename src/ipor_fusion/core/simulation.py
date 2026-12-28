@@ -582,7 +582,9 @@ class VaultSimulator:
         """Send every queued block in one ``eth_simulateV1`` request. Raises
         ``SimulationRunError`` when the request fails or the response is
         malformed; every observation is then left unresolved."""
-        sources = [c for b in self._blocks for c in b.calls]
+        # Copied: an override provider runs below and could queue more.
+        blocks = [list(b.calls) for b in self._blocks]
+        sources = [call for calls in blocks for call in calls]
         for source in sources:
             if source.observation is not None:
                 source.observation._result = None
@@ -604,7 +606,7 @@ class VaultSimulator:
         except RpcError as exc:
             raise SimulationRunError(f"eth_simulateV1 failed: {exc}") from exc
 
-        result = parse_simulate_response(sources, response)
+        result = parse_simulate_response(blocks, response)
         for source, call_result in zip(sources, result.calls, strict=True):
             if source.observation is not None:
                 source.observation._result = call_result
