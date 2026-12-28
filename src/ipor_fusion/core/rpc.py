@@ -11,7 +11,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import cast
 
 import requests
-from eth_typing import ChecksumAddress
+from eth_typing import BlockNumber, ChecksumAddress
 from eth_utils import encode_hex
 from hexbytes import HexBytes
 
@@ -31,7 +31,7 @@ from ipor_fusion.errors import (
     RpcResponseError,
     TransactionNotFoundError,
 )
-from ipor_fusion.types import TxHash
+from ipor_fusion.types import ChainId, Nonce, TxHash, Wei
 
 DEFAULT_TIMEOUT_S = 30.0
 
@@ -148,14 +148,14 @@ class RpcClient:
 
     # ── Chain ───────────────────────────────────────────────────────────
 
-    def chain_id(self) -> int:
-        return codec.decode_quantity(self.request("eth_chainId", []))
+    def chain_id(self) -> ChainId:
+        return ChainId(codec.decode_quantity(self.request("eth_chainId", [])))
 
-    def block_number(self) -> int:
-        return codec.decode_quantity(self.request("eth_blockNumber", []))
+    def block_number(self) -> BlockNumber:
+        return BlockNumber(codec.decode_quantity(self.request("eth_blockNumber", [])))
 
-    def gas_price(self) -> int:
-        return codec.decode_quantity(self.request("eth_gasPrice", []))
+    def gas_price(self) -> Wei:
+        return Wei(codec.decode_quantity(self.request("eth_gasPrice", [])))
 
     def get_block(self, block: BlockId) -> RpcBlock:
         """The block with its transactions' hashes, or `BlockNotFoundError`."""
@@ -196,9 +196,10 @@ class RpcClient:
         params = [address, codec.encode_quantity(slot), codec.encode_block(block)]
         return codec.decode_bytes(self.request("eth_getStorageAt", params))
 
-    def get_transaction_count(self, address: ChecksumAddress, block: BlockId) -> int:
+    def get_transaction_count(self, address: ChecksumAddress, block: BlockId) -> Nonce:
         params = [address, codec.encode_block(block)]
-        return codec.decode_quantity(self.request("eth_getTransactionCount", params))
+        count = self.request("eth_getTransactionCount", params)
+        return Nonce(codec.decode_quantity(count))
 
     # ── Transactions ────────────────────────────────────────────────────
 

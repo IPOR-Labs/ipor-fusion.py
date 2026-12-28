@@ -687,7 +687,7 @@ def config_set_provider(
         url: RPC provider URL.
     """
     if chain_id is None:
-        chain_id = ChainId(RpcClient(url).chain_id())
+        chain_id = RpcClient(url).chain_id()
 
     cfg = load_config()
     cfg.providers[str(chain_id)] = url

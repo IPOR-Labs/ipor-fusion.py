@@ -29,7 +29,7 @@ def set_provider(url: str, chain_id: ChainId | None) -> None:
     from ipor_fusion.core.rpc import RpcClient
 
     if chain_id is None:
-        chain_id = ChainId(RpcClient(url).chain_id())
+        chain_id = RpcClient(url).chain_id()
         click.echo(f"Detected chain ID: {chain_id}")
 
     cfg = load_config()

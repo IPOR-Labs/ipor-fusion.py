@@ -8,10 +8,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import NotRequired, TypeAlias, TypedDict
 
-from eth_typing import ChecksumAddress
+from eth_typing import BlockNumber, ChecksumAddress
 from hexbytes import HexBytes
 
-from ipor_fusion.types import ChainId, Nonce, Timestamp
+from ipor_fusion.types import ChainId, Nonce, Timestamp, Wei
 
 #: A block number, a tag (``"latest"``, ``"finalized"``, ...), or a block hash
 #: (32 bytes, or its 0x hex).
@@ -72,7 +72,7 @@ class RpcLog(TypedDict):
     address: ChecksumAddress
     topics: list[HexBytes]
     data: HexBytes
-    blockNumber: int
+    blockNumber: BlockNumber
     blockHash: HexBytes
     transactionHash: HexBytes
     transactionIndex: int
@@ -83,7 +83,7 @@ class RpcLog(TypedDict):
 class RpcBlock(TypedDict):
     """``transactions`` holds hashes. A pending block has no number or hash."""
 
-    number: int
+    number: BlockNumber
     hash: HexBytes
     parentHash: HexBytes
     timestamp: Timestamp
@@ -92,20 +92,20 @@ class RpcBlock(TypedDict):
     miner: ChecksumAddress
     extraData: NotRequired[HexBytes]
     transactions: list[HexBytes]
-    baseFeePerGas: NotRequired[int]
+    baseFeePerGas: NotRequired[Wei]
 
 
 RpcTransaction = TypedDict(
     "RpcTransaction",
     {
         "hash": HexBytes,
-        "blockNumber": int | None,
+        "blockNumber": BlockNumber | None,
         "blockHash": HexBytes | None,
         "from": ChecksumAddress,
         "to": ChecksumAddress | None,
         "input": HexBytes,
-        "value": int,
-        "nonce": int,
+        "value": Wei,
+        "nonce": Nonce,
         "gas": int,
     },
 )
@@ -114,13 +114,13 @@ RpcReceipt = TypedDict(
     "RpcReceipt",
     {
         "transactionHash": HexBytes,
-        "blockNumber": int,
+        "blockNumber": BlockNumber,
         "blockHash": HexBytes,
         "from": ChecksumAddress,
         "to": ChecksumAddress | None,
         "contractAddress": ChecksumAddress | None,
         "gasUsed": int,
-        "effectiveGasPrice": int,
+        "effectiveGasPrice": Wei,
         "status": int,
         "logs": list[RpcLog],
     },
