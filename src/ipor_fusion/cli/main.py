@@ -9,6 +9,7 @@ import requests
 from ipor_fusion.cli.address_cmd import address
 from ipor_fusion.cli.changelog_cmd import changelog
 from ipor_fusion.cli.config_cmd import config
+from ipor_fusion.cli.diff_cmd import diff
 from ipor_fusion.cli.fuse_cmd import fuse
 from ipor_fusion.cli.market_cmd import market
 from ipor_fusion.cli.preflight_cmd import preflight
@@ -51,6 +52,7 @@ cli.add_command(config)
 cli.add_command(fuse)
 cli.add_command(market)
 cli.add_command(vault)
+vault.add_command(diff)
 vault.add_command(preflight)
 
 

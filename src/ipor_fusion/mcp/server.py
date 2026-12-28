@@ -54,6 +54,7 @@ from ipor_fusion.mcp.models import (
     OracleMappingResponse,
     RoleAccountsResponse,
     ServerInfoResponse,
+    VaultDiffResponse,
     VaultInfoResponse,
     VaultListEntry,
     VaultValidationResponse,
@@ -81,13 +82,24 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     parse_checksum_address,
     parse_morpho_market_id,
+    parse_tx_hash,
 )
 from ipor_fusion.validation import validate_vault
 from ipor_fusion.vault_data import (
     fetch_deployment_info,
     fetch_vault_data,
 )
-from ipor_fusion.vault_info import build_vault_info_json, build_vault_validation_json
+from ipor_fusion.vault_diff import (
+    TransactionBalanceDiff,
+    VaultBalanceDiff,
+    fetch_transaction_balance_diff,
+    fetch_vault_balance_diff,
+)
+from ipor_fusion.vault_info import (
+    build_vault_diff_json,
+    build_vault_info_json,
+    build_vault_validation_json,
+)
 
 # chain_id default: detect the chain from the saved vault or the single provider.
 
@@ -193,6 +205,12 @@ def _zero_block_is_omitted(value: int | None) -> int | None:
     """Read block 0 as an omitted one: many clients fill an optional integer
     with 0, and genesis never holds a vault, so 0 has no other useful meaning."""
     return value or None
+
+
+def _empty_text_is_omitted(value: str | None) -> str | None:
+    """Read an empty string as an omitted argument: a client may fill an optional
+    string with ''."""
+    return None if value == "" else value
 
 
 # Shared argument types, so every tool takes chain and block as the CLI does:
@@ -400,6 +418,73 @@ def vault_preflight(
         max_total_assets_drop_bps=max_total_assets_drop_bps,
     )
     return ExecutePreflightResponse.model_validate(build_execute_preflight_json(result))
+
+
+@mcp.tool()
+def vault_diff(
+    vault_address: Annotated[str, Field(description="Plasma Vault address.")],
+    tx_hash: Annotated[
+        str | None,
+        Field(
+            description="Diff the block of this transaction (0x and 64 hex "
+            "digits). Omit it when passing from_block and to_block; an empty "
+            "string reads as omitted."
+        ),
+        AfterValidator(_empty_text_is_omitted),
+    ] = None,
+    from_block: Annotated[
+        int | None,
+        Field(
+            description="Diff from the end of this block; needs to_block. 0 "
+            "reads as omitted.",
+            ge=0,
+        ),
+        AfterValidator(_zero_block_is_omitted),
+    ] = None,
+    to_block: Annotated[
+        int | None,
+        Field(
+            description="Diff to the end of this block; needs from_block. 0 "
+            "reads as omitted.",
+            ge=0,
+        ),
+        AfterValidator(_zero_block_is_omitted),
+    ] = None,
+    chain_id: ChainArg = None,
+) -> VaultDiffResponse:
+    """Show how a Plasma Vault's balances changed, per market, over the block of
+    one transaction or over a block range.
+
+    Pass either tx_hash, or both from_block and to_block. Blocks that are not
+    recent need a provider with archive state. Much cheaper than comparing two
+    vault_info results.
+    """
+    checksum = _vault_arg(vault_address)
+    fetch: Callable[[Web3Context], VaultBalanceDiff | TransactionBalanceDiff]
+    if tx_hash is not None and from_block is None and to_block is None:
+        fetch = partial(
+            fetch_transaction_balance_diff,
+            vault=checksum,
+            tx_hash=parse_tx_hash(tx_hash),
+        )
+    elif tx_hash is None and from_block is not None and to_block is not None:
+        if from_block >= to_block:
+            raise ValueError("from_block must be lower than to_block.")
+        fetch = partial(
+            fetch_vault_balance_diff,
+            vault=checksum,
+            from_block=from_block,
+            to_block=to_block,
+        )
+    else:
+        raise ValueError("Pass either tx_hash, or both from_block and to_block.")
+    cfg = load_config()
+    chain_id = _resolve_chain_id(cfg, checksum, chain_id)
+    ensure_supported_chain(chain_id)
+    ctx, _ = _build_ctx(cfg, chain_id)
+    return VaultDiffResponse.model_validate(
+        build_vault_diff_json(fetch(ctx), CHAIN_NAMES.get(chain_id, str(chain_id)))
+    )
 
 
 # Static mirror of Roles member names: pyright rejects a dynamically built

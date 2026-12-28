@@ -135,6 +135,7 @@ BASELINE: dict[str, dict[str, Any]] = {
         "sender": VAULT,
         "chain_id": 1,
     },
+    "vault_diff": {"vault_address": VAULT, "tx_hash": "0x" + "ab" * 32, "chain_id": 1},
     "vault_role_accounts": {"vault_address": VAULT, "chain_id": 1},
     "vault_oracle_mapping": {"vault_address": VAULT, "chain_id": 1},
     "vault_list": {},
@@ -201,6 +202,18 @@ ABUSE: dict[str, dict[str, Inject | str]] = {
         "cmd_injection": refused("calldata"),
         "query_injection": refused("calldata"),
         "oversize": refused("calldata"),
+        "enumeration": DERIVED,
+    },
+    # The address is parsed first, then the transaction hash, both before any
+    # context is built.
+    "vault_diff": {
+        "ssrf": refused("tx_hash"),
+        "traversal": refused("tx_hash"),
+        "ssti": refused("tx_hash"),
+        "attr_access": refused("vault_address"),
+        "cmd_injection": refused("tx_hash"),
+        "query_injection": refused("tx_hash"),
+        "oversize": refused("tx_hash"),
         "enumeration": DERIVED,
     },
     "vault_role_accounts": {

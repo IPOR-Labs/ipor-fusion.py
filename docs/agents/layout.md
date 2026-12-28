@@ -196,9 +196,10 @@ included, is acyclic.
 ## cli, mcp, entry points
 
 - `cli/`: `main.py` root group; `address_cmd.py`, `changelog_cmd.py`,
-  `config_cmd.py`, `fuse_cmd.py`, `market_cmd.py`, `preflight_cmd.py`,
-  `vault_cmd.py` orchestrate over SDK modules; `options.py` shared `--chain-id` /
-  address param types and chain/provider resolution; text output in
+  `config_cmd.py`, `diff_cmd.py` (`fusion vault diff`), `fuse_cmd.py`,
+  `market_cmd.py`, `preflight_cmd.py`, `vault_cmd.py` orchestrate over SDK
+  modules; `options.py` shared `--chain-id` / address param types and
+  chain/provider resolution; text output in
   `vault_info_view.py` (`fusion vault info`), `vault_markets_view.py` (fuses, balance
   fuses, substrates, lending health), `vault_diff_view.py` (a `VaultDiffJson`
   document), `oracle_mapping_view.py`; `vault_health.py` renders validation;

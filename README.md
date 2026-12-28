@@ -268,6 +268,8 @@ For any other block range, call `fetch_vault_balance_diff` with `from_block` and
 `build_vault_diff_json(result, "base")` turns the result of either function into a
 JSON-serializable dict. The second argument is the chain name to show.
 
+`fusion vault diff` and the `vault_diff` MCP tool show the same without any code.
+
 ## CLI Quickstart
 
 The SDK ships with a `fusion` CLI for inspecting and managing Plasma Vaults from the terminal.
@@ -292,6 +294,10 @@ fusion vault list
 
 # Check an execute batch before signing it (role, fuses, balance fuses, simulation)
 fusion vault preflight 0xVAULT_ADDRESS --calldata 0xEXECUTE_CALLDATA --sender 0xALPHA
+
+# See what a transaction, or a block range, changed in a vault's balances
+fusion vault diff 0xVAULT_ADDRESS --tx-hash 0xTRANSACTION_HASH --chain-id ethereum
+fusion vault diff 0xVAULT_ADDRESS --from-block 24000000 --to-block 24007200 --chain-id ethereum
 
 # Inspect a Morpho Blue market or MetaMorpho vault
 fusion market morpho-blue 0xMARKET_ID --chain ethereum
@@ -372,6 +378,7 @@ Available tools:
 | `vault_info` | Full on-chain vault state — assets, fuses, balances, fees, lending health, reconciliation |
 | `vault_validate` | Health verdict (ok / warning / critical) with the reconciliation, lending-health and ERC20 numbers behind it, plus a warning for each fuse not active in the Fuse Whitelist |
 | `vault_preflight` | Check execute calldata as its sender would send it: permission, fuses, balance fuses, simulation |
+| `vault_diff` | How a vault's balances changed, per market, over the block of a transaction or over a block range |
 | `vault_role_accounts` | Accounts holding each AccessManager role on a vault |
 | `vault_oracle_mapping` | Price-oracle sources per asset for a vault |
 | `vault_list` | List all saved vaults |
