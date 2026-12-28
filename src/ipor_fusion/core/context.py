@@ -33,6 +33,8 @@ from ipor_fusion.core.rpc_types import (
     TransactionParams,
 )
 from ipor_fusion.errors import (
+    BlockNotCanonicalError,
+    BlockNotFoundError,
     LogSourceUnavailable,
     RpcMethodUnavailableError,
     RpcResponseError,
@@ -489,6 +491,26 @@ class Web3Context:
     @staticmethod
     def _percent_of(value: int, percentage: int) -> int:
         return value * percentage // 100
+
+
+def check_canonical(
+    ctx: Web3Context,
+    number: int,
+    block_hash: HexBytes,
+    cause: Exception | None = None,
+) -> None:
+    """Raise `BlockNotCanonicalError` (from ``cause``) unless ``block_hash`` is
+    the hash of the block at ``number``. Call it after reads by number: a
+    reorg during them switches them to another block without an error."""
+    try:
+        canonical = HexBytes(ctx.get_block(number)["hash"])
+    except BlockNotFoundError:  # a reorg shortened the chain below it
+        canonical = None
+    if canonical != block_hash:
+        raise BlockNotCanonicalError(
+            f"block {block_hash.to_0x_hex()} is no longer the canonical block "
+            f"{number}: read again"
+        ) from cause
 
 
 class InFlightLimit:
