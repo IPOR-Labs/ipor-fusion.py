@@ -9,7 +9,7 @@ snapshot (the ``fusion vault info`` command) passes it to
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol, TypeVar, runtime_checkable
 
@@ -651,9 +651,11 @@ def _fuse_whitelist_findings(
     unread = _unread_fuse_market_findings(state)
     if check is None:
         return unread
+    fuses = _vault_fuses(state)
     issues = fuse_whitelist_issues(
-        check, _vault_fuses(state), (bf.fuse for bf in state.balance_fuses)
+        check, fuses, (bf.fuse for bf in state.balance_fuses)
     )
+    unread = [*_uncovered_fuse_findings(check, fuses), *unread]
     if not issues and not unread:
         return [
             Finding(
@@ -665,6 +667,24 @@ def _fuse_whitelist_findings(
         for issue in issues
     ]
     return [*findings, *unread]
+
+
+def _uncovered_fuse_findings(
+    check: FuseWhitelistCheck, fuses: Iterable[FuseAddress]
+) -> list[Finding]:
+    """Fuses of the vault that ``check`` was not made for, as when it was read
+    for an older snapshot."""
+    uncovered = [fuse for fuse in fuses if fuse not in check.entries]
+    if not uncovered:
+        return []
+    return [
+        Finding(
+            "incomplete_read",
+            "warning",
+            f"WARNING — the Fuse Whitelist check has no entry for {', '.join(uncovered)}:"
+            " not checked against the Fuse Whitelist",
+        )
+    ]
 
 
 def _unread_fuse_market_findings(state: VaultState) -> list[Finding]:
