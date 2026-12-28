@@ -214,7 +214,8 @@ class VaultData:
     # "unpriceable_priced_tokens", or "unpriceable_priced_tokens: <what>" for one
     # substrate the check could not cover) and optional data the node did not
     # answer, so its None is not "absent" ("stored_markets_total", "fee_manager",
-    # "aave_positions: market <id>"); validation warns on each.
+    # "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
+    # "shares_to_release", "last_release_funds_timestamp"); validation warns on each.
     failed_reads: list[str] = field(default_factory=list)
     # totalAssetsInMarket of every balance-fuse market, once per market, in
     # balance-fuse order.
@@ -619,7 +620,10 @@ def _fetch_lending_reads(
     lending_health = f_health.result()
     return _LendingReads(
         lending_health=lending_health,
-        failed=[*([_LENDING_HEALTH] if lending_health is None else []), *aave_failed],
+        failed=[
+            *([_LENDING_HEALTH] if lending_health is None else []),
+            *sorted(aave_failed),
+        ],
         morpho_positions=morpho_positions,
         aave_positions=aave_positions,
         morpho_unread=morpho_unread,
@@ -682,7 +686,7 @@ def fetch_vault_data(
         f_vault = pool.submit(_fetch_vault_reads, ctx, plasma_vault)
         failed: list[str] = []
         f_fees = pool.submit(_fetch_fee_data, ctx, plasma_vault, failed)
-        f_withdraw = pool.submit(_fetch_withdraw_manager, ctx, plasma_vault)
+        f_withdraw = pool.submit(_fetch_withdraw_manager, ctx, plasma_vault, failed)
         f_roles = pool.submit(_fetch_role_accounts, ctx, plasma_vault)
         f_stored_total = pool.submit(
             _reported_call,

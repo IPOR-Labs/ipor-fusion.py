@@ -84,9 +84,10 @@ class WithdrawManagerData:
 
 
 def _fetch_withdraw_manager(
-    ctx: Web3Context, plasma_vault: PlasmaVault
+    ctx: Web3Context, plasma_vault: PlasmaVault, failed: list[str]
 ) -> tuple[ChecksumAddress | None, WithdrawManagerData | None]:
-    """Resolve the vault's WithdrawManager and snapshot its state."""
+    """Resolve the vault's WithdrawManager and snapshot its state. A value kept
+    as 0 because its getter failed is added to ``failed``."""
     address = plasma_vault.read_withdraw_manager_address(ctx)
     if not address:
         return None, None
@@ -98,6 +99,15 @@ def _fetch_withdraw_manager(
     shares = batch.try_add(wm.get_shares_to_release())
     last_ts = batch.try_add(wm.get_last_release_funds_timestamp())
     batch.run()
+    failed.extend(
+        name
+        for name, read in (
+            ("withdraw_window", window),
+            ("shares_to_release", shares),
+            ("last_release_funds_timestamp", last_ts),
+        )
+        if read.value is None
+    )
     pending = _scan_or_none(partial(wm.read_pending_requests, ctx))
     to_release = shares.value or Shares(0)
     assets = Multicall3(ctx).batch()

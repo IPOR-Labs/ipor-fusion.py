@@ -985,6 +985,10 @@ _FAILED_READ_IMPACT = {
     "stored_markets_total": "whether totalAssets leaves out the unrealized "
     "management fee is unknown, so the reconciliation does not net it",
     "fee_manager": "the FeeManager's fees and recipients are missing",
+    "withdraw_window": "the WithdrawManager's window is shown as 0",
+    "shares_to_release": "pending withdrawals count as 0 in the reconciliation",
+    "last_release_funds_timestamp": "the WithdrawManager's last release is shown "
+    "as none",
     "aave_positions": "its positions are missing from the breakdown",
     "hypercore": "the HyperCore NAV was not valued or compared with its balance fuse",
     "hypercore_balance_fuse": "the HyperCore NAV was not compared with what its "
