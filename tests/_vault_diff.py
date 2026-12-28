@@ -1,11 +1,17 @@
-"""A hand-built `VaultBalanceDiff` for tests of what is made from one. A test
-that needs other numbers takes them with `dataclasses.replace`."""
+"""A hand-built `VaultBalanceDiff` and `TransactionBalanceDiff` for tests of what
+is made from one. A test that needs other numbers takes them with
+`dataclasses.replace`."""
 
 from __future__ import annotations
 
 from eth_utils import to_checksum_address
 
-from ipor_fusion import BalanceChange, IporFusionMarkets, VaultBalanceDiff
+from ipor_fusion import (
+    BalanceChange,
+    IporFusionMarkets,
+    TransactionBalanceDiff,
+    VaultBalanceDiff,
+)
 from ipor_fusion.types import (
     Amount,
     ChainId,
@@ -42,3 +48,4 @@ DIFF = VaultBalanceDiff(
     rewards_manager_balance=change(300_000, 100_000),
     total_assets=change(11_000_000, 11_000_000),
 )
+TX_DIFF = TransactionBalanceDiff(tx_hash=TX, diff=DIFF, other_transactions=(OTHER,))

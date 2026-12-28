@@ -6,7 +6,7 @@ import json
 from dataclasses import replace
 
 import pytest
-from _vault_diff import ASSET, DIFF, OTHER, TX, VAULT, change
+from _vault_diff import ASSET, DIFF, OTHER, TX, TX_DIFF, VAULT, change
 
 from ipor_fusion import (
     TransactionBalanceDiff,
@@ -72,18 +72,14 @@ def test_the_document_of_a_block_range():
 
 
 def test_a_transaction_changes_only_the_transaction_key():
-    result = TransactionBalanceDiff(tx_hash=TX, diff=DIFF, other_transactions=(OTHER,))
-    document = build_vault_diff_json(result, "base")
+    document = build_vault_diff_json(TX_DIFF, "base")
     assert document["transaction"] == {"hash": TX, "other_transactions": [OTHER]}
     assert {**document, "transaction": None} == build_vault_diff_json(DIFF, "base")
 
 
 @pytest.mark.parametrize(
     "result",
-    [
-        TransactionBalanceDiff(tx_hash=TX, diff=DIFF, other_transactions=(OTHER,)),
-        replace(DIFF, rewards_manager_balance=None),
-    ],
+    [TX_DIFF, replace(DIFF, rewards_manager_balance=None)],
     ids=["transaction", "range-without-rewards"],
 )
 def test_the_mcp_model_dumps_the_document_verbatim(
