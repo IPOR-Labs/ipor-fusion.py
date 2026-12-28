@@ -343,12 +343,78 @@ class TestRouting:
         assert "dependency of AAVE_V3 (1)" in line
         assert "MarketWithoutBalanceFuse(7)" in line
 
+    def test_an_edge_to_market_62_is_only_to_be_removed(self):
+        # IporFusionMarkets.sol: market 62 has no fuses and allows no edge.
+        lender = IporFusionMarkets.RESERVE_VAULT
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(lender, FUSE)],
+            dependency_graph={lender: [IporFusionMarkets.RESERVE_VAULT_BOOST]},
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("dependency_without_balance_fuse", "critical")]
+        (line,) = validation.criticals
+        assert "dependency of RESERVE_VAULT (61)" in line
+        assert "fix: remove the edge" in line
+        assert "register a balance fuse" not in line
+
     def test_dependency_targets_with_balance_fuses_are_clean(self):
         state = State(
             total_assets=0,
             balance_fuses=[BalanceFuse(AAVE, FUSE), BalanceFuse(ERC20_MARKET, FUSE)],
             # Market id 0 terminates the on-chain list and is never refreshed.
             dependency_graph={AAVE: [ERC20_MARKET, 0]},
+        )
+        assert _checks(validate(state)) == []
+
+    @pytest.mark.parametrize(
+        ("market", "word"),
+        [
+            (IporFusionMarkets.COMPOUND_V3_USDC, "high"),
+            (IporFusionMarkets.ERC4626_0001, "high"),
+            (IporFusionMarkets.DOLOMITE, "low"),
+            (IporFusionMarkets.EXTERNAL_STATE, "asset"),
+            (IporFusionMarkets.UNIVERSAL_TOKEN_SWAPPER, "swapper"),
+            (IporFusionMarkets.ODOS_SWAPPER, "odos"),
+            (IporFusionMarkets.ENSO, "low"),
+            (IporFusionMarkets.LOTUS_ERC4626_WRAP, "high"),
+        ],
+    )
+    def test_noncanonical_word_is_a_warning(self, market, word):
+        address = bytes.fromhex(ASSET[2:])
+        dirty = {
+            "high": b"\x07" + bytes(11) + address,
+            "low": address + bytes(11) + b"\x07",
+            "asset": b"\x01\x07" + bytes(10) + address,
+            "swapper": b"\x00" * 4 + b"\x07" + bytes(7) + address,
+            "odos": b"\x01\x07" + bytes(10) + address,
+        }[word]
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(market, FUSE)],
+            market_substrates={market: [dirty]},
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("malformed_substrate", "warning")]
+        (line,) = validation.warnings
+        assert f"substrate 0x{dirty.hex()} is not a canonical word" in line
+        assert "no action reads it as a grant" in line
+
+    @pytest.mark.parametrize(
+        ("market", "word"),
+        [
+            # A canonical word, a word whose upper bits the contracts drop and
+            # a type the SDK does not know.
+            (IporFusionMarkets.COMPOUND_V3_USDC, _substrate(ASSET)),
+            (IporFusionMarkets.MOONWELL, b"\x07" + _substrate(ASSET)[1:]),
+            (IporFusionMarkets.CROSSCHAIN, b"\x09" + bytes(11) + bytes(20)),
+        ],
+    )
+    def test_words_that_are_not_noncanonical_are_silent(self, market, word):
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(market, FUSE)],
+            market_substrates={market: [word]},
         )
         assert _checks(validate(state)) == []
 
@@ -671,6 +737,23 @@ class TestReconciliation:
         recon = validate(state, 2 * WAD).reconciliation
         assert recon.management_fee_netted == 2 * WAD
         assert recon.sum == 0
+
+    def test_a_fee_above_the_stale_market_caches_gives_a_negative_sum(self):
+        state = State(
+            total_assets=45 * WAD // 10,
+            unrealized_management_fee=55 * WAD // 10,
+            stored_markets_total=10 * WAD,
+        )
+        validation = validate(state, 0)
+        assert validation.reconciliation.sum == -55 * WAD // 10
+        (line,) = [
+            f.message
+            for f in validation.findings
+            if f.check == "total_assets_reconciliation"
+        ]
+        assert line.startswith(
+            "Balance fuses + underlying - unrealized management fee = -5.5 "
+        )
 
     def test_without_the_stored_total_nothing_is_netted(self):
         state = State(total_assets=97 * WAD, unrealized_management_fee=3 * WAD)

@@ -213,11 +213,11 @@ def test_external_state_and_async_action_target_layouts_are_mirrored():
     assert es.address == aa.address == USDE
     assert es.extra["selector"] == aa.extra["selector"] == f"0x{selector}"
 
-    # A market-40 TARGET read at market-50 offsets yields the target's tail
-    # concatenated with the selector -- a well-formed, wrong address.
+    # A market-40 TARGET read at market-50 offsets puts target bytes in the
+    # ASSET padding, which the market-50 grant checks require to be zero.
     crossed = decode_substrate(async_action, market_id=50)
-    assert crossed.type_label == "ASSET"
-    assert crossed.address == f"0x{USDE[10:]}{selector}"
+    assert crossed.type_label == "noncanonical"
+    assert crossed.address is None
 
 
 def test_bytes_and_hex_str_inputs_are_equivalent():

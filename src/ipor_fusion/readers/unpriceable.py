@@ -96,11 +96,22 @@ def _silos_call(config: ChecksumAddress) -> Call[list[ChecksumAddress]]:
 def _substrate_addresses(
     market_id: MarketId, subs: list[bytes]
 ) -> list[ChecksumAddress]:
+    """The address the balance fuse takes from each word, zero skipped.
+
+    The fuses of these markets drop the bits ``decode_substrate`` rejects as
+    noncanonical (``bytes32ToAddress``; DolomiteBalanceFuse takes the top 20
+    bytes), so such a word is still priced. Hyperlend words are typed and its
+    valuation skips the malformed ones.
+    """
     addresses = []
     for sub in subs:
-        info = decode_substrate(sub, market_id)
-        if info.address and int(info.address, 16):
-            addresses.append(to_checksum_address(info.address))
+        if market_id == IporFusionMarkets.HYPERLEND:
+            address = decode_substrate(sub, market_id).address
+        else:
+            raw = sub[:20] if market_id == IporFusionMarkets.DOLOMITE else sub[-20:]
+            address = f"0x{raw.hex()}"
+        if address and int(address, 16):
+            addresses.append(to_checksum_address(address))
     return addresses
 
 

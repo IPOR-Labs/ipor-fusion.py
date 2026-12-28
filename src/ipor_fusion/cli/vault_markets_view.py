@@ -350,12 +350,12 @@ def _print_substrates(  # noqa: C901
     data: VaultData, resolve_name: NameResolver
 ) -> set[str]:
     substrates_by_market = data.market_substrates or {}
-    balance_fuses = data.balance_fuses
-    # Phase 1: collect each balance fuse's substrates and the addresses to resolve
+    fused = [bf.market_id for bf in data.balance_fuses]
+    # Phase 1: collect each market's substrates (balance-fuse markets first) and
+    # the addresses to resolve
     market_substrates: list[tuple[str, MarketId, list[bytes]]] = []
     all_addresses: set[HexAddress] = set()
-    for balance_fuse in balance_fuses:
-        mid = balance_fuse.market_id
+    for mid in [*fused, *(m for m in substrates_by_market if m not in fused)]:
         if not (substrates := substrates_by_market.get(mid)):
             continue
         market_substrates.append((format_market_label(mid), mid, substrates))

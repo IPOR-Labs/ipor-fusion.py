@@ -416,6 +416,7 @@ def validate_vault_state(
         *_dependency_without_balance_fuse_findings(state),
         *_hyperlend_untracked_asset_findings(state),
         *_hyperlend_malformed_substrate_findings(state),
+        *_noncanonical_substrate_findings(state),
         *_free_recipient_findings(state, fuse_whitelist),
         *_unpriceable_token_findings(state),
         *_lending_health_findings(state),
@@ -748,7 +749,8 @@ def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding
 
     A refresh expands the graph transitively and reverts with
     ``MarketWithoutBalanceFuse`` on the first market that has none, so every
-    ``execute`` touching a market that reaches it reverts.
+    ``execute`` touching a market that reaches it reverts. Market 62 has no
+    balance fuse and allows no edge, so only the removal is advised for it.
     """
     balance_markets = {bf.market_id for bf in state.balance_fuses}
     sources: dict[MarketId, list[MarketId]] = {}
@@ -764,11 +766,19 @@ def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding
             f"but is a dependency of "
             f"{', '.join(format_market_label(m) for m in sorted(sources[dep]))} "
             f"— every balance refresh that reaches it reverts with "
-            f"MarketWithoutBalanceFuse({dep}) — fix: register a balance fuse "
-            f"for market {dep} or remove the edge",
+            f"MarketWithoutBalanceFuse({dep}) — fix: {_balance_edge_fix(dep)}",
         )
         for dep in sorted(sources)
     ]
+
+
+def _balance_edge_fix(market_id: MarketId) -> str:
+    if market_id == IporFusionMarkets.RESERVE_VAULT_BOOST:
+        return (
+            f"remove the edge (market {market_id} only lists the reserve vaults "
+            "to settle: it takes no balance fuse and no dependency edge)"
+        )
+    return f"register a balance fuse for market {market_id} or remove the edge"
 
 
 def _hyperlend_untracked_asset_findings(state: VaultState) -> list[Finding]:
@@ -849,6 +859,27 @@ def _hyperlend_malformed_substrate_findings(state: VaultState) -> list[Finding]:
     return findings
 
 
+def _noncanonical_substrate_findings(state: VaultState) -> list[Finding]:
+    """Words ``decode_substrate`` reports as noncanonical, in any market read
+    but Hyperlend, which has its own findings. Other decoding errors (an unknown
+    type) are a gap of the SDK, not of the vault, and are not reported.
+    """
+    return [
+        Finding(
+            "malformed_substrate",
+            "warning",
+            f"WARNING — market {format_market_label(market_id)}: substrate "
+            f"0x{raw.hex()} is not a canonical word — no action reads it as a "
+            f"grant — fix: grant the substrate list again with the canonical "
+            f"word or without it",
+        )
+        for market_id, words in sorted((state.market_substrates or {}).items())
+        if market_id != IporFusionMarkets.HYPERLEND
+        for raw in words
+        if decode_substrate(raw, market_id=market_id).type_label == "noncanonical"
+    ]
+
+
 def _token_move_grants(state: VaultState, market_id: MarketId) -> list[str]:
     """``<call> on <token>`` for each token-moving call the market grants."""
     grants = set()
@@ -856,10 +887,6 @@ def _token_move_grants(state: VaultState, market_id: MarketId) -> list[str]:
         info = decode_substrate(raw, market_id=market_id)
         move = _TOKEN_MOVES.get(info.extra.get("selector", ""))
         if move is None or info.address is None or int(info.address, 16) == 0:
-            continue
-        # ExternalStateOperationFuse matches the whole word, so a TARGET with
-        # non-zero padding grants nothing; AsyncActionFuse ignores those bytes.
-        if market_id == IporFusionMarkets.EXTERNAL_STATE and any(raw[1:8]):
             continue
         grants.add(f"{move} on {info.address}")
     return sorted(grants)
@@ -1279,7 +1306,7 @@ def _format_amount(raw: int, decimals: int) -> str:
     """A raw amount with thousands separators and at most six decimals."""
     if decimals == 0:
         return f"{raw:,}"
-    integer_part = raw // (10**decimals)
-    fractional_part = raw % (10**decimals)
+    integer_part, fractional_part = divmod(abs(raw), 10**decimals)
     frac_str = str(fractional_part).zfill(decimals)[:6].rstrip("0") or "0"
-    return f"{integer_part:,}.{frac_str}"
+    sign = "-" if raw < 0 else ""
+    return f"{sign}{integer_part:,}.{frac_str}"
