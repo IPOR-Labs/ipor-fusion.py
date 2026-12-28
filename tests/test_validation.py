@@ -128,6 +128,7 @@ class State:
         default_factory=lambda: [BalanceFuse(AAVE, FUSE)]
     )
     market_substrates: dict[int, list[bytes]] | None = None
+    fuses: list[str] = field(default_factory=list)
     fuse_markets: dict[str, int] | None = None
     dependency_graph: dict[int, list[int]] | None = None
     withdraw_manager_data: Queue | None = None
@@ -159,6 +160,10 @@ def _lending(health_factor: float | None, usage: float | None = 50.0):
 
 def _checks(validation: VaultValidation) -> list[tuple[str, str]]:
     return [(f.check, f.severity) for f in validation.findings]
+
+
+def _incomplete_reads(validation: VaultValidation) -> list[Finding]:
+    return [f for f in validation.findings if f.check == "incomplete_read"]
 
 
 def _validation(*findings: Finding) -> VaultValidation:
@@ -733,14 +738,54 @@ class TestReconciliation:
         assert recon.on_chain_total_assets_usd is None
         assert (recon.sum_usd, recon.delta_usd) == (0.0, 0)
 
-    def test_unreadable_pending_withdrawals_count_as_zero(self):
+    def test_unreadable_pending_withdrawals_are_a_warning_not_a_silent_zero(self):
         state = State(
             withdraw_manager_data=Queue(
                 shares_to_release=WAD, shares_to_release_assets=None
             )
         )
-        recon = validate(state, 100 * WAD).reconciliation
-        assert recon.pending_withdrawals == 0
+        validation = validate(state, 100 * WAD)
+        assert validation.reconciliation.pending_withdrawals == 0
+        assert [f.message for f in _incomplete_reads(validation)] == [
+            "WARNING — the value of sharesToRelease could not be read: pending "
+            "withdrawals count as 0 in the reconciliation"
+        ]
+
+    @pytest.mark.parametrize(
+        "queue", [None, Queue(0, None), Queue(0, 0), Queue(WAD, 0), Queue(WAD, WAD)]
+    )
+    def test_known_pending_withdrawals_are_no_incomplete_read(self, queue):
+        validation = validate(State(withdraw_manager_data=queue), 100 * WAD)
+        assert _incomplete_reads(validation) == []
+
+
+class TestUnreadValues:
+    @pytest.mark.parametrize(
+        "unread", [{"balance": None}, {"decimals": None}], ids=["balance", "decimals"]
+    )
+    def test_an_unreadable_token_is_named_once(self, unread):
+        token = dataclasses.replace(holding(TOKEN, balance=WAD), **unread)
+        read = holding(OTHER, symbol="OTH", balance=0)
+        # A market can grant a token twice.
+        erc20 = Erc20Holdings(tokens=(token, read, token))
+        validation = validate(State(), 100 * WAD, erc20)
+        assert [f.message for f in _incomplete_reads(validation)] == [
+            f"WARNING — the balance or decimals of token {TOKEN} (TKN) could not be "
+            "read: it is left out of the ERC20 holdings and their checks"
+        ]
+
+    @pytest.mark.parametrize("known", [None, {}, {FUSE: AAVE}])
+    def test_a_fuse_without_a_market_is_reported_without_a_whitelist(self, known):
+        state = State(fuses=[FUSE, ORPHAN_FUSE], fuse_markets=known)
+        validation = validate(state, 100 * WAD)
+        assert [f.message for f in _incomplete_reads(validation)] == [
+            f"WARNING — MARKET_ID() of {ORPHAN_FUSE} could not be read: not checked "
+            "for a missing balance fuse or against the Fuse Whitelist"
+        ]
+
+    def test_fuses_with_a_market_are_no_incomplete_read(self):
+        state = State(fuses=[FUSE, ORPHAN_FUSE], fuse_markets={ORPHAN_FUSE: 0})
+        assert _incomplete_reads(validate(state, 100 * WAD)) == []
 
 
 def _selector(signature: str) -> bytes:
