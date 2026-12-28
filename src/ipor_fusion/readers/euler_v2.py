@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
 
@@ -35,6 +36,12 @@ def _account_liquidity_decoder(
     value: tuple[list[str], list[int], int],
 ) -> EulerV2AccountLiquidity:
     collaterals, values, liability = value
+    # The vault sizes the values by the collaterals (`accountLiquidityFull`).
+    if len(collaterals) != len(values):
+        raise DecodingError(
+            f"accountLiquidityFull answered {len(collaterals)} collaterals "
+            f"and {len(values)} values"
+        )
     return EulerV2AccountLiquidity(
         collaterals=[to_checksum_address(c) for c in collaterals],
         risk_adjusted_collateral_values=[EulerUnitOfAccountValue(v) for v in values],

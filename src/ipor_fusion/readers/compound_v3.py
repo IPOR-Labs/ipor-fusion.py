@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
 
@@ -138,16 +139,27 @@ class CompoundV3Reader(ContractWrapper):
         balances = multicall.aggregate(
             [self.collateral_balance_of(account, info.asset) for info in infos]
         )
+        # Every scale is 10**decimals on a real Comet; only the ones divided by
+        # below are checked.
+        if base_scale.value == 0:
+            raise DecodingError("Comet baseScale() is 0")
         held = [
             (info, balance)
             for info, balance in zip(infos, balances, strict=True)
             if balance > 0
         ]
 
+        for info, _ in held:
+            if info.scale == 0:
+                raise DecodingError(f"Comet scale of collateral {info.asset} is 0")
+
         batch = multicall.batch()
         base_price = batch.add(self.get_price(base_feed.value))
         prices = [batch.add(self.get_price(info.price_feed)) for info, _ in held]
         batch.run()
+        # `Comet.getPrice` reverts with BadPrice rather than answer 0.
+        if any(price.value == 0 for price in (base_price, *prices)):
+            raise DecodingError("Comet getPrice() answered 0")
 
         collateral = 0
         liquidation_limit = 0
