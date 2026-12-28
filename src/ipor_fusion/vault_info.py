@@ -1104,15 +1104,17 @@ def _substrates_json(
     data: VaultData,
     resolve_name: Callable[[HexAddress], str],
 ) -> dict[str, list[SubstrateEntryJson]]:
-    """Decoded substrates per balance-fuse market, with the snapshot's symbols
+    """Decoded substrates per market of the snapshot (balance-fuse markets
+    first, in fuse order), with the snapshot's symbols
     and contract names resolved concurrently for every substrate address."""
     market_substrates = data.market_substrates or {}
     decoded: list[tuple[str, list[SubstrateInfo]]] = []
     addresses: set[HexAddress] = set()
-    for bf in data.balance_fuses:
-        if subs := market_substrates.get(bf.market_id):
-            infos = [decode_substrate(sub, market_id=bf.market_id) for sub in subs]
-            decoded.append((format_market_label(bf.market_id), infos))
+    fused = [bf.market_id for bf in data.balance_fuses]
+    for market_id in dict.fromkeys([*fused, *market_substrates]):
+        if subs := market_substrates.get(market_id):
+            infos = [decode_substrate(sub, market_id=market_id) for sub in subs]
+            decoded.append((format_market_label(market_id), infos))
             addresses.update(info.address for info in infos if info.address)
 
     contract_futs = {addr: pool.submit(resolve_name, addr) for addr in addresses}

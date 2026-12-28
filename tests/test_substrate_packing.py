@@ -29,7 +29,19 @@ def test_type248_full_tag_and_payload(market: int, value: int) -> None:
                 extra={"selector": f"0x{selector:08x}"},
             )
             continue
-        if tag >= len(labels):
+        padding = value >> 160
+        if market in (12, 1202) and tag == 0 and padding == 0:
+            assert decode_substrate(raw, MarketId(market)) == SubstrateInfo(
+                address=_address(value % (1 << 160))
+            )
+            continue
+        if tag >= len(labels) or (
+            padding
+            and (
+                (market == 42 and labels[tag] != "Slippage")
+                or (market in (12, 1202) and tag == 0)
+            )
+        ):
             assert decode_substrate(raw, MarketId(market)) == SubstrateInfo(
                 raw_hex=raw, type_label="noncanonical", is_error=True
             )
@@ -49,13 +61,17 @@ def test_type248_full_tag_and_payload(market: int, value: int) -> None:
 def test_dolomite_fields_match_packed_word(
     address: int, account: int, flags: int
 ) -> None:
-    # DolomiteFuseLib.bytes32ToSubstrate masks the borrow byte's low bit.
+    # DolomiteFuseLib.canSupply / canBorrow compare the word built by
+    # substrateToBytes32, whose borrow byte is 0 or 1.
     raw = _raw((address << 96) | (account << 88) | (flags << 80))
-    assert decode_substrate(raw, MarketId(47)) == SubstrateInfo(
-        address=_address(address),
-        type_label="DOLOMITE_ASSET",
-        extra={"sub_account_id": str(account), "can_borrow": str(flags % 2 == 1)},
-    )
+    expected = SubstrateInfo(raw_hex=raw, type_label="noncanonical", is_error=True)
+    if flags < 2:
+        expected = SubstrateInfo(
+            address=_address(address),
+            type_label="DOLOMITE_ASSET",
+            extra={"sub_account_id": str(account), "can_borrow": str(flags == 1)},
+        )
+    assert decode_substrate(raw, MarketId(47)) == expected
 
 
 @example(address=0, collateral=0, borrow=0, account=0, low=0)

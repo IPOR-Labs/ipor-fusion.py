@@ -88,6 +88,9 @@ def _decode_plain_address(hex_str: str) -> SubstrateInfo:
 
 
 def _noncanonical(hex_str: str) -> SubstrateInfo:
+    """A word the contracts do not read as the grant it resembles. It carries
+    no address, yet a balance fuse that walks the list and drops the extra bits
+    may still value the address in it."""
     return SubstrateInfo(
         raw_hex=f"0x{hex_str}", type_label="noncanonical", is_error=True
     )
@@ -112,6 +115,16 @@ def _decode_strict_type_lshift160(hex_str: str, types: dict[int, str]) -> Substr
 _SWAPPER_TYPES = {0: "Unknown", 1: "Token", 2: "Target", 3: "Slippage"}
 
 
+def _decode_odos(hex_str: str) -> SubstrateInfo:
+    """OdosSubstrateLib.sol: type<<248 | payload. OdosSwapperFuse grants a token
+    with ``isMarketSubstrateGranted`` on the exact Token word, so bits 247..160
+    are zero; a Slippage payload takes all 248 bits."""
+    info = _decode_type_lshift248(hex_str, {0: "Unknown", 1: "Token", 2: "Slippage"})
+    if info.address is not None and hex_str[2:24] != "0" * 22:
+        return _noncanonical(hex_str)
+    return info
+
+
 def _decode_universal_token_swapper(hex_str: str) -> SubstrateInfo:
     """Two layouts share these markets, and the deployed fuse decides which one
     applies: UniversalTokenSwapperSubstrateLib.sol packs type<<248 | payload,
@@ -123,7 +136,14 @@ def _decode_universal_token_swapper(hex_str: str) -> SubstrateInfo:
     one there, slippages up to 100% included. The word alone cannot prove it: a
     typed fuse handed such a word takes the first byte as the type and ignores
     the rest, so there a Token or Target is granted without a selector. A
-    selector of zero grants a token and stays a plain address."""
+    selector of zero grants an address (a token, or a target called without a
+    selector) and stays a plain address, with no label: the fuses that compare
+    the whole word read it, the typed ones ignore its type byte of zero. A zero
+    first byte with non-zero bytes 4..11 is read by neither layout."""
+    if hex_str[:24] == "0" * 24:
+        return _decode_plain_address(hex_str)
+    if hex_str[:2] == "00" and hex_str[8:24] != "0" * 16:
+        return _noncanonical(hex_str)
     is_type = int(hex_str[0:2], 16) in _SWAPPER_TYPES and hex_str[2:8] == "0" * 6
     if hex_str[8:24] == "0" * 16 and not is_type:
         return SubstrateInfo(
@@ -181,7 +201,10 @@ def _decode_uniswap_v4(hex_str: str) -> SubstrateInfo:
 
 
 def _decode_enso(hex_str: str) -> SubstrateInfo:
-    """Decode address<<96 | selector<<64 (Enso)."""
+    """Decode address<<96 | selector<<64 (Enso). EnsoFuse matches the whole
+    word (``EnsoSubstrateLib.encode``), so the low 64 bits are zero."""
+    if hex_str[48:] != "0" * 16:
+        return _noncanonical(hex_str)
     addr = _address(hex_str[0:40])
     selector = f"0x{hex_str[40:48]}"
     return SubstrateInfo(
@@ -190,10 +213,16 @@ def _decode_enso(hex_str: str) -> SubstrateInfo:
 
 
 def _decode_dolomite(hex_str: str) -> SubstrateInfo:
-    """Decode asset<<96 | subAccountId<<88 | canBorrow<<80 (Dolomite)."""
+    """Decode asset<<96 | subAccountId<<88 | canBorrow<<80 (Dolomite).
+
+    DolomiteFuseLib.canSupply / canBorrow compare the whole word, built with a
+    canBorrow byte of 0 or 1 and 80 zero bits below it."""
+    flag = int(hex_str[42:44], 16)
+    if flag > 1 or hex_str[44:] != "0" * 20:
+        return _noncanonical(hex_str)
     addr = _address(hex_str[0:40])
     sub_account_id = int(hex_str[40:42], 16)
-    can_borrow = (int(hex_str[42:44], 16) & 0x01) == 1
+    can_borrow = flag == 1
     return SubstrateInfo(
         address=addr,
         type_label="DOLOMITE_ASSET",
@@ -295,6 +324,10 @@ def _decode_async_action(hex_str: str) -> SubstrateInfo:
 
 
 _EXTERNAL_STATE_ADDRESS_TYPES = {1: "ASSET", 3: "CUSTODIAN", 4: "BALANCE_ACCOUNT"}
+# Zero bits the fuses' whole-word grant checks require, as hex spans of the
+# word. CUSTODIAN has none: only ExternalStateExecutor reads it, and it takes
+# the low 160 bits of whatever was granted.
+_EXTERNAL_STATE_PADDING = {1: (2, 24), 2: (2, 16), 4: (2, 24)}
 # Scalar guards carry their unit in the extra key, since the four types share
 # one payload shape but not one unit.
 _EXTERNAL_STATE_SCALAR_TYPES = {
@@ -321,8 +354,16 @@ def _decode_external_state(hex_str: str) -> SubstrateInfo:
       the unit -- ``seconds``, ``bps`` or ``percent`` (of one token) -- since
       the four types share a payload shape but not a unit.
     - UNDEFINED (0), the enum's invalid member, and any tag above 8 stay raw.
+
+    An ASSET, TARGET or BALANCE_ACCOUNT word with non-zero padding is
+    ``noncanonical``: the fuses check them with ``isMarketSubstrateGranted`` on
+    the encoded word (ExternalStateExecutor still reads the low 160 bits of an
+    ASSET or BALANCE_ACCOUNT).
     """
     type_byte = int(hex_str[0:2], 16)
+    start, end = _EXTERNAL_STATE_PADDING.get(type_byte, (0, 0))
+    if hex_str[start:end].strip("0"):
+        return _noncanonical(hex_str)
     if type_byte == 0:
         return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="UNDEFINED")
     if label := _EXTERNAL_STATE_ADDRESS_TYPES.get(type_byte):
@@ -653,7 +694,24 @@ def _register_markets(
         _SUBSTRATE_DECODERS[MarketId(mid)] = decoder
 
 
-# plain address (zero-padded) — most markets
+# Address lists read with bytes32ToAddress, which drops the upper bits:
+# Erc20BalanceFuse (ERC20_VAULT_BALANCE; only StEthWrapperFuse compares whole
+# words there, for stETH and wstETH), the Moonwell fuses (MOONWELL and
+# VENUS_CORE) and the settled reserve vaults (ReserveVaultSettlementLib).
+# SPARK stays with them: SparkSupplyFuse and SparkBalanceFuse read no substrate,
+# so the contracts settle nothing about its padding.
+_register_markets(
+    [
+        IporFusionMarkets.ERC20_VAULT_BALANCE,
+        IporFusionMarkets.SPARK,
+        IporFusionMarkets.MOONWELL,
+        IporFusionMarkets.RESERVE_VAULT_BOOST,
+        IporFusionMarkets.VENUS_CORE,
+    ],
+    _decode_plain_address,
+)
+# Address lists behind isSubstrateAsAssetGranted, which grants only the
+# zero-padded word (a word with dirty upper bits grants no action)
 _register_markets(
     [
         1,
@@ -662,45 +720,42 @@ _register_markets(
         4,
         5,
         6,
-        7,
         8,
         9,
         10,
         13,
-        15,
         16,
         17,
         18,
-        19,  # MORPHO_FLASH_LOAN — flash-loanable tokens (isSubstrateAsAssetGranted)
+        19,  # MORPHO_FLASH_LOAN — flash-loanable tokens
         20,
-        21,
         23,
-        24,
+        24,  # FLUID_REWARDS — FluidProofClaimFuse (the distributor)
         25,
         26,
         27,
         34,
         35,
         37,
-        44,  # SPARK_LEND — reuses AaveV3SupplyFuse (isSubstrateAsAssetGranted)
-        46,  # NAPIER — isSubstrateAsAssetGranted, plain asset addresses
+        44,  # SPARK_LEND — reuses AaveV3SupplyFuse
+        46,  # NAPIER
         57,  # COMPOUND_V3_INSTITUTIONAL_USDC — same Compound V3 fuses as market 2
         *range(100_001, 100_021),  # ERC4626_0001 .. ERC4626_0020
-    ],
-    _decode_plain_address,
-)
-# Substrate-as-asset markets registered from their grant checks, decoded
-# strictly (a word with dirty upper bits grants nothing):
-# META_MORPHO_0001 is deployed as Erc4626SupplyFuse (the MetaMorpho vault),
-# MERKL as MerklClaimWrapperFuse (the reward tokens it forwards),
-# ASSETS_BALANCE_VALIDATION as PlasmaVaultBalanceAssetsValidationFuse and
-# MORPHO_REWARDS as MorphoClaimFuse (the UniversalRewardsDistributor).
-_register_markets(
-    [
+        # META_MORPHO_0001 is deployed as Erc4626SupplyFuse (the vault)
         200_001,
+        # MerklClaimWrapperFuse (the reward tokens it forwards)
         IporFusionMarkets.MERKL,
+        # PlasmaVaultBalanceAssetsValidationFuse
         IporFusionMarkets.ASSETS_BALANCE_VALIDATION,
+        # MorphoClaimFuse (the UniversalRewardsDistributor)
         IporFusionMarkets.MORPHO_REWARDS,
+        # ReserveVaultSupplyFuse, ListaLendingFlashLoanFuse, ValdoraSupplyFuse
+        # and, for the two Lotus ERC4626 markets, Erc4626SupplyFuse
+        IporFusionMarkets.RESERVE_VAULT,
+        IporFusionMarkets.LISTA_LENDING_FLASH_LOAN,
+        IporFusionMarkets.VALDORA,
+        IporFusionMarkets.LOTUS_ERC4626_WRAP,
+        IporFusionMarkets.LOTUS_ERC4626_YIELD,
     ],
     _decode_strict_plain_address,
 )
@@ -778,11 +833,9 @@ _register_markets([52], _decode_term_finance)
 # low bytes) shipped here and decoded live substrates to garbage addresses
 _register_markets([49], _decode_aave_v4)
 # Odos
-_register_markets(
-    [42],
-    lambda h: _decode_type_lshift248(h, {0: "Unknown", 1: "Token", 2: "Slippage"}),
-)
-# Velora
+_register_markets([42], _decode_odos)
+# Velora: VeloraSwapperFuse decodes the token from the low 160 bits of any
+# Token word, so its padding is not checked
 _register_markets(
     [43],
     lambda h: _decode_type_lshift248(h, {0: "Unknown", 1: "Token", 2: "Slippage"}),
@@ -815,26 +868,6 @@ _register_markets([55], _decode_hypercore)
 _register_markets([IporFusionMarkets.HYPERLEND], _decode_hyperlend)
 # Lista Lending (65): market ids and typed words per ListaLendingSubstrateLib.sol.
 _register_markets([IporFusionMarkets.LISTA_LENDING], _decode_lista_lending)
-# Address lists the contracts read with bytes32ToAddress, which drops the upper
-# bits: the settled reserve vaults (ReserveVaultSettlementLib) and the Venus
-# vTokens (the Moonwell fuses, as MOONWELL).
-_register_markets(
-    [IporFusionMarkets.RESERVE_VAULT_BOOST, IporFusionMarkets.VENUS_CORE],
-    _decode_plain_address,
-)
-# Address lists behind isSubstrateAsAssetGranted, which grants only the
-# zero-padded word: ReserveVaultSupplyFuse, ListaLendingFlashLoanFuse,
-# ValdoraSupplyFuse and, for the two Lotus ERC4626 markets, Erc4626SupplyFuse.
-_register_markets(
-    [
-        IporFusionMarkets.RESERVE_VAULT,
-        IporFusionMarkets.LISTA_LENDING_FLASH_LOAN,
-        IporFusionMarkets.VALDORA,
-        IporFusionMarkets.LOTUS_ERC4626_WRAP,
-        IporFusionMarkets.LOTUS_ERC4626_YIELD,
-    ],
-    _decode_strict_plain_address,
-)
 
 
 # Markets left without a decoder on purpose, each with the reason; they decode

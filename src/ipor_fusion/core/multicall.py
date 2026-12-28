@@ -115,9 +115,16 @@ class Multicall3:
         for start in range(0, len(calls), self._batch_size):
             chunk = calls[start : start + self._batch_size]
             try:
-                results.extend(self._contract.aggregate3(chunk).call(self._ctx))
+                answers = self._contract.aggregate3(chunk).call(self._ctx)
             except EmptyCallResultError:
                 return None
+            # Checked per chunk: a short one and a long one can add up to the
+            # right total with every result between them on the wrong call.
+            if len(answers) != len(chunk):
+                raise DecodingError(
+                    f"aggregate3 returned {len(answers)} results for {len(chunk)} calls"
+                )
+            results.extend(answers)
         return results
 
 
