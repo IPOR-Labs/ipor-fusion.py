@@ -13,7 +13,7 @@ from hexbytes import HexBytes
 from ipor_fusion.abi_encoding import encode
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.contract import Call, ContractWrapper, decode_decimals
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.rpc_types import RpcLog
 from ipor_fusion.errors import (
@@ -626,7 +626,9 @@ class PlasmaVault(ContractWrapper):
         )
 
     def decimals(self) -> Call[Decimals]:
-        return self._view("decimals()", output_types=["uint256"], decoder=Decimals)
+        return self._view(
+            "decimals()", output_types=["uint256"], decoder=decode_decimals
+        )
 
     def total_assets(self) -> Call[Amount]:
         return self._view("totalAssets()", output_types=["uint256"], decoder=Amount)

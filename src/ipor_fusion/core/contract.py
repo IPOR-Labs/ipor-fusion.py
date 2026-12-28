@@ -14,6 +14,7 @@ from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.rpc_types import BlockId, RpcReceipt, TransactionParams
 from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.types import Decimals
 
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
@@ -34,6 +35,22 @@ class _AbiDecodeFailure(DecodingError):
     """The cause `Call.decode` chains a ``decode_error`` translation from, so an
     optional batch read can tell an undecodable answer (``None``) apart from any
     other error a decoder raises."""
+
+
+MAX_DECIMALS = 255  # ERC-20 decimals() is a uint8
+
+
+class _DecimalsOutOfRange(DecodingError, ValueError):
+    """A ``decimals`` word past `MAX_DECIMALS`: an undecodable answer to an
+    optional batch read, and the `ValueError` a malformed token raises."""
+
+
+def decode_decimals(value: int) -> Decimals:
+    """Decoder of every ``decimals`` read from a uint256 word. Amounts are
+    scaled by ``10**decimals`` exactly, which never finishes for a huge word."""
+    if value > MAX_DECIMALS:
+        raise _DecimalsOutOfRange(f"decimals = {value}, more than a uint8 holds")
+    return Decimals(value)
 
 
 # No ``slots=True``: on early 3.11 and 3.12 patch releases (3.11.1, 3.12.0 and

@@ -2,12 +2,13 @@ from dataclasses import dataclass
 from functools import partial
 
 from eth_abi import decode
+from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
 
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.core.contract import Call, ContractWrapper, decode_decimals
 from ipor_fusion.core.rpc_types import RpcLog
 from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 from ipor_fusion.types import Amount, Decimals, Price
@@ -21,7 +22,7 @@ class AssetPriceSource:
 
 def _price_decoder(asset: ChecksumAddress, value: tuple[int, int]) -> Price:
     amount, decimals = value
-    return Price(asset=asset, amount=Amount(amount), decimals=Decimals(decimals))
+    return Price(asset=asset, amount=Amount(amount), decimals=decode_decimals(decimals))
 
 
 class PriceOracleMiddleware(ContractWrapper):
@@ -56,7 +57,9 @@ class PriceOracleMiddleware(ContractWrapper):
         """Decimals of every ``getAssetPrice`` answer. Only the middleware
         deployed before the August 2024 audit has this getter."""
         return self._view(
-            "BASE_CURRENCY_DECIMALS()", output_types=["uint256"], decoder=Decimals
+            "BASE_CURRENCY_DECIMALS()",
+            output_types=["uint256"],
+            decoder=decode_decimals,
         )
 
     # ── Composite read on ``ctx``: event replay ────────────────────────────
@@ -122,7 +125,9 @@ def price_oracle_middleware(
     oracle = PriceOracleMiddleware(address)
     try:
         decimals = oracle.base_currency_decimals().call(ctx)
-    except (EmptyCallResultError, ContractRevertError):
+    except (EmptyCallResultError, ContractRevertError, DecodingError):
+        # With unusable base decimals the current ABI cannot decode a legacy
+        # one-word price, so every price of such an oracle reads as unreadable.
         return oracle
     return LegacyPriceOracleMiddleware(address, decimals)
 
