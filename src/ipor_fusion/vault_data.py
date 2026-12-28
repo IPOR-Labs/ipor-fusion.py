@@ -30,7 +30,6 @@ from ipor_fusion.core.plasma_vault import BalanceFuse, PlasmaVault
 from ipor_fusion.core.rewards_manager import RewardsManager
 from ipor_fusion.errors import (
     EmptyCallResultError,
-    RpcError,
     UnsupportedVaultVersionError,
 )
 from ipor_fusion.explorer import get_deployment_tx
@@ -55,6 +54,7 @@ from ipor_fusion.readers.unpriceable import (
     MiddlewarePricedToken,
     fetch_unpriceable_priced_tokens,
 )
+from ipor_fusion.redaction import redact_provider_urls
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import (
     AccessManagerAddress,
@@ -93,6 +93,7 @@ from ipor_fusion.vault_positions import (
     _fetch_morpho_positions,
 )
 from ipor_fusion.vault_reads import (
+    _READ_ERRORS,
     _ROLE_SCAN_ERRORS,
     _reported_call,
     _safe_call,
@@ -214,7 +215,7 @@ class VaultData:
     # "unpriceable_priced_tokens", or "unpriceable_priced_tokens: <what>" for one
     # substrate the check could not cover) and optional data the node did not
     # answer, so its None is not "absent" ("stored_markets_total", "fee_manager",
-    # "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
+    # "withdraw_manager", "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
     # "shares_to_release", "last_release_funds_timestamp"); validation warns on each.
     failed_reads: list[str] = field(default_factory=list)
     # totalAssetsInMarket of every balance-fuse market, once per market, in
@@ -982,11 +983,11 @@ def _fetch_hypercore_state(
     try:
         state = read_hypercore_vault_state(ctx, vault_addr, fuse)
     except (
-        RpcError,
+        *_READ_ERRORS,
         ValueError,
         EmptyCallResultError,
     ) as exc:
-        _logger.debug("HyperCore state unavailable: %s", exc)
+        _logger.debug("HyperCore state unavailable: %s", redact_provider_urls(str(exc)))
         return None, [f"{_HYPERCORE}: {type(exc).__name__}"]
     failed = []
     if state.balance_fuse_value_wad is None:

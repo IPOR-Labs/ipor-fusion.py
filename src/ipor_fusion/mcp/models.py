@@ -119,7 +119,11 @@ class Managers(_Base):
     access: str | None
     price_oracle: str | None
     rewards: str | None
-    withdraw: str | None
+    withdraw: str | None = Field(
+        description="WithdrawManager address; null when the vault has none, and "
+        "when it could not be read (a health_check warning then names "
+        "withdraw_manager).",
+    )
     fee: str | None = Field(
         default=None,
         description="FeeManager address; null when the vault has no fee "

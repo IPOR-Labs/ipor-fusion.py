@@ -1032,6 +1032,9 @@ _FAILED_READ_IMPACT = {
     "stored_markets_total": "whether totalAssets leaves out the unrealized "
     "management fee is unknown, so the reconciliation does not net it",
     "fee_manager": "the FeeManager's fees and recipients are missing",
+    "withdraw_manager": "whether the vault has a WithdrawManager is unknown: its "
+    "window, fees and pending requests are missing, and any pending withdrawals "
+    "count as 0 in the reconciliation",
     "withdraw_window": "the WithdrawManager's window is shown as 0",
     "shares_to_release": "pending withdrawals count as 0 in the reconciliation",
     "last_release_funds_timestamp": "the WithdrawManager's last release is shown "

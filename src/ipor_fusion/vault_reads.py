@@ -25,10 +25,14 @@ _logger = logging.getLogger(__name__)
 # Failure modes of the event scans behind optional data (role holders, pending
 # withdraw requests): a log scan the provider would not let complete
 # (LogScanError), plus JSON-RPC and transport errors from the reads that follow.
-_ROLE_SCAN_ERRORS = (
-    LogScanError,
+# A node that rejects a read (RpcError) or does not answer it (requests').
+_READ_ERRORS = (
     RpcError,
     requests.RequestException,
+)
+_ROLE_SCAN_ERRORS = (
+    LogScanError,
+    *_READ_ERRORS,
 )
 
 
@@ -47,12 +51,17 @@ def _scan_or_none(func: Callable[[], T]) -> T | None:
 
 
 def _safe_call(func: Callable[[], T]) -> T | None:
-    """``None`` when the read fails, for whatever reason: the caller must report
-    it (`_reported_call`), or a failed read passes for an absent value."""
+    """``None`` when the node rejects the read or does not answer it: the caller
+    must report it (`_reported_call`), or a failed read passes for an absent
+    value."""
     try:
         return func()
-    except RpcError as exc:
-        _logger.debug("_safe_call suppressed %s: %s", type(exc).__name__, exc)
+    except _READ_ERRORS as exc:
+        _logger.debug(
+            "_safe_call suppressed %s: %s",
+            type(exc).__name__,
+            redact_provider_urls(str(exc)),
+        )
         return None
 
 
