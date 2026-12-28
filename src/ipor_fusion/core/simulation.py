@@ -202,14 +202,20 @@ def is_simulate_v1_supported(rpc: RpcClient) -> bool:
     simulation-based features in production code without raising; for tests,
     prefer `pytest.skip` based on this check.
     """
+    return simulate_v1_probe_error(rpc) is None
+
+
+def simulate_v1_probe_error(rpc: RpcClient) -> RpcError | None:
+    """What a minimal `eth_simulateV1` request was refused with, ``None`` when
+    the node answered it. Transport errors raise."""
     call = {"to": ZERO_ADDRESS, "input": "0x"}
     try:
         rpc.request(
             "eth_simulateV1", [{"blockStateCalls": [{"calls": [call]}]}, "latest"]
         )
-    except RpcError:
-        return False
-    return True
+    except RpcError as exc:
+        return exc
+    return None
 
 
 class VaultSimulator:
