@@ -92,6 +92,24 @@ def _ctx() -> MagicMock:
 
 
 class TestRead:
+    @pytest.mark.parametrize(
+        ("raw", "listed"),
+        [
+            (
+                (1, 36, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", 3),
+                (1, 36, "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", 3),
+            ),
+            ((0, 0, ZERO_ADDRESS, 0), (0, 0, ZERO_ADDRESS, 0)),
+        ],
+        ids=["listed", "not-listed"],
+    )
+    def test_the_listed_address_is_checksummed(self, raw, listed):
+        types = ["uint16", "uint16", "address", "uint32"]
+
+        call = WHITELIST.get_fuse_by_address(COPY)
+
+        assert call.decode(encode(types, raw)) == listed
+
     def test_an_unknown_fuse_reads_as_not_listed(self):
         entries = read_fuse_entries(_ctx(), WHITELIST, [COPY, NEW_BALANCE])
 

@@ -179,7 +179,9 @@ class _Chain:
             return encode(["uint8"], [self.decimals[to]])
         if selector == _selector("balanceOf(address)") and to in self.balances:
             return encode(["uint256"], [self.balances[to]])
-        raise ContractLogicError(f"unexpected call to {to} 0x{data[:4].hex()}")
+        raise ContractLogicError(
+            f"execution reverted: unexpected call to {to} 0x{data[:4].hex()}"
+        )
 
 
 def _rich_vault() -> tuple[VaultData, _Chain]:
@@ -494,10 +496,11 @@ def _full_vault() -> tuple[VaultData, _Chain]:
             RecipientFee(recipient=ATOMIST, fee_value=Fee(90)),
         ],
         high_water_mark=HighWaterMarkPerformanceFee(
-            high_water_mark=1_020_000,
+            high_water_mark=1_020_000 * 10**12,
             last_update=Timestamp(1_729_000_000),
             update_interval=Period(604_800),
         ),
+        high_water_mark_scale=10**12,
     )
     data.hypercore = _hypercore()
     data.role_accounts = [

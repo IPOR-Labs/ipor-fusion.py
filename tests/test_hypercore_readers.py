@@ -36,6 +36,7 @@ from ipor_fusion.hypercore import (
     perp_px_decimals,
     read_hypercore_nav,
 )
+from ipor_fusion.onchain_text import MAX_ONCHAIN_TEXT_CHARS
 from ipor_fusion.readers.hypercore import (
     ACCOUNT_MARGIN_SUMMARY_PRECOMPILE,
     CORE_USER_EXISTS_PRECOMPILE,
@@ -163,6 +164,31 @@ class TestPrecompileCalls:
         assert (
             self.reader.core_user_exists(VAULT).decode(encode(["bool"], [True])) is True
         )
+
+    @pytest.mark.parametrize(
+        ("raw", "shown"),
+        [
+            ("xyz:NVDA", "xyz:NVDA"),
+            ("", ""),
+            ("BTC\x1b]0;title\x07", "BTC]0;title"),
+            ("BTC\n  NAV: 1.00 USD", "BTC   NAV: 1.00 USD"),
+            ("B\u202eT\u200bC", "BTC"),
+            ("x" * 10_000, "x" * MAX_ONCHAIN_TEXT_CHARS + "…"),
+        ],
+        ids=["plain", "empty", "terminal-escape", "line-break", "invisible", "long"],
+    )
+    def test_names_a_deployer_chose_are_sanitized(self, raw, shown):
+        info = self.reader.perp_asset_info(1).decode(
+            encode(["(string,uint32,uint8,uint8,bool)"], [(raw, 1, 5, 50, False)])
+        )
+        token = self.reader.token_info(1).decode(
+            encode(
+                ["(string,uint64[],uint64,address,address,uint8,uint8,int8)"],
+                [(raw, *TOKEN_INFO[1:])],
+            )
+        )
+
+        assert (info.coin, token.name) == (shown, shown)
 
     def test_bbo_takes_the_action_asset(self):
         call = self.reader.bbo(110_002)
@@ -944,6 +970,25 @@ class TestVaultState:
         assert (market.asset, market.dex, market.read_index) == (110_002, 1, 10_002)
         assert (market.coin, market.max_notional_usd6) == ("xyz:NVDA", 15_000_000)
         assert market.reduce_only_required is False
+
+    def test_a_perp_grant_outside_both_families_leaves_the_rest_readable(self):
+        """The contracts value such a vault: only trading the asset reverts."""
+        strays = (10_000, 109_999, 100_000_000)
+        # PerpMarket layout: type byte 2, asset at bit 216, cap at bit 128.
+        words = [
+            (2 << 248 | asset << 216 | 1 << 128).to_bytes(32, "big") for asset in strays
+        ]
+        ctx = _ctx()
+        ctx.chain_id = 999
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(xyz_value=0, substrates=[*words, *SUBSTRATES])
+        )
+        state = read_hypercore_vault_state(
+            ctx, VAULT, BALANCE_FUSE, MARKET, pending_reader=READER
+        )
+        assert state.unsupported_perp_assets == strays
+        assert [market.asset for market in state.perp_markets] == [110_002]
+        assert state.nav_matches_balance_fuse is True
 
     def test_without_a_known_reader_the_pending_state_is_none(self):
         ctx = _ctx()

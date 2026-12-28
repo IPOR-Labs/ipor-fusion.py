@@ -14,10 +14,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.types import Amount, CommandId, PlasmaVaultAddress, Shares
 

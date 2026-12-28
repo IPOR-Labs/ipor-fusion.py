@@ -2,6 +2,7 @@
 
 import linecache
 import warnings
+from functools import partial
 
 import pytest
 from eth_abi import decode
@@ -10,6 +11,7 @@ from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.fuse_action import FuseAction
+from ipor_fusion.core.fuse_decoding import fuse_classes_for
 from ipor_fusion.fuses.aave_v3 import AaveV3BorrowFuse, AaveV3SupplyFuse
 from ipor_fusion.fuses.async_action import AsyncActionFuse, AsyncActionSubstrates
 from ipor_fusion.fuses.base import Fuse
@@ -18,7 +20,7 @@ from ipor_fusion.fuses.compound_v3 import (
     CompoundV3ClaimFuse,
     CompoundV3SupplyFuse,
 )
-from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse
+from ipor_fusion.fuses.erc4626 import ERC4626SupplyFuse, ERC4626SupplyFuseAbi
 from ipor_fusion.fuses.euler_v2 import (
     EulerSwapDynamicParams,
     EulerSwapInitialState,
@@ -73,7 +75,7 @@ from ipor_fusion.fuses.hyperlend import (
     HyperlendSubstrates,
     HyperlendSupplyFuse,
 )
-from ipor_fusion.fuses.merkl import MerklClaimWrapperFuse
+from ipor_fusion.fuses.merkl import MerklClaimFuse, MerklClaimWrapperFuse
 from ipor_fusion.fuses.morpho import (
     MorphoBorrowFuse,
     MorphoClaimFuse,
@@ -515,6 +517,18 @@ class TestMorphoFlashLoanFuse:
         assert len(decoded_actions) == 0
 
 
+# The encoder would pad a short node with zeros into another node.
+BAD_PROOF_NODES = [
+    ("", "must be 32 bytes, got 0"),
+    ("0x", "must be 32 bytes, got 0"),
+    ("0x1234", "must be 32 bytes, got 2"),
+    ("0x" + "ab" * 31, "must be 32 bytes, got 31"),
+    ("0x" + "ab" * 33, "must be 32 bytes, got 33"),
+    ("0x" + "ab" * 31 + "a", "is not hex"),
+    ("0x" + "zz" * 32, "is not hex"),
+]
+
+
 class TestMorphoClaimFuse:
     def test_claim_with_proofs(self):
         proof = [
@@ -551,11 +565,87 @@ class TestMorphoClaimFuse:
         )
         assert proofs[0] == bytes.fromhex("ab" * 32)
 
+    @pytest.mark.parametrize(("node", "reason"), BAD_PROOF_NODES)
+    def test_claim_rejects_a_malformed_proof_node(self, node, reason):
+        with pytest.raises(ValueError, match=rf"^proof\[1\] {reason}"):
+            MorphoClaimFuse(FUSE_ADDR).claim(
+                universal_rewards_distributor=TOKEN_A,
+                rewards_token=TOKEN_B,
+                claimable=1,
+                proof=["ab" * 32, node],
+            )
+
 
 # ── Merkl ───────────────────────────────────────────────────────────────
 
 
+class TestMerklClaimFuse:
+    _TYPES = ("address[]", "uint256[]", "bytes32[][]", "address[]")
+
+    def test_claim_sends_every_token_to_the_rewards_manager_by_default(self):
+        action = MerklClaimFuse(FUSE_ADDR).claim(
+            tokens=[TOKEN_A, TOKEN_B],
+            amounts=[123, 456],
+            proofs=[["0x" + "ab" * 32], []],
+        )
+        assert action.fuse == FUSE_ADDR
+        assert action.data[:4] == bytes.fromhex("69ffbb47")
+        (tokens, amounts, proofs, kept) = decode(self._TYPES, action.data[4:])
+        assert tokens == (TOKEN_A_LOW, TOKEN_B_LOW)
+        assert amounts == (123, 456)
+        assert proofs == ((bytes.fromhex("ab" * 32),), ())
+        assert kept == ()
+
+    def test_claim_names_the_tokens_to_leave_on_the_vault(self):
+        action = MerklClaimFuse(FUSE_ADDR).claim(
+            tokens=[TOKEN_A],
+            amounts=[1],
+            proofs=[[]],
+            do_not_transfer_to_reward_manager=[TOKEN_A],
+        )
+        (_, _, _, kept) = decode(self._TYPES, action.data[4:])
+        assert kept == (TOKEN_A_LOW,)
+
+    @pytest.mark.parametrize(
+        ("change", "message"),
+        [
+            ({"tokens": [], "amounts": [], "proofs": []}, "tokens must not be empty"),
+            ({"amounts": [1, 2]}, "equal lengths"),
+            ({"proofs": []}, "equal lengths"),
+            ({"tokens": [ZERO_ADDRESS]}, r"tokens\[0\]"),
+            ({"amounts": [0]}, r"amounts\[0\]"),
+            (
+                {"do_not_transfer_to_reward_manager": [ZERO_ADDRESS]},
+                r"do_not_transfer_to_reward_manager\[0\]",
+            ),
+        ],
+    )
+    def test_claim_rejects_bad_input(self, change, message):
+        claim = {"tokens": [TOKEN_A], "amounts": [1], "proofs": [[]]} | change
+        with pytest.raises(ValueError, match=message):
+            MerklClaimFuse(FUSE_ADDR).claim(**claim)
+
+    @pytest.mark.parametrize(("node", "reason"), BAD_PROOF_NODES)
+    def test_claim_rejects_a_malformed_proof_node(self, node, reason):
+        with pytest.raises(ValueError, match=rf"^proofs\[1\]\[0\] {reason}"):
+            MerklClaimFuse(FUSE_ADDR).claim(
+                tokens=[TOKEN_A, TOKEN_B],
+                amounts=[1, 1],
+                proofs=[["ab" * 32], [node]],
+            )
+
+
 class TestMerklClaimWrapperFuse:
+    @pytest.mark.parametrize(("node", "reason"), BAD_PROOF_NODES)
+    def test_claim_rejects_a_malformed_proof_node(self, node, reason):
+        with pytest.raises(ValueError, match=rf"^proofs\[0\]\[1\] {reason}"):
+            MerklClaimWrapperFuse(FUSE_ADDR).claim(
+                tokens=[TOKEN_A],
+                amounts=[1],
+                proofs=[["ab" * 32, node]],
+                received_tokens=[TOKEN_B],
+            )
+
     def test_claim_encodes_all_arrays(self):
         proof = ["0x" + "ab" * 32, "cd" * 32]  # with and without 0x prefix
         action = MerklClaimWrapperFuse(FUSE_ADDR).claim(
@@ -686,7 +776,7 @@ class TestCompoundV3ClaimFuse:
 
 class TestERC4626SupplyFuse:
     def test_supply(self):
-        action = ERC4626SupplyFuse(FUSE_ADDR).supply(
+        action = ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).supply(
             vault_address=VAULT_ADDR, amount=8000
         )
         assert action.data[:4] == _selector("enter((address,uint256))")
@@ -695,10 +785,111 @@ class TestERC4626SupplyFuse:
         assert amount == 8000
 
     def test_withdraw(self):
-        action = ERC4626SupplyFuse(FUSE_ADDR).withdraw(
+        action = ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).withdraw(
             vault_address=VAULT_ADDR, amount=6000
         )
         assert action.data[:4] == _selector("exit((address,uint256))")
+
+
+_ERC4626_FUSES = [ERC4626SupplyFuse, GearboxSupplyFuse, FluidInstadappSupplyFuse]
+_NEWER_ERC4626_ABIS = [
+    ERC4626SupplyFuseAbi.MIN_SHARES_OUT,
+    ERC4626SupplyFuseAbi.MIN_ASSETS_OUT,
+]
+
+
+@pytest.mark.parametrize("cls", _ERC4626_FUSES)
+class TestERC4626SupplyFuseAbi:
+    @pytest.mark.parametrize("abi", _NEWER_ERC4626_ABIS)
+    def test_supply_encodes_min_shares_out(self, cls, abi):
+        action = cls(FUSE_ADDR, abi=abi).supply(
+            vault_address=VAULT_ADDR, amount=8000, min_shares_out=7
+        )
+        assert action.data[:4] == bytes.fromhex("41b11ae7")
+        args = decode(["address", "uint256", "uint256"], action.data[4:])
+        assert args == (VAULT_ADDR_LOW, 8000, 7)
+
+    def test_withdraw_encodes_max_shares_burned(self, cls):
+        action = cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.MIN_SHARES_OUT).withdraw(
+            vault_address=VAULT_ADDR, amount=6000, max_shares_burned=9
+        )
+        assert action.data[:4] == bytes.fromhex("8467bd30")
+        args = decode(["address", "uint256", "uint256"], action.data[4:])
+        assert args == (VAULT_ADDR_LOW, 6000, 9)
+
+    def test_withdraw_encodes_both_bounds(self, cls):
+        action = cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.MIN_ASSETS_OUT).withdraw(
+            vault_address=VAULT_ADDR, amount=6000, max_shares_burned=9, min_assets_out=5
+        )
+        assert action.data[:4] == bytes.fromhex("73ed602f")
+        args = decode(["address", "uint256", "uint256", "uint256"], action.data[4:])
+        assert args == (VAULT_ADDR_LOW, 6000, 9, 5)
+
+    def test_omitted_abi_warns_and_selects_legacy(self, cls):
+        with pytest.warns(FutureWarning, match=f"^{cls.__name__} without abi=") as rec:
+            implicit = cls(FUSE_ADDR)
+        (ours,) = [w for w in rec if "without abi=" in str(w.message)]
+        assert ours.filename == __file__
+        assert implicit == cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY)
+
+    @pytest.mark.parametrize("abi", list(ERC4626SupplyFuseAbi))
+    def test_explicit_abi_warns_nothing(self, cls, abi):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cls(FUSE_ADDR, abi=abi)
+
+
+def test_fuses_sharing_the_erc4626_encoder_stay_unrelated_types():
+    """`isinstance` tells the protocols apart, and the decoder names only them."""
+    fuses = [cls(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY) for cls in _ERC4626_FUSES]
+    for cls in _ERC4626_FUSES:
+        assert [type(fuse) for fuse in fuses if isinstance(fuse, cls)] == [cls]
+    action = fuses[0].supply(vault_address=VAULT_ADDR, amount=1)
+    candidates = fuse_classes_for(action)
+    assert set(_ERC4626_FUSES) <= set(candidates)
+    assert not [cls for cls in candidates if cls.__name__.startswith("_")]
+
+
+class TestERC4626SupplyFuseBounds:
+    """A bound the revision cannot encode, or one left out, is an error: it is
+    slippage protection, so it is never dropped or defaulted silently."""
+
+    _BOUNDS = {
+        ERC4626SupplyFuseAbi.LEGACY: set(),
+        ERC4626SupplyFuseAbi.MIN_SHARES_OUT: {"min_shares_out", "max_shares_burned"},
+        ERC4626SupplyFuseAbi.MIN_ASSETS_OUT: {
+            "min_shares_out",
+            "max_shares_burned",
+            "min_assets_out",
+        },
+    }
+    _METHODS = {
+        "supply": {"min_shares_out"},
+        "withdraw": {"max_shares_burned", "min_assets_out"},
+    }
+    _CASES = [
+        (abi, method, bound)
+        for abi in ERC4626SupplyFuseAbi
+        for method, bounds in {
+            "supply": ["min_shares_out"],
+            "withdraw": ["max_shares_burned", "min_assets_out"],
+        }.items()
+        for bound in bounds
+    ]
+
+    @pytest.mark.parametrize(("abi", "method", "bound"), _CASES)
+    def test_a_bound_is_required_exactly_where_the_abi_has_it(self, abi, method, bound):
+        encode_action = getattr(ERC4626SupplyFuse(FUSE_ADDR, abi=abi), method)
+        taken = dict.fromkeys(self._BOUNDS[abi] & self._METHODS[method], 0)
+        call = {"vault_address": VAULT_ADDR, "amount": 1}
+        encode_action(**call, **taken)
+        if bound in taken:
+            for bad, message in ((None, f"{bound} is required"), (-1, bound)):
+                with pytest.raises(ValueError, match=message):
+                    encode_action(**call, **(taken | {bound: bad}))
+        else:
+            with pytest.raises(ValueError, match=f"{bound} requires abi="):
+                encode_action(**call, **taken, **{bound: 0})
 
 
 # ── Uniswap V3 ─────────────────────────────────────────────────────────
@@ -723,6 +914,47 @@ class TestUniswapV3SwapFuse:
             ["address", "uint24", "address"], [TOKEN_A, 3000, TOKEN_B]
         )
         assert path == expected_path
+
+    def test_swap_path_matches_a_production_swap(self):
+        """USDC -> WETH -> POL, the swap action of Ethereum transaction
+        0xb8c3593bf821c3a10f13973fad286c5c982d3b9da04792860c12e44a23f45c5f."""
+        action = UniswapV3SwapFuse(FUSE_ADDR).swap_path(
+            tokens=[
+                to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"),
+                to_checksum_address("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"),
+                to_checksum_address("0x455e53cbb86018ac2b8092fdcd39d8444affc3f6"),
+            ],
+            fees=[500, 3000],
+            amount_in=0x130D25,
+            min_amount_out=0xED12B166BD1D037D,
+        )
+        assert action.data == bytes.fromhex(
+            "1826189b"
+            "0000000000000000000000000000000000000000000000000000000000000020"
+            "0000000000000000000000000000000000000000000000000000000000130d25"
+            "000000000000000000000000000000000000000000000000ed12b166bd1d037d"
+            "0000000000000000000000000000000000000000000000000000000000000060"
+            "0000000000000000000000000000000000000000000000000000000000000042"
+            "a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480001f4c02aaa39b223fe8d0a"
+            "0e5c4f27ead9083c756cc2000bb8455e53cbb86018ac2b8092fdcd39d8444aff"
+            "c3f6000000000000000000000000000000000000000000000000000000000000"
+        )
+
+    @pytest.mark.parametrize(
+        ("tokens", "fees", "message"),
+        [
+            ([TOKEN_A], [], "fees must not be empty"),
+            ([], [500], "one more entry than fees, got 0 and 1"),
+            ([TOKEN_A, TOKEN_B], [500, 500], "one more entry than fees, got 2 and 2"),
+            ([TOKEN_A, TOKEN_B, TOKEN_A], [500], "got 3 and 1"),
+            ([TOKEN_A, ZERO_ADDRESS, TOKEN_B], [500, 500], r"tokens\[1\]"),
+        ],
+    )
+    def test_swap_path_rejects_a_malformed_path(self, tokens, fees, message):
+        with pytest.raises(ValueError, match=message):
+            UniswapV3SwapFuse(FUSE_ADDR).swap_path(
+                tokens=tokens, fees=fees, amount_in=1, min_amount_out=0
+            )
 
 
 class TestUniswapV3NewPositionFuse:
@@ -905,7 +1137,7 @@ STAKING_CONTRACT_LOW = str(STAKING_CONTRACT).lower()
 
 class TestGearboxSupplyFuse:
     def setup_method(self):
-        self.fuse = GearboxSupplyFuse(FUSE_ADDR)
+        self.fuse = GearboxSupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY)
 
     def test_supply_returns_single_action(self):
         action = self.fuse.supply(vault_address=VAULT_ADDR, amount=5000)
@@ -953,7 +1185,7 @@ class TestGearboxStakeFuse:
 
 class TestFluidInstadappSupplyFuse:
     def setup_method(self):
-        self.fuse = FluidInstadappSupplyFuse(FUSE_ADDR)
+        self.fuse = FluidInstadappSupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY)
 
     def test_supply_encoding(self):
         action = self.fuse.supply(vault_address=VAULT_ADDR, amount=2000)
@@ -1356,7 +1588,7 @@ class TestAmountValidation:
     @pytest.mark.parametrize("bad_amount", [0, -1])
     def test_erc4626_supply_rejects_bad_amount(self, bad_amount):
         with pytest.raises(ValueError, match="amount"):
-            ERC4626SupplyFuse(FUSE_ADDR).supply(
+            ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).supply(
                 vault_address=VAULT_ADDR, amount=bad_amount
             )
 
@@ -1398,6 +1630,80 @@ class TestAmountValidation:
             )
 
 
+LIQUIDITY_ENCODERS = [
+    pytest.param(
+        partial(
+            UniswapV3NewPositionFuse(FUSE_ADDR).new_position,
+            fee=500,
+            tick_lower=100,
+            tick_upper=200,
+        ),
+        5,
+        id="uniswap-new",
+    ),
+    pytest.param(
+        partial(UniswapV3ModifyPositionFuse(FUSE_ADDR).increase_liquidity, token_id=7),
+        3,
+        id="uniswap-increase",
+    ),
+    pytest.param(
+        partial(
+            RamsesV2NewPositionFuse(FUSE_ADDR).new_position,
+            fee=500,
+            tick_lower=100,
+            tick_upper=200,
+            ve_ram_token_id=0,
+        ),
+        5,
+        id="ramses-new",
+    ),
+    pytest.param(
+        partial(RamsesV2ModifyPositionFuse(FUSE_ADDR).increase_liquidity, token_id=7),
+        3,
+        id="ramses-increase",
+    ),
+]
+
+
+@pytest.mark.parametrize(("encode_liquidity", "amount0_word"), LIQUIDITY_ENCODERS)
+class TestDesiredAmounts:
+    """A range that excludes the current price takes one token only."""
+
+    @staticmethod
+    def _encode(encode_liquidity, amount0, amount1):
+        return encode_liquidity(
+            token0=TOKEN_A,
+            token1=TOKEN_B,
+            amount0_desired=amount0,
+            amount1_desired=amount1,
+            amount0_min=0,
+            amount1_min=0,
+            deadline=99999,
+        )
+
+    @pytest.mark.parametrize(("amount0", "amount1"), [(1000, 0), (0, 2000)])
+    def test_one_amount_may_be_zero(
+        self, encode_liquidity, amount0_word, amount0, amount1
+    ):
+        data = self._encode(encode_liquidity, amount0, amount1).data[4:]
+        words = [int.from_bytes(data[i : i + 32]) for i in range(0, len(data), 32)]
+        assert words[amount0_word : amount0_word + 2] == [amount0, amount1]
+
+    @pytest.mark.parametrize(
+        ("amount0", "amount1", "message"),
+        [
+            (0, 0, "must not both be zero"),
+            (-1, 1000, "amount0_desired must not be negative"),
+            (1000, -1, "amount1_desired must not be negative"),
+        ],
+    )
+    def test_no_liquidity_and_negative_amounts_are_rejected(
+        self, encode_liquidity, amount0_word, amount0, amount1, message
+    ):
+        with pytest.raises(ValueError, match=message):
+            self._encode(encode_liquidity, amount0, amount1)
+
+
 class TestAddressValidation:
     """Zero address must raise ValueError across fuse types."""
 
@@ -1411,7 +1717,9 @@ class TestAddressValidation:
 
     def test_erc4626_supply_rejects_zero_address(self):
         with pytest.raises(ValueError, match="vault_address"):
-            ERC4626SupplyFuse(FUSE_ADDR).supply(vault_address=ZERO_ADDR, amount=1000)
+            ERC4626SupplyFuse(FUSE_ADDR, abi=ERC4626SupplyFuseAbi.LEGACY).supply(
+                vault_address=ZERO_ADDR, amount=1000
+            )
 
     def test_uniswap_swap_rejects_zero_token_in(self):
         with pytest.raises(ValueError, match="token_in"):
@@ -2463,6 +2771,19 @@ class TestAsyncActionFuse:
                 token_out=TOKEN_A, transfers=[]
             )
 
+    def test_transfer_out_many_accepts_a_sum_of_max_uint256(self):
+        action = AsyncActionFuse(FUSE_ADDR).transfer_out_many(
+            token_out=TOKEN_A, transfers=[(VAULT_ADDR, MAX_UINT256 - 1), (TOKEN_B, 1)]
+        )
+        ((_, amount, *_),) = decode([self._ENTER], action.data[4:])
+        assert amount == MAX_UINT256
+
+    def test_transfer_out_many_rejects_a_sum_past_uint256(self):
+        with pytest.raises(ValueError, match="sum of transfers does not fit uint256"):
+            AsyncActionFuse(FUSE_ADDR).transfer_out_many(
+                token_out=TOKEN_A, transfers=[(VAULT_ADDR, MAX_UINT256), (TOKEN_B, 1)]
+            )
+
     def test_transfer_out_many_rejects_zero_amount(self):
         with pytest.raises(ValueError, match=r"transfers\[1\]"):
             AsyncActionFuse(FUSE_ADDR).transfer_out_many(
@@ -2742,6 +3063,24 @@ class TestExternalStateSubstrates:
             encoder("0x1234")
 
 
+# The edges of the two perp asset families, per HyperCoreAssetIdLib.
+_HYPERCORE_PERP_ASSETS = [0, 9_999, 110_000, 99_999_999]
+_HYPERCORE_NOT_PERP_ASSETS = [10_000, 109_999, 100_000_000, (1 << 32) - 1]
+_HYPERCORE_ASSET_ENCODERS = {
+    "enter": lambda asset: HyperCoreOrderFuse(FUSE_ADDR).enter(
+        asset=asset, is_buy=True, limit_px=1, sz=1, tif=TimeInForce.GTC, cloid=1
+    ),
+    "cancel_by_oid": lambda asset: HyperCoreCancelFuse(FUSE_ADDR).cancel_by_oid(
+        asset=asset, oid=1
+    ),
+    "cancel_by_cloid": lambda asset: HyperCoreCancelFuse(FUSE_ADDR).cancel_by_cloid(
+        asset=asset, cloid=1
+    ),
+    "perp_market": lambda asset: HyperCoreSubstrates.perp_market(asset, 1),
+    "perp_position_cap": lambda asset: HyperCoreSubstrates.perp_position_cap(asset, 1),
+}
+
+
 _UINT64_MAX = (1 << 64) - 1
 # (key, lowest accepted, highest accepted), per HyperCoreSubstrates.config: a
 # second copy, taken from the contracts' checks (contracts/fuses/hypercore/),
@@ -2776,6 +3115,26 @@ def _config_word(key: HyperCoreConfigKey, value: int) -> bytes:
 class TestHyperCoreFuses:
     """Selectors match the live HyperEVM run (see test_hypercore_flow.py for
     the byte-level parity); here each method round-trips and validates."""
+
+    @pytest.mark.parametrize("encoder", _HYPERCORE_ASSET_ENCODERS)
+    def test_only_an_asset_of_a_perp_family_encodes(self, encoder):
+        encode_asset = _HYPERCORE_ASSET_ENCODERS[encoder]
+        for asset in _HYPERCORE_PERP_ASSETS:
+            encode_asset(asset)
+        for asset in _HYPERCORE_NOT_PERP_ASSETS:
+            with pytest.raises(ValueError, match="neither a native nor a HIP-3"):
+                encode_asset(asset)
+        for asset in (-1, 1 << 32):
+            with pytest.raises(ValueError, match="asset must fit uint32"):
+                encode_asset(asset)
+
+    @pytest.mark.parametrize("cloid", [0, -1])
+    def test_an_order_without_a_client_id_is_rejected(self, cloid):
+        # HyperCoreOrderFuse reverts HyperCoreOrderFuseCloidRequired.
+        with pytest.raises(ValueError, match="cloid must be greater than zero"):
+            HyperCoreOrderFuse(FUSE_ADDR).enter(
+                asset=1, is_buy=True, limit_px=1, sz=1, tif=TimeInForce.GTC, cloid=cloid
+            )
 
     def test_deposit(self):
         action = HyperCoreDepositFuse(FUSE_ADDR).enter(token_index=0, amount=15_000_000)

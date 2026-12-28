@@ -33,6 +33,7 @@ from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_
 from web3.types import TxReceipt
 
 from ipor_fusion.core.contract import Call, ContractWrapper
+from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     AccessManagerAddress,
     Decimals,
@@ -181,6 +182,8 @@ _FusionInstanceTuple = tuple[
 
 
 def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
+    # The one constructor for chain data: the deployer chooses the three strings,
+    # so every route that reads an instance goes through here.
     # eth_abi.decode returns address fields as lowercase hex strings; the
     # FusionInstance dataclass declares them as ChecksumAddress, so normalize
     # to EIP-55 before constructing — otherwise equality against checksummed
@@ -208,11 +211,11 @@ def _fusion_instance_decoder(values: _FusionInstanceTuple) -> FusionInstance:
     return FusionInstance(
         index=index,
         version=version,
-        asset_name=asset_name,
-        asset_symbol=asset_symbol,
+        asset_name=sanitize_onchain_text(asset_name),
+        asset_symbol=sanitize_onchain_text(asset_symbol),
         asset_decimals=Decimals(asset_decimals),
         underlying_token=addr(underlying_token),
-        underlying_token_symbol=underlying_token_symbol,
+        underlying_token_symbol=sanitize_onchain_text(underlying_token_symbol),
         underlying_token_decimals=Decimals(underlying_token_decimals),
         initial_owner=addr(initial_owner),
         plasma_vault=PlasmaVaultAddress(addr(plasma_vault)),
@@ -411,21 +414,26 @@ class FusionFactory(ContractWrapper):
                 address_position,
             ) in _COMPONENT_EVENTS.items()
         }
-        return FusionInstance(
-            index=instance_index,
-            version=_integer(values[1]),
-            asset_name=_text(values[2]),
-            asset_symbol=_text(values[3]),
-            asset_decimals=Decimals(_integer(values[4])),
-            underlying_token=_address(values[5]),
-            underlying_token_symbol=_text(values[6]),
-            underlying_token_decimals=Decimals(_integer(values[7])),
-            initial_owner=_address(values[8]),
-            plasma_vault=PlasmaVaultAddress(_address(values[9])),
-            plasma_vault_base=_address(values[10]),
-            fee_manager=_address(values[11]),
-            access_manager=AccessManagerAddress(components.pop("access_manager")),
-            **components,
+        return _fusion_instance_decoder(
+            (
+                instance_index,
+                _integer(values[1]),
+                _text(values[2]),  # assetName
+                _text(values[3]),  # assetSymbol
+                _integer(values[4]),
+                _text(values[5]),  # underlyingToken
+                _text(values[6]),  # underlyingTokenSymbol
+                _integer(values[7]),
+                _text(values[8]),  # initialOwner
+                _text(values[9]),  # plasmaVault
+                _text(values[10]),  # plasmaVaultBase
+                components["access_manager"],
+                _text(values[11]),  # feeManager
+                components["rewards_manager"],
+                components["withdraw_manager"],
+                components["context_manager"],
+                components["price_manager"],
+            )
         )
 
     def get_factory_addresses(self) -> Call[FactoryAddresses]:
@@ -442,6 +450,10 @@ class FusionFactory(ContractWrapper):
     @classmethod
     def decode_clone_calldata(cls, calldata: bytes) -> CloneArgs:
         """Decode raw `clone(...)` calldata (selector + ABI-encoded args) → `CloneArgs`.
+
+        The name and symbol are raw: exactly what the signer would send, so
+        re-encoding them gives the same bytes. Unlike `FusionInstance`, they
+        may carry control or invisible characters; escape them before display.
 
         Symmetric to `decode_clone_result` but for the *input* side: pulls
         asset name / symbol / underlying / owner / etc. out of a pending tx's

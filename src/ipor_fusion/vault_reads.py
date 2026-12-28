@@ -46,11 +46,22 @@ def _scan_or_none(func: Callable[[], T]) -> T | None:
 
 
 def _safe_call(func: Callable[[], T]) -> T | None:
+    """``None`` when the read fails, for whatever reason: the caller must report
+    it (`_reported_call`), or a failed read passes for an absent value."""
     try:
         return func()
     except (ContractLogicError, Web3RPCError, TimeExhausted) as exc:
         _logger.debug("_safe_call suppressed %s: %s", type(exc).__name__, exc)
         return None
+
+
+def _reported_call(func: Callable[[], T], name: str, failed: list[str]) -> T | None:
+    """`_safe_call` for a value that is always there: a failure adds ``name``
+    to ``failed``."""
+    value = _safe_call(func)
+    if value is None:
+        failed.append(name)
+    return value
 
 
 def _unless_unimplemented(ctx: Web3Context, value: T | None, call: Call[T]) -> T | None:
