@@ -15,6 +15,7 @@ from ipor_fusion import (
     VaultBalanceDiff,
     build_vault_diff_json,
 )
+from ipor_fusion.mcp.models import VaultDiffResponse
 from ipor_fusion.types import (
     Amount,
     ChainId,
@@ -112,6 +113,31 @@ def test_a_transaction_changes_only_the_transaction_key():
     document = build_vault_diff_json(result, "base")
     assert document["transaction"] == {"hash": TX, "other_transactions": [OTHER]}
     assert {**document, "transaction": None} == build_vault_diff_json(DIFF, "base")
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        TransactionBalanceDiff(tx_hash=TX, diff=DIFF, other_transactions=(OTHER,)),
+        replace(DIFF, rewards_manager_balance=None),
+    ],
+    ids=["transaction", "range-without-rewards"],
+)
+def test_the_mcp_model_dumps_the_document_verbatim(
+    result: VaultBalanceDiff | TransactionBalanceDiff,
+):
+    document = build_vault_diff_json(result, "base")
+    dumped = VaultDiffResponse.model_validate(document).model_dump(mode="json")
+    # As text, so that the order of the keys counts too.
+    assert json.dumps(dumped) == json.dumps(document)
+
+
+def test_the_mcp_model_takes_a_block_time_past_year_9999():
+    document = build_vault_diff_json(
+        replace(DIFF, to_block_timestamp=253_402_300_800), "base"
+    )
+    dumped = VaultDiffResponse.model_validate(document).model_dump(mode="json")
+    assert dumped["after"] == document["after"]
 
 
 def test_unreadable_rewards_are_null():

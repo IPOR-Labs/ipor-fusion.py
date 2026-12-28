@@ -561,8 +561,8 @@ class DiffBlockJson(TypedDict):
 
 
 class DiffAssetJson(TypedDict):
-    """The underlying asset, without a price: it can differ between the two
-    blocks."""
+    """The underlying asset. It has no price, since the price can differ between
+    the two blocks."""
 
     address: ChecksumAddress
     symbol: str
