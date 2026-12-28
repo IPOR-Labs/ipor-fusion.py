@@ -115,6 +115,7 @@ Check: TypeAlias = Literal[
     "fuse_whitelist",
     "hypercore_nav",
     "hypercore_perp_uncounted",
+    "hypercore_perp_unsupported",
 ]
 
 # Execute-preflight vocabulary of `ipor_fusion.preflight`, here so the MCP models

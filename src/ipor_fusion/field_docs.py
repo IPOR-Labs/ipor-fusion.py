@@ -114,12 +114,12 @@ DOCS: dict[str, dict[str, str]] = {
             "market value reverts. nav_wad does not apply that check."
         ),
         "nav_matches_balance_fuse": (
-            "nav_wad == balance_fuse_value_wad at this block; null when the "
-            "fuse value is unavailable, a NAV-jump revert included. While a "
-            "HyperCore action is pending the fuse reports the value cached when "
-            "it was enqueued, so a mismatch is expected then; with no action "
-            "pending a mismatch means the SDK's identity and the contract "
-            "disagree and must be investigated."
+            "Whether balance_fuse_value_wad is what the fuse should report at "
+            "this block: nav_wad, or pending.cached_value_wad while a HyperCore "
+            "action is pending. False means the SDK's identity and the contract "
+            "disagree and must be investigated. Null when the fuse value is "
+            "unavailable, a NAV-jump revert included, and when it differs from "
+            "nav_wad while the pending state is unknown."
         ),
         "spot": (
             "One entry per granted SpotToken substrate: Core balance in Core "
@@ -146,7 +146,9 @@ DOCS: dict[str, dict[str, str]] = {
         "perp_markets": (
             "Granted PerpMarket substrates: action asset, HIP-3 dex and read "
             "index, the perpAssetInfo coin name, the per-order notional cap "
-            "(USD, 6 decimals) and whether only reduce-only orders are admitted."
+            "(USD, 6 decimals) and whether only reduce-only orders are admitted. "
+            "A grant of an asset that is neither native nor HIP-3 authorizes no "
+            "order; it is left out and named in a validation warning."
         ),
         "pending": (
             "HyperCorePendingReader.pendingState(): whether a HyperCore action "

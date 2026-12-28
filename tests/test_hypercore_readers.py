@@ -946,6 +946,25 @@ class TestVaultState:
         assert (market.coin, market.max_notional_usd6) == ("xyz:NVDA", 15_000_000)
         assert market.reduce_only_required is False
 
+    def test_a_perp_grant_outside_both_families_leaves_the_rest_readable(self):
+        """The contracts value such a vault: only trading the asset reverts."""
+        strays = (10_000, 109_999, 100_000_000)
+        # PerpMarket layout: type byte 2, asset at bit 216, cap at bit 128.
+        words = [
+            (2 << 248 | asset << 216 | 1 << 128).to_bytes(32, "big") for asset in strays
+        ]
+        ctx = _ctx()
+        ctx.chain_id = 999
+        ctx.call.side_effect = multicall_aware(
+            _vault_state_handler(xyz_value=0, substrates=[*words, *SUBSTRATES])
+        )
+        state = read_hypercore_vault_state(
+            ctx, VAULT, BALANCE_FUSE, MARKET, pending_reader=READER
+        )
+        assert state.unsupported_perp_assets == strays
+        assert [market.asset for market in state.perp_markets] == [110_002]
+        assert state.nav_matches_balance_fuse is True
+
     def test_without_a_known_reader_the_pending_state_is_none(self):
         ctx = _ctx()
         ctx.chain_id = 1
