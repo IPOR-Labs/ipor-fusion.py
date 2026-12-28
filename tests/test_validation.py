@@ -672,6 +672,23 @@ class TestReconciliation:
         assert recon.management_fee_netted == 2 * WAD
         assert recon.sum == 0
 
+    def test_a_fee_above_the_stale_market_caches_gives_a_negative_sum(self):
+        state = State(
+            total_assets=45 * WAD // 10,
+            unrealized_management_fee=55 * WAD // 10,
+            stored_markets_total=10 * WAD,
+        )
+        validation = validate(state, 0)
+        assert validation.reconciliation.sum == -55 * WAD // 10
+        (line,) = [
+            f.message
+            for f in validation.findings
+            if f.check == "total_assets_reconciliation"
+        ]
+        assert line.startswith(
+            "Balance fuses + underlying - unrealized management fee = -5.5 "
+        )
+
     def test_without_the_stored_total_nothing_is_netted(self):
         state = State(total_assets=97 * WAD, unrealized_management_fee=3 * WAD)
         recon = validate(state, 100 * WAD).reconciliation

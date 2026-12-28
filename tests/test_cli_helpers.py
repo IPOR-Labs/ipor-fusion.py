@@ -223,6 +223,25 @@ class TestFormatAmount:
         result = _format_amount(raw, 6)
         assert result == "1.234567"
 
+    @pytest.mark.parametrize(
+        ("raw", "decimals", "text"),
+        [
+            (-1, 0, "-1"),
+            (-123456, 0, "-123,456"),
+            (-1, 6, "-0.000001"),
+            (-500_000, 6, "-0.5"),
+            (-999_999, 6, "-0.999999"),
+            (-1_000_000, 6, "-1.0"),
+            (-1_000_001, 6, "-1.000001"),
+            (-5_500_000, 6, "-5.5"),
+            (-1_234_567_890_000_000_000_000, 18, "-1,234.56789"),
+            (-(2**256 - 1), 76, "-11.579208"),
+            (-1, 18, "-0.0"),
+        ],
+    )
+    def test_a_negative_amount(self, raw, decimals, text):
+        assert _format_amount(raw, decimals) == text
+
 
 class TestFormatUsd:
     def test_none_price_returns_empty(self):
