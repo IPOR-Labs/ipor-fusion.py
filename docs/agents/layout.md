@@ -200,8 +200,9 @@ included, is acyclic.
   `vault_cmd.py` orchestrate over SDK modules; `options.py` shared `--chain-id` /
   address param types and chain/provider resolution; text output in
   `vault_info_view.py` (`fusion vault info`), `vault_markets_view.py` (fuses, balance
-  fuses, substrates, lending health), `oracle_mapping_view.py`; `vault_health.py`
-  renders validation; `vault_rendering.py` pure formatting; `config_store.py` (XDG
+  fuses, substrates, lending health), `vault_diff_view.py` (a `VaultDiffJson`
+  document), `oracle_mapping_view.py`; `vault_health.py` renders validation;
+  `vault_rendering.py` pure formatting; `config_store.py` (XDG
   `~/.config/ipor-fusion/`).
 - `mcp/`: `server.py` tools call the SDK directly (no subprocess); `models.py`
   pydantic output; `guide.py` exposes `ipor_fusion.guide` as resources and prompts.
