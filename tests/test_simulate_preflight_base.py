@@ -23,7 +23,7 @@ def _action():
     )
 
 
-def test_the_alpha_passes_the_static_checks(web3_base):
+def test_the_alpha_passes_the_static_checks(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     result = preflight_execute(
         ctx, VAULT, [_action()], sender=ALPHA, simulate=False, fuse_whitelist=False
@@ -37,7 +37,7 @@ def test_the_alpha_passes_the_static_checks(web3_base):
     assert [f.check for f in result.findings] == ["simulation_skipped"]
 
 
-def test_a_deprecated_fuse_is_flagged_with_its_replacement(web3_base):
+def test_a_deprecated_fuse_is_flagged_with_its_replacement(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     result = preflight_execute(ctx, VAULT, [_action()], sender=ALPHA, simulate=False)
 
@@ -50,7 +50,7 @@ def test_a_deprecated_fuse_is_flagged_with_its_replacement(web3_base):
     assert "use 0x26fD6EF391E98C78CfCA27e00c3d15be4D941625" in finding.message
 
 
-def test_a_stranger_is_refused_and_the_simulation_reverts(web3_base):
+def test_a_stranger_is_refused_and_the_simulation_reverts(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     result = preflight_execute(
         ctx, VAULT, [_action()], sender=STRANGER, fuse_whitelist=False

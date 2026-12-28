@@ -55,7 +55,7 @@ in `tests/fixtures/*_golden/` (`tests/_golden.py`, the `*_golden.py` tests), wit
 no network. Most scenarios render synthetic snapshots (a hand-built `VaultData` or
 fixed reader answers over a fake chain) to cover every rendering branch;
 `test_vault_info_fetched_golden.py` runs `fetch_vault_data` unpatched over a fake
-JSON-RPC provider (`tests/_fake_rpc.py`) to pin the whole fetch-to-output path. A
+JSON-RPC node (`tests/_fake_rpc.py`) to pin the whole fetch-to-output path. A
 change to any of them fails those tests;
 regenerate with `UPDATE_GOLDEN=1` only when the change is intended and review the
 fixture diff. Without it the tests only compare.
@@ -85,11 +85,11 @@ public Solidity sources from GitHub). Skip only for an unavailable source; an
 exception from the
 SDK is a test failure, never a skip. Never print `.env` or a provider URL: they
 embed API keys, so skip and fail messages carry the exception type only.
-The `web3_*` fixtures and the contexts `_live.archive_context` builds cache
+The `rpc_*` fixtures and the contexts `_live.archive_context` builds cache
 responses to reads at finalized blocks in
 `$XDG_CACHE_HOME/ipor-fusion/tests/rpc/<format>/` (`tests/_rpc_cache.py`), so a
 rerun of the tests on them refetches only reads that can still change; a bare
-`Web3Context.from_url` client and JSON-RPC batch requests are not cached.
+`Web3Context.from_url` client is not cached.
 `IPOR_FUSION_TEST_RPC_CACHE=0` turns it off; `pytest --rpc-cache-clear` empties
 `$XDG_CACHE_HOME/ipor-fusion/tests/` before the run.
 `HYPEREVM_PROVIDER_URL` is used by the Arbitrum → HyperEVM rehearsal and the
@@ -183,10 +183,14 @@ checkout's default profile), the pending reader included.
 - Dependencies: `>=x,<next-major` ranges in `pyproject.toml`, resolved by
   `uv.lock`; `pyright` is pinned exactly. `certifi` is the deliberate exception: it
   is calendar-versioned, and its floor only forces a CA bundle with recent revocations.
-- web3 is the JSON-RPC transport only. Hashing, checksums and address checks come
-  from `eth_utils`, never from `Web3.*`; `tests/test_sdk_layering.py` lists every
-  module that touches the web3 client and every web3 type and exception in use.
-  Remove an entry with the use it names; do not add one for a helper.
+- `RpcClient` is the JSON-RPC transport; the package never imports web3
+  (`tests/test_sdk_layering.py`), which is a dev dependency the tests compare it
+  with. A node method the SDK starts to need is added to `RpcClient`, with its
+  answer in `tests/test_rpc_differential.py`.
+- The library runs on `[project] dependencies` alone. `eth-account` is the `signer`
+  extra, imported only when a context gets a private key, and
+  `tests/test_runtime_dependencies.py` imports and uses the package with everything
+  outside its declared dependencies blocked.
 - Dependency age: `[tool.uv] exclude-newer = "14 days"` makes every uv
   resolution from a package index in the project (`uv lock`, `uv add`, the build
   requirements of `uv build`) take only artifacts uploaded at least 14 days earlier, and refuse an
@@ -342,7 +346,7 @@ checkout's default profile), the pending reader included.
   filter, falling back to the scan on `LogSourceUnavailable`;
   prefer a storage or view read over a scan, as `read_balance_fuses` and
   `read_withdraw_manager_address` do), `plasma_vault`, `access`, `withdraw_manager`, `rewards_manager`, `fee_manager`,
-  `rpc` (`RpcClient`: the SDK's own JSON-RPC client, not used by `Web3Context` yet; it
+  `rpc` (`RpcClient`: the SDK's own JSON-RPC client, `Web3Context.rpc`; it
   serves only the methods the SDK calls and leaves transport failures as `requests`
   raises them), `rpc_types` (the shapes it takes and returns) and `rpc_codec` (its
   parameters and answers: any answer decodes or raises an `RpcError`;
@@ -490,7 +494,7 @@ or examples.
 - Pin reads, never mutate a shared context: `ctx.at_block(n)` is a copy whose
   reads (and `get_logs` upper bound) default to block ``n``; `Call.call(ctx, block=n)`
   pins one read.
-- Simulate before sending: `VaultSimulator(web3, vault=, alpha=)` batches
+- Simulate before sending: `VaultSimulator(rpc, vault=, alpha=)` batches
   `execute` and `observe` calls into one `eth_simulateV1` round trip, across
   blocks via `next_block`. `observe(call, label=)` returns a
   `SimulationObservation[T]`; after `run()` its `.value` is the typed read (it
@@ -662,9 +666,10 @@ decoder adds its own fields.
   `VaultData.failed_reads` (an `incomplete_read` warning). So is optional data the
   node did not answer (`_reported_call`): its `None` must not read as "the vault has
   none". Catch the chain and transport errors only.
-- A `ContractLogicError` may be a node's refusal: web3 raises it for any `eth_call`
-  error with null or object `data`. `Web3Context.call` and `.estimate_gas` turn those
-  back into a `Web3RPCError`; a direct `web3.eth.call` asks `refused_call`.
+- A node's refusal (a rate limit, an outage behind a gateway) is never a
+  `ContractRevertError`: `rpc_codec` calls an error a revert only for revert data,
+  code 3 or a text that says "revert", whatever else `data` holds. Anything else
+  raises `RpcResponseError`.
 - Reconciliation: `totalAssets = balance_fuses_sum + underlying_on_vault +
   rewards_manager_balance` (`PlasmaVault._getGrossTotalAssets` adds
   `IRewardsClaimManager.balanceOf()`, the vested rewards, when a manager is set;

@@ -16,7 +16,7 @@ BLOCK = 52973779
 NEW_CAP = Shares(10**30)
 
 
-def test_schedule_wait_and_execute_a_delayed_call(web3_base):
+def test_schedule_wait_and_execute_a_delayed_call(rpc_base):
     ctx = archive_context("BASE_PROVIDER_URL", BLOCK, VAULT)
     vault = PlasmaVault(VAULT)
     manager = AccessManager(vault.get_access_manager_address().call(ctx))
@@ -27,7 +27,7 @@ def test_schedule_wait_and_execute_a_delayed_call(web3_base):
     assert plan.permission.delay == 3 * 24 * 3600
     assert plan.next_call is not None
 
-    early = VaultSimulator(web3_base, block=BLOCK)
+    early = VaultSimulator(rpc_base, block=BLOCK)
     early.add_call(plan.next_call, from_=ATOMIST, label="schedule")
     early.next_block(3600)
     early.add_call(cap, from_=ATOMIST, label="early")
@@ -40,7 +40,7 @@ def test_schedule_wait_and_execute_a_delayed_call(web3_base):
     # Once ready, the vault consumes the schedule on a direct call from the
     # atomist, or the manager relays it.
     for ready in (cap, manager.execute(cap.to, cap.data)):
-        sim = VaultSimulator(web3_base, block=BLOCK)
+        sim = VaultSimulator(rpc_base, block=BLOCK)
         sim.add_call(plan.next_call, from_=ATOMIST)
         when = sim.observe(manager.get_schedule(plan.operation))
         sim.next_block(int(plan.permission.delay) + 1)

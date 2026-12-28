@@ -26,7 +26,7 @@ SUPPLY_AMOUNT = Amount(1000_000000)
 PINNED_BLOCK = 22066578  # mirrors anvil.reset_fork(...) in test_morpho_blue.py
 
 
-def test_simulate_supply_and_withdraw_morpho_blue(web3_eth):
+def test_simulate_supply_and_withdraw_morpho_blue(rpc_eth):
     plasma_vault = PlasmaVault(VAULT)
     usdc = ERC20(ETHEREUM_USDC)
 
@@ -34,9 +34,7 @@ def test_simulate_supply_and_withdraw_morpho_blue(web3_eth):
     supply_action = morpho.supply(market_id=MARKET_ID, amount=SUPPLY_AMOUNT)
     withdraw_action = morpho.withdraw(market_id=MARKET_ID, amount=SUPPLY_AMOUNT)
 
-    sim = VaultSimulator(
-        web3=web3_eth, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK)
-    )
+    sim = VaultSimulator(rpc=rpc_eth, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK))
 
     usdc_before_obs = sim.observe(usdc.balance_of(VAULT))
     sim.execute([supply_action])
@@ -63,14 +61,14 @@ def test_simulate_supply_and_withdraw_morpho_blue(web3_eth):
     assert total_assets.value > 0
 
 
-def test_simulate_revert_surfaces_reason(web3_eth):
+def test_simulate_revert_surfaces_reason(rpc_eth):
     """Calling execute() from a non-alpha address must revert; reason is decoded."""
     morpho = MorphoSupplyFuse(ETHEREUM_MORPHO_SUPPLY_FUSE)
     supply_action = morpho.supply(market_id=MARKET_ID, amount=SUPPLY_AMOUNT)
 
     not_alpha = to_checksum_address("0x000000000000000000000000000000000000dEaD")
     sim = VaultSimulator(
-        web3=web3_eth, vault=VAULT, alpha=not_alpha, block=hex(PINNED_BLOCK)
+        rpc=rpc_eth, vault=VAULT, alpha=not_alpha, block=hex(PINNED_BLOCK)
     )
     sim.execute([supply_action])
     result = sim.run()
@@ -80,25 +78,23 @@ def test_simulate_revert_surfaces_reason(web3_eth):
     assert result.revert_reason is not None
 
 
-def test_simulate_the_pinned_transaction_a_signer_would_receive(web3_eth):
+def test_simulate_the_pinned_transaction_a_signer_would_receive(rpc_eth):
     """A transaction built at the pinned block runs as is, nonce and EIP-1559
     fees validated by the node, within the gas limit it was built with."""
-    ctx = Web3Context(
-        web3=web3_eth, chain_id=ChainId(web3_eth.eth.chain_id), signer=ALPHA
-    )
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(rpc_eth.chain_id()), signer=ALPHA)
     supply = MorphoSupplyFuse(ETHEREUM_MORPHO_SUPPLY_FUSE).supply(
         market_id=MARKET_ID, amount=SUPPLY_AMOUNT
     )
     call = PlasmaVault(VAULT).execute([supply])
 
     transaction = call.build_transaction(ctx, block=PINNED_BLOCK)
-    assert transaction["nonce"] == web3_eth.eth.get_transaction_count(
-        ALPHA, block_identifier=PINNED_BLOCK
+    assert transaction["nonce"] == rpc_eth.get_transaction_count(
+        ALPHA, block=PINNED_BLOCK
     )
     assert call.estimate_gas(ctx, block=PINNED_BLOCK) == transaction["gas"]
 
     sim = VaultSimulator(
-        web3=web3_eth,
+        rpc=rpc_eth,
         vault=VAULT,
         alpha=ALPHA,
         block=hex(PINNED_BLOCK),

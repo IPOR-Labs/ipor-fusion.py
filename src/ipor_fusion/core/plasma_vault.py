@@ -9,15 +9,18 @@ from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
-from web3.types import LogReceipt, Timestamp
 
 from ipor_fusion.abi_encoding import encode
 from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.fuse_action import FuseAction
-from ipor_fusion.errors import EmptyCallResultError, UnsupportedVaultVersionError
+from ipor_fusion.core.rpc_types import RpcLog
+from ipor_fusion.errors import (
+    ContractRevertError,
+    EmptyCallResultError,
+    UnsupportedVaultVersionError,
+)
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     ZERO_ADDRESS,
@@ -31,6 +34,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     RoleId,
     Shares,
+    Timestamp,
     Wad,
 )
 
@@ -776,7 +780,7 @@ class PlasmaVault(ContractWrapper):
         fall back to replaying BalanceFuseAdded/BalanceFuseRemoved logs."""
         try:
             market_ids = self.get_active_markets_in_balance_fuses().call(ctx)
-        except (EmptyCallResultError, ContractLogicError):
+        except (EmptyCallResultError, ContractRevertError):
             return self._replay_balance_fuses(ctx)
         # The list can repeat a market (seen for the zero-balance market); the
         # fuse mapping holds one fuse per market either way.
@@ -814,7 +818,7 @@ class PlasmaVault(ContractWrapper):
         )
         try:
             return call.call(ctx) == self._address
-        except (EmptyCallResultError, ContractLogicError):
+        except (EmptyCallResultError, ContractRevertError):
             return False
 
     def _balance_fuse_in_storage(
@@ -874,9 +878,7 @@ class PlasmaVault(ContractWrapper):
         checksum = to_checksum_address(decoded_address)
         return None if checksum == ZERO_ADDRESS else checksum
 
-    def _get_withdraw_manager_changed_events(
-        self, ctx: Web3Context
-    ) -> list[LogReceipt]:
+    def _get_withdraw_manager_changed_events(self, ctx: Web3Context) -> list[RpcLog]:
         event_signature_hash = HexBytes(
             keccak(text="WithdrawManagerChanged(address)")
         ).to_0x_hex()
@@ -884,7 +886,7 @@ class PlasmaVault(ContractWrapper):
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])
         )
 
-    def _get_balance_fuse_events(self, ctx: Web3Context) -> list[LogReceipt]:
+    def _get_balance_fuse_events(self, ctx: Web3Context) -> list[RpcLog]:
         """BalanceFuseAdded and BalanceFuseRemoved logs, from one eth_getLogs."""
         return list(
             ctx.get_logs(

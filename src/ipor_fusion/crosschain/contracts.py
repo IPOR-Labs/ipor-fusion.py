@@ -17,7 +17,6 @@ from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.crosschain.messages import CommandStatus
@@ -32,6 +31,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     PositionSetHash,
     ProposalId,
+    Timestamp,
 )
 
 

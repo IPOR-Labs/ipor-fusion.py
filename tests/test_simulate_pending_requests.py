@@ -14,7 +14,6 @@ from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
 from eth_abi import encode
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import (
     ERC20,
@@ -26,6 +25,7 @@ from ipor_fusion import (
     WithdrawManager,
 )
 from ipor_fusion.core import WithdrawRequestInfo
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.types import ChainId, Period
 
 VAULT = to_checksum_address("0x272Cb09e2d6237304E4D2BcB9DEf40032aA0ebB1")
@@ -36,8 +36,8 @@ PINNED_BLOCK = 315570373
 DEPOSIT = 400_000000
 
 
-def test_simulate_release_with_pending_requests_info(web3_arb):
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(42161)).at_block(PINNED_BLOCK)
+def test_simulate_release_with_pending_requests_info(rpc_arb):
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(42161)).at_block(PINNED_BLOCK)
     vault = PlasmaVault(VAULT)
     access = AccessManager(vault.get_access_manager_address().call(ctx))
     manager = WithdrawManager(vault.read_withdraw_manager_address(ctx))
@@ -48,7 +48,7 @@ def test_simulate_release_with_pending_requests_info(web3_arb):
     def filed() -> VaultSimulator:
         """One request an hour old and one of the latest block."""
         sim = VaultSimulator(
-            web3=web3_arb, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK)
+            rpc=rpc_arb, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK)
         )
         for call, sender in (
             (access.grant_role(Roles.ALPHA_ROLE, ALPHA, 0), owner),
@@ -99,7 +99,7 @@ def _replay(head: int, infos: dict[str, WithdrawRequestInfo]) -> MagicMock:
 
     def answer(_to: str, data: bytes) -> bytes:
         if len(data) == 4:  # vaultKeepsRequestCaps(): this manager predates it
-            raise ContractLogicError("execution reverted")
+            raise ContractRevertError("execution reverted")
         info = infos[to_checksum_address(data[-20:])]
         return encode(
             ["uint256", "uint256", "bool", "uint256"],

@@ -10,8 +10,6 @@ from eth_utils import (
     to_checksum_address,
     to_hex,
 )
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.plasma_vault import (
@@ -19,8 +17,16 @@ from ipor_fusion.core.plasma_vault import (
     PerformanceFeeData,
     PlasmaVault,
 )
-from ipor_fusion.errors import UnsupportedVaultVersionError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, Decimals, Fee, MarketId, Shares
+from ipor_fusion.errors import ContractRevertError, UnsupportedVaultVersionError
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Amount,
+    Decimals,
+    Fee,
+    MarketId,
+    Shares,
+    Timestamp,
+)
 
 VAULT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
 USER_ADDR = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
@@ -310,9 +316,9 @@ class TestPlasmaVaultCallMethods:
 
     def test_price_oracle_address_revert_propagates(self):
         vault, ctx = _make_vault()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
 
-        with pytest.raises(ContractLogicError):
+        with pytest.raises(ContractRevertError):
             vault.read_price_oracle_address(ctx)
 
     def test_get_fuses(self):
@@ -689,7 +695,7 @@ class TestPlasmaVaultStorageReads:
 
     def test_balance_fuses_view_revert_falls_back_to_events(self):
         vault, ctx = _make_vault()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
         ctx.get_logs.return_value = []
 
         assert vault.read_balance_fuses(ctx) == []

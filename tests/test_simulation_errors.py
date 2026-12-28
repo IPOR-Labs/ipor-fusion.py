@@ -51,9 +51,9 @@ def _failed(return_data: bytes, error: object = None) -> dict:
 
 def _run(raw: dict) -> tuple[SimulationResult, SimulationError]:
     """Run one failed observation; return the run and the error its value raises."""
-    web3 = MagicMock()
-    web3.provider.make_request.return_value = {"result": [{"calls": [raw]}]}
-    sim = VaultSimulator(web3, block=100)
+    rpc = MagicMock()
+    rpc.request.return_value = [{"calls": [raw]}]
+    sim = VaultSimulator(rpc, block=100)
     observation = sim.observe(_read(), label="read")
     result = sim.run()
     with pytest.raises(SimulationError) as raised:
@@ -142,22 +142,20 @@ def test_a_failed_call_always_carries_an_error(
 
 
 def test_a_successful_call_carries_no_error() -> None:
-    web3 = MagicMock()
-    web3.provider.make_request.return_value = {
-        "result": [
-            {
-                "calls": [
-                    {
-                        "status": "0x1",
-                        "returnData": "0x" + encode(["uint256"], [1]).hex(),
-                        "error": "ignored",
-                        "logs": [],
-                    }
-                ]
-            }
-        ]
-    }
-    sim = VaultSimulator(web3, block=100)
+    rpc = MagicMock()
+    rpc.request.return_value = [
+        {
+            "calls": [
+                {
+                    "status": "0x1",
+                    "returnData": "0x" + encode(["uint256"], [1]).hex(),
+                    "error": "ignored",
+                    "logs": [],
+                }
+            ]
+        }
+    ]
+    sim = VaultSimulator(rpc, block=100)
     sim.observe(_read())
 
     call = sim.run().calls[0]

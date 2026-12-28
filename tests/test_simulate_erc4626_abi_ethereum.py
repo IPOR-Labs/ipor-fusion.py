@@ -10,7 +10,6 @@ from __future__ import annotations
 from _simulate import assert_all_success
 from constants import ETHEREUM_ERC4626_SUPPLY_FUSE_MARKET_1
 from eth_utils import to_checksum_address
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -20,6 +19,7 @@ from ipor_fusion import (
     SimulationResult,
     VaultSimulator,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.types import MAX_UINT256, Amount, Shares
 
 VAULT = to_checksum_address("0x62038a49f340e97593599f9e03e9d72cf777044e")
@@ -40,14 +40,14 @@ FULL_EXIT = FUSE.withdraw(
 )
 
 
-def _simulator(web3_eth: Web3) -> VaultSimulator:
+def _simulator(rpc_eth: RpcClient) -> VaultSimulator:
     return VaultSimulator(
-        web3=web3_eth, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK)
+        rpc=rpc_eth, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK)
     )
 
 
-def _run(web3_eth: Web3, *actions: FuseAction) -> SimulationResult:
-    sim = _simulator(web3_eth)
+def _run(rpc_eth: RpcClient, *actions: FuseAction) -> SimulationResult:
+    sim = _simulator(rpc_eth)
     sim.execute(list(actions))
     return sim.run()
 
@@ -62,8 +62,8 @@ def test_withdraw_matches_the_production_calldata():
     )
 
 
-def test_simulate_withdraw_then_supply(web3_eth: Web3):
-    sim = _simulator(web3_eth)
+def test_simulate_withdraw_then_supply(rpc_eth: RpcClient):
+    sim = _simulator(rpc_eth)
     shares = ERC20(ERC4626_VAULT)
     before = sim.observe(USDC.balance_of(VAULT))
     sim.execute([FULL_EXIT])
@@ -88,10 +88,10 @@ def test_simulate_withdraw_then_supply(web3_eth: Web3):
     assert shares_after_supply.value > 0
 
 
-def test_simulate_each_bound_reverts_when_missed(web3_eth: Web3):
+def test_simulate_each_bound_reverts_when_missed(rpc_eth: RpcClient):
     """Also proves the field order: each bound trips its own error."""
     too_many_shares = _run(
-        web3_eth,
+        rpc_eth,
         FUSE.withdraw(
             vault_address=ERC4626_VAULT,
             amount=Amount(MAX_UINT256),
@@ -100,7 +100,7 @@ def test_simulate_each_bound_reverts_when_missed(web3_eth: Web3):
         ),
     )
     too_few_assets = _run(
-        web3_eth,
+        rpc_eth,
         FUSE.withdraw(
             vault_address=ERC4626_VAULT,
             amount=Amount(MAX_UINT256),
@@ -109,7 +109,7 @@ def test_simulate_each_bound_reverts_when_missed(web3_eth: Web3):
         ),
     )
     too_few_shares = _run(
-        web3_eth,
+        rpc_eth,
         FULL_EXIT,
         FUSE.supply(
             vault_address=ERC4626_VAULT,
@@ -128,7 +128,7 @@ def test_simulate_each_bound_reverts_when_missed(web3_eth: Web3):
     ]
 
 
-def test_simulate_older_abis_revert_on_the_fuse(web3_eth: Web3):
+def test_simulate_older_abis_revert_on_the_fuse(rpc_eth: RpcClient):
     legacy = ERC4626SupplyFuse(
         ETHEREUM_ERC4626_SUPPLY_FUSE_MARKET_1, abi=ERC4626SupplyFuseAbi.LEGACY
     )
@@ -143,4 +143,4 @@ def test_simulate_older_abis_revert_on_the_fuse(web3_eth: Web3):
             max_shares_burned=Shares(0),
         ),
     ]
-    assert [_run(web3_eth, action).success for action in exits] == [False, False]
+    assert [_run(rpc_eth, action).success for action in exits] == [False, False]

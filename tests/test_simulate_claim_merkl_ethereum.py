@@ -15,7 +15,6 @@ import pytest
 from _simulate import assert_all_success
 from constants import ETHEREUM_MERKL_CLAIM_FUSE
 from eth_utils import to_checksum_address
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -25,6 +24,7 @@ from ipor_fusion import (
     RewardsManager,
     VaultSimulator,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.types import Amount
 
 VAULT = to_checksum_address("0xb9e806e8f2d94c015ffefa90cd24ecce18f1663c")
@@ -95,11 +95,9 @@ def test_the_wrapper_class_encodes_the_claim_that_keeps_the_tokens():
     ids=["forwarded", "kept"],
 )
 def test_simulate_merkl_claim(
-    web3_eth: Web3, action: FuseAction, to_manager: int, to_vault: int
+    rpc_eth: RpcClient, action: FuseAction, to_manager: int, to_vault: int
 ):
-    sim = VaultSimulator(
-        web3=web3_eth, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK)
-    )
+    sim = VaultSimulator(rpc=rpc_eth, vault=VAULT, alpha=ALPHA, block=hex(PINNED_BLOCK))
     token = ERC20(TOKEN)
     manager_before = sim.observe(token.balance_of(REWARDS_MANAGER))
     vault_before = sim.observe(token.balance_of(VAULT))

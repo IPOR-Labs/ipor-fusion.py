@@ -12,7 +12,7 @@ WithdrawManager; every other read answers as a contract without it would
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from unittest.mock import patch
 
 import pytest
@@ -21,9 +21,6 @@ from _golden import FIXTURES, FrozenDatetime, assert_golden, mcp_tool_text
 from click.testing import CliRunner
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import RPCEndpoint, RPCResponse
 
 from ipor_fusion import (
     IporFusionMarkets,
@@ -36,7 +33,9 @@ from ipor_fusion import (
 from ipor_fusion.cli import config_store, vault_rendering
 from ipor_fusion.cli.config_store import FusionConfig, save_config
 from ipor_fusion.cli.main import cli
+from ipor_fusion.core import rpc_codec
 from ipor_fusion.core.plasma_vault import _TOTAL_ASSETS_IN_ALL_MARKETS_SLOT
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.mcp.models import VaultInfoResponse
 from ipor_fusion.types import ChainId, parse_plasma_vault_address
 from ipor_fusion.validation import _failed_read_findings
@@ -156,15 +155,15 @@ _BY_SELECTOR = {
 def _handler(to: str, data: bytes) -> bytes:
     answer = _BY_SELECTOR.get((to_checksum_address(to), data[:4]))
     if answer is None:
-        raise ContractLogicError("not implemented")
+        raise ContractRevertError("not implemented")
     return answer(data[4:]) if callable(answer) else answer
 
 
 def _ctx() -> Web3Context:
-    provider = FakeRpc(
+    rpc = FakeRpc(
         chain_id=1, block=BLOCK, timestamp=TIMESTAMP, handler=_handler, storage=STORAGE
     )
-    return Web3Context(Web3(provider), ChainId(1), cache=NullCache())
+    return Web3Context(rpc, ChainId(1), cache=NullCache())
 
 
 @pytest.fixture(autouse=True)
@@ -262,7 +261,7 @@ _FEE_MANAGER = "fee_manager"
 
 class _RefusingRpc(FakeRpc):
     """Answers like the fake chain, except for the reads in ``refused``, which
-    get a rate limit in the shape web3 takes for a contract revert."""
+    get a rate limit with a null ``data``, which web3 took for a revert."""
 
     def __init__(self, refused: str) -> None:
         super().__init__(
@@ -283,19 +282,17 @@ class _RefusingRpc(FakeRpc):
             and int(str(params[1]), 16) == _TOTAL_ASSETS_IN_ALL_MARKETS_SLOT
         )
 
-    def make_request(self, method: RPCEndpoint, params: object) -> RPCResponse:
+    def request(self, method: str, params: Sequence[object]) -> object:
         if self._is_refused(method, params):
-            return {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "error": {"code": -32005, "message": "rate limited", "data": None},  # type: ignore[typeddict-item]
-            }
-        return super().make_request(method, params)
+            error = {"code": -32005, "message": "rate limited", "data": None}
+            answer = {"jsonrpc": "2.0", "id": 1, "error": error}
+            return rpc_codec.unwrap(answer, 1, executes=method == "eth_call")
+        return super().request(method, params)
 
 
 @pytest.mark.parametrize("refused", (_STORED_TOTAL, _FEE_MANAGER))
 def test_a_refused_optional_read_is_a_warning_not_an_absent_value(refused):
-    ctx = Web3Context(Web3(_RefusingRpc(refused)), ChainId(1), cache=NullCache())
+    ctx = Web3Context(_RefusingRpc(refused), ChainId(1), cache=NullCache())
 
     data = fetch_vault_data(ctx, VAULT, block=BLOCK)
 

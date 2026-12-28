@@ -22,7 +22,6 @@ from typing import TypeVar
 
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
-from web3.exceptions import Web3Exception
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
@@ -38,7 +37,7 @@ from ipor_fusion.crosschain.lane import CrosschainLane, LaneFuses
 from ipor_fusion.crosschain.messages import CrosschainTransportKind
 from ipor_fusion.crosschain.stargate.contracts import StargateCrosschainExecutor
 from ipor_fusion.crosschain.stargate.lane import StargateLane
-from ipor_fusion.errors import CrosschainDiscoveryError, EmptyCallResultError
+from ipor_fusion.errors import CrosschainDiscoveryError, EmptyCallResultError, RpcError
 from ipor_fusion.types import (
     ZERO_ADDRESS,
     ChainId,
@@ -66,7 +65,7 @@ def _lane_class(transport_kind: CrosschainTransportKind) -> type[CrosschainLane]
 def _probe(call: Call[T], ctx: Web3Context) -> T | None:
     try:
         return call.call(ctx)
-    except (Web3Exception, EmptyCallResultError, ValueError):
+    except (RpcError, EmptyCallResultError, ValueError):
         return None
 
 
@@ -114,7 +113,7 @@ def discover_lane_fuses(
     for fuse in fuses:
         if _probe(_market_id_call(fuse), ctx) != market_id:
             continue
-        code = bytes(ctx.web3.eth.get_code(fuse, block_identifier=ctx.default_block))
+        code = bytes(ctx.rpc.get_code(fuse, block=ctx.default_block))
         for role, selector in selectors.items():
             if selector in code:
                 if role in found:

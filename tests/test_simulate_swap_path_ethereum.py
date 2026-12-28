@@ -27,9 +27,9 @@ AMOUNT_IN = 1_248549
 MIN_AMOUNT_OUT = 17_082911391387288445
 
 
-def test_simulate_swap_path_through_two_pools(web3_eth):
-    slot = erc20_balance_slot(web3_eth, USDC, block=BLOCK)
-    sim = VaultSimulator(web3=web3_eth, vault=VAULT, alpha=ALPHA, block=hex(BLOCK))
+def test_simulate_swap_path_through_two_pools(rpc_eth):
+    slot = erc20_balance_slot(rpc_eth, USDC, block=BLOCK)
+    sim = VaultSimulator(rpc=rpc_eth, vault=VAULT, alpha=ALPHA, block=hex(BLOCK))
     sim.with_erc20_balance(USDC, VAULT, AMOUNT_IN, slot=slot)
     tokens = (ERC20(USDC), ERC20(WETH), ERC20(POL))
 

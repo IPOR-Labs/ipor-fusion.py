@@ -5,12 +5,11 @@ from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
-from web3.types import LogReceipt
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.core.rpc_types import RpcLog
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 from ipor_fusion.types import Amount, Decimals, Price
 
 
@@ -75,9 +74,7 @@ class PriceOracleMiddleware(ContractWrapper):
             )
         return sources
 
-    def _get_asset_price_source_updated_events(
-        self, ctx: Web3Context
-    ) -> list[LogReceipt]:
+    def _get_asset_price_source_updated_events(self, ctx: Web3Context) -> list[RpcLog]:
         event_signature_hash = HexBytes(
             keccak(text="AssetPriceSourceUpdated(address,address)")
         ).to_0x_hex()
@@ -125,7 +122,7 @@ def price_oracle_middleware(
     oracle = PriceOracleMiddleware(address)
     try:
         decimals = oracle.base_currency_decimals().call(ctx)
-    except (EmptyCallResultError, ContractLogicError):
+    except (EmptyCallResultError, ContractRevertError):
         return oracle
     return LegacyPriceOracleMiddleware(address, decimals)
 

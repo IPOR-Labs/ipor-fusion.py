@@ -45,8 +45,8 @@ import os
 import sys
 from typing import TypedDict
 
+import requests
 from eth_typing import ChecksumAddress
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -64,6 +64,7 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import (
     EulerV2BorrowFuse,
     EulerV2CollateralFuse,
@@ -200,19 +201,21 @@ def _assert_all_success(result: SimulationResult) -> None:
     raise AssertionError(f"simulation calls failed: {failed}")
 
 
-def _connected_web3() -> Web3:
-    """Build a Web3 client from BASE_PROVIDER_URL, or exit with a clear message."""
+def _connected_rpc() -> RpcClient:
+    """An `RpcClient` of the node in BASE_PROVIDER_URL, or exit with a clear message."""
     url = os.environ.get("BASE_PROVIDER_URL")
     if not url:
         sys.exit("BASE_PROVIDER_URL is not set -- export your Base RPC URL first.")
-    web3 = Web3(Web3.HTTPProvider(url))
-    if not web3.is_connected():
+    rpc = RpcClient(url)
+    try:
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
         sys.exit("cannot reach the RPC at BASE_PROVIDER_URL -- check the endpoint.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit(
             "the provider does not implement eth_simulateV1 -- use an archive node."
         )
-    return web3
+    return rpc
 
 
 def _euler_account(plasma_vault: ChecksumAddress) -> ChecksumAddress:
@@ -373,9 +376,9 @@ def withdraw_collateral_action(max_amount: Amount) -> FuseAction:
 # ── Simulation (the whole build + credit lifecycle, no broadcast) ────────────
 
 
-def run_simulation(web3: Web3) -> SimulationResult:
+def run_simulation(rpc: RpcClient) -> SimulationResult:
     """Build, fund and run the full Euler V2 credit lifecycle in one batch."""
-    ctx = Web3Context(web3=web3, chain_id=BASE_CHAIN_ID, signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc, chain_id=BASE_CHAIN_ID, signer=OWNER).at_block(
         PINNED_BLOCK
     )
     factory = FusionFactory(BASE_FUSION_FACTORY)
@@ -412,7 +415,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
     # they are two separate signers on separate systems, and that separation is
     # what keeps a compromised alpha key from becoming governance.
     sim = VaultSimulator(
-        web3=web3, vault=preview.plasma_vault, alpha=ALPHA, block=PINNED_BLOCK
+        rpc=rpc, vault=preview.plasma_vault, alpha=ALPHA, block=PINNED_BLOCK
     )
     plan: list[str] = []
 
@@ -646,7 +649,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_simulation(_connected_web3())
+    run_simulation(_connected_rpc())
 
 
 if __name__ == "__main__":

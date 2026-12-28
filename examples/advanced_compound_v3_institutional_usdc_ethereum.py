@@ -43,8 +43,8 @@ import os
 import sys
 from typing import TypedDict
 
+import requests
 from eth_typing import ChecksumAddress
-from web3 import Web3
 
 from ipor_fusion import (
     ERC20,
@@ -64,6 +64,7 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import CompoundV3BorrowFuse, CompoundV3SupplyFuse
 from ipor_fusion.types import MAX_UINT256, Amount, ChainId, Period
 
@@ -172,19 +173,21 @@ def _assert_all_success(result: SimulationResult) -> None:
     raise AssertionError(f"simulation calls failed: {failed}")
 
 
-def _connected_web3() -> Web3:
-    """Build a Web3 client from ETHEREUM_PROVIDER_URL, or exit with a clear message."""
+def _connected_rpc() -> RpcClient:
+    """An `RpcClient` of the node in ETHEREUM_PROVIDER_URL, or exit with a clear message."""
     url = os.environ.get("ETHEREUM_PROVIDER_URL")
     if not url:
         sys.exit("ETHEREUM_PROVIDER_URL is not set -- export your RPC URL first.")
-    web3 = Web3(Web3.HTTPProvider(url))
-    if not web3.is_connected():
+    rpc = RpcClient(url)
+    try:
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
         sys.exit("cannot reach the RPC at ETHEREUM_PROVIDER_URL -- check the endpoint.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit(
             "the provider does not implement eth_simulateV1 -- use an archive node."
         )
-    return web3
+    return rpc
 
 
 # ── Pure builders (no chain access -- safe to import and unit-test offline) ───
@@ -253,9 +256,9 @@ def build_repay_action(amount: Amount) -> FuseAction:
 # ── Simulation (the whole build + strategy, no broadcast) ────────────────────
 
 
-def run_simulation(web3: Web3) -> SimulationResult:
+def run_simulation(rpc: RpcClient) -> SimulationResult:
     """Build the vault and run the credit lifecycle in one eth_simulateV1 batch."""
-    ctx = Web3Context(web3=web3, chain_id=ETHEREUM_CHAIN_ID, signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc, chain_id=ETHEREUM_CHAIN_ID, signer=OWNER).at_block(
         PINNED_BLOCK
     )
     factory = FusionFactory(ETHEREUM_FUSION_FACTORY)
@@ -287,9 +290,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
     # SIMULATION ONLY (per-call senders): `from_` lets one process act as every
     # actor, because in simulation they are addresses with no keys. In production
     # they are separate signers on separate systems.
-    sim = VaultSimulator(
-        web3=web3, vault=vault_address, alpha=ALPHA, block=PINNED_BLOCK
-    )
+    sim = VaultSimulator(rpc=rpc, vault=vault_address, alpha=ALPHA, block=PINNED_BLOCK)
     plan: list[str] = []
 
     # SIMULATION ONLY (storage overrides): these balances stand in for tokens the
@@ -299,13 +300,13 @@ def run_simulation(web3: Web3) -> SimulationResult:
         ETHEREUM_WETH,
         DEPOSITOR,
         WETH_COLLATERAL,
-        slot=erc20_balance_slot(web3, ETHEREUM_WETH, block=PINNED_BLOCK),
+        slot=erc20_balance_slot(rpc, ETHEREUM_WETH, block=PINNED_BLOCK),
     )
     sim.with_erc20_balance(
         ETHEREUM_USDC,
         USDC_SOURCE,
         USDC_INTEREST_COVER,
-        slot=erc20_balance_slot(web3, ETHEREUM_USDC, block=PINNED_BLOCK),
+        slot=erc20_balance_slot(rpc, ETHEREUM_USDC, block=PINNED_BLOCK),
     )
 
     # The clone MUST be the first queued call. The sub-factories deploy each
@@ -507,7 +508,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_simulation(_connected_web3())
+    run_simulation(_connected_rpc())
 
 
 if __name__ == "__main__":

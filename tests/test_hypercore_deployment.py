@@ -32,16 +32,16 @@ def ctx() -> Web3Context:
 
 
 def _read(ctx: Web3Context, address: str, signature: str) -> bytes:
-    return ctx.web3.eth.call(
+    return ctx.rpc.call(
         {"to": address, "data": keccak(text=signature)[:4]},
-        block_identifier=PINNED_BLOCK,
+        block=PINNED_BLOCK,
     )
 
 
 @pytest.mark.parametrize("name", list(CONTRACTS))
 def test_official_contract_identity(ctx: Web3Context, name: str) -> None:
     address = to_checksum_address(CONTRACTS[name])
-    assert ctx.web3.eth.get_code(address, block_identifier=PINNED_BLOCK)
+    assert ctx.rpc.get_code(address, block=PINNED_BLOCK)
     # the pre-hooks and the reader have neither getter
     if not name.endswith("Fuse"):
         return

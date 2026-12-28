@@ -4,7 +4,6 @@ from unittest.mock import MagicMock
 
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion.core.fee_manager import (
     FeeAccount,
@@ -12,7 +11,7 @@ from ipor_fusion.core.fee_manager import (
     HighWaterMarkPerformanceFee,
     RecipientFee,
 )
-from ipor_fusion.types import Fee, Period
+from ipor_fusion.types import Fee, Period, Timestamp
 
 FEE_MANAGER_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
 FEE_ACCOUNT_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")

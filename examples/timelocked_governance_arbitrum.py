@@ -76,7 +76,7 @@ import os
 import sys
 from collections.abc import Mapping
 
-from web3 import Web3
+import requests
 
 from ipor_fusion import (
     AccessManager,
@@ -93,6 +93,7 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_plasma_vault_address,
 )
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.types import ChainId, Period, Shares
 
 log = logging.getLogger("timelocked_governance_arbitrum")
@@ -205,21 +206,23 @@ def _assert_only_expected_failures(
         )
 
 
-def _connected_web3() -> Web3:
-    """Build a Web3 client from ARBITRUM_PROVIDER_URL, or exit with a clear message."""
+def _connected_rpc() -> RpcClient:
+    """An `RpcClient` of the node in ARBITRUM_PROVIDER_URL, or exit with a clear message."""
     url = os.environ.get("ARBITRUM_PROVIDER_URL")
     if not url:
         sys.exit(
             "ARBITRUM_PROVIDER_URL is not set -- export your Arbitrum RPC URL first."
         )
-    web3 = Web3(Web3.HTTPProvider(url))
-    if not web3.is_connected():
+    rpc = RpcClient(url)
+    try:
+        supported = is_simulate_v1_supported(rpc)
+    except requests.RequestException:
         sys.exit("cannot reach ARBITRUM_PROVIDER_URL -- check the endpoint.")
-    if not is_simulate_v1_supported(web3):
+    if not supported:
         sys.exit(
             "the provider does not implement eth_simulateV1 -- use an archive node."
         )
-    return web3
+    return rpc
 
 
 # ── Pure builders (no chain access -- safe to import and unit-test offline) ───
@@ -292,11 +295,11 @@ def _log_delays(ctx: Web3Context, manager: AccessManager) -> Period:
     return atomist.execution_delay
 
 
-def run_simulation(web3: Web3) -> SimulationResult:
+def run_simulation(rpc: RpcClient) -> SimulationResult:
     """Plan the ATOMIST's cap change on the live chain, then schedule, wait out
     and execute it in one eth_simulateV1 batch, in which the GUARDIAN also
     cancels a second change."""
-    ctx = Web3Context(web3=web3, chain_id=ARBITRUM_CHAIN_ID).at_block(PINNED_BLOCK)
+    ctx = Web3Context(rpc=rpc, chain_id=ARBITRUM_CHAIN_ID).at_block(PINNED_BLOCK)
     vault = PlasmaVault(VAULT)
     manager = AccessManager(ACCESS_MANAGER)
     _check(
@@ -356,7 +359,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
     # separate signers on separate systems: a guardian that shares the
     # atomist's process cannot cancel what a compromised atomist schedules.
     # Possible in production, but wrong.
-    sim = VaultSimulator(web3=web3, block=PINNED_BLOCK)
+    sim = VaultSimulator(rpc=rpc, block=PINNED_BLOCK)
     steps: list[str] = []
 
     # 3. Schedule. The operation becomes executable `delay` seconds after the
@@ -460,7 +463,7 @@ def run_simulation(web3: Web3) -> SimulationResult:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    run_simulation(_connected_web3())
+    run_simulation(_connected_rpc())
 
 
 if __name__ == "__main__":

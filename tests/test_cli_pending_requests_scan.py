@@ -7,13 +7,12 @@ import pytest
 import requests
 from _multicall import SequentialMulticall
 from click.testing import CliRunner
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
     _print_pending_requests,
 )
 from ipor_fusion.core.withdraw_manager import AccountRequest
-from ipor_fusion.errors import LogScanError
+from ipor_fusion.errors import ContractRevertError, LogScanError
 from ipor_fusion.mcp.models import WithdrawManagerDetails
 from ipor_fusion.vault_data import VaultData
 from ipor_fusion.vault_info import (
@@ -60,7 +59,9 @@ def _fetch(
     else:
         wm.read_pending_requests.return_value = side_effect
     for getter in reverting:
-        getattr(wm, getter).return_value.call.side_effect = ContractLogicError("revert")
+        getattr(wm, getter).return_value.call.side_effect = ContractRevertError(
+            "revert"
+        )
     with (
         patch("ipor_fusion.vault_managers.WithdrawManager", return_value=wm),
         patch("ipor_fusion.vault_managers.Multicall3", SequentialMulticall),

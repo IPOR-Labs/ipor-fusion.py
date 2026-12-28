@@ -61,10 +61,10 @@ GEARBOX_D_TOKEN = to_checksum_address("0x890A69EF363C9c7BdD5E36eb95Ceb569F63ACbF
 GEARBOX_FARMD_TOKEN = to_checksum_address("0xD0181a36B0566a8645B7eECFf2148adE7Ecf2BE9")
 
 
-def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
+def test_simulate_supply_and_withdraw_from_aave_v3(rpc_arb):
     """Cleanup Fluid stake, supply on Aave V3, withdraw — all in one batch."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -105,7 +105,7 @@ def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
     aave = AaveV3SupplyFuse(ARBITRUM_AAVE_V3_SUPPLY_FUSE)
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
 
     # ── Setup: owner grants ALPHA to ANVIL_WALLET ────────────────────────
@@ -169,10 +169,10 @@ def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
     assert ausdc_post_withdraw.value < supply_amount  # < not 0 due to interest
 
 
-def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
+def test_simulate_supply_and_withdraw_from_compound_v3(rpc_arb):
     """Cleanup Fluid stake, supply on Compound V3, withdraw — single batch."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -203,7 +203,7 @@ def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
     supply_amount = expected_post_cleanup - 1_000_000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),
@@ -233,10 +233,10 @@ def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
     assert raw_usdc_post_withdraw.value >= supply_amount
 
 
-def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
+def test_simulate_supply_and_withdraw_from_fluid(rpc_arb):
     """Cleanup Fluid stake, then re-supply + re-stake into Fluid — round trip."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -263,7 +263,7 @@ def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
     re_supply_amount = expected_post_cleanup - 1_000_000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),
@@ -296,14 +296,14 @@ def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
     assert raw_usdc_after.value < 1_000_000_000  # almost everything re-staked
 
 
-def test_simulate_supply_and_withdraw_from_gearbox(web3_arb):
+def test_simulate_supply_and_withdraw_from_gearbox(rpc_arb):
     """Cleanup Fluid stake, grant FARMD substrate, supply+stake on Gearbox, then unstake+withdraw.
 
     Original test calls anvil.grant_market_substrates(..., 4, [farmd_substrate]).
     Same effect via a `plasma_vault.grant_market_substrates(...)` impersonated call.
     """
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -339,7 +339,7 @@ def test_simulate_supply_and_withdraw_from_gearbox(web3_arb):
     supply_amount = expected_post_cleanup - 1_000_000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),

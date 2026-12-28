@@ -11,7 +11,6 @@ from enum import IntEnum
 from typing import NotRequired, TypeAlias, TypedDict
 
 from eth_typing import ChecksumAddress, HexAddress
-from web3.types import Timestamp
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.core.access import RoleAccountJson
@@ -44,6 +43,7 @@ from ipor_fusion.types import (
     Period,
     PlasmaVaultAddress,
     Severity,
+    Timestamp,
     Verdict,
     parse_hex_address,
 )

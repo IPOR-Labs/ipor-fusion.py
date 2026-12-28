@@ -6,11 +6,10 @@ from typing import Generic, TypeVar
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper, _AbiDecodeFailure
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 
 T = TypeVar("T")
 
@@ -23,7 +22,7 @@ MULTICALL3_ADDRESS: ChecksumAddress = to_checksum_address(
 DEFAULT_BATCH_SIZE = 100
 
 # A sub-call that reverts, returns nothing or returns undecodable data.
-_CALL_FAILURES = (ContractLogicError, EmptyCallResultError, DecodingError)
+_CALL_FAILURES = (ContractRevertError, EmptyCallResultError, DecodingError)
 
 
 class _Multicall3Contract(ContractWrapper):

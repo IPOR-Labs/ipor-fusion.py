@@ -6,7 +6,6 @@ import pytest
 from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
 from eth_utils import keccak, to_checksum_address
-from web3.exceptions import ContractLogicError
 
 # Top-level imports on purpose — they also exercise the __init__ exports.
 from ipor_fusion import (
@@ -23,6 +22,7 @@ from ipor_fusion import (
     resolve_access_manager,
     role_account_sort_key,
 )
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.types import Period, RoleId
 
 MANAGER_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
@@ -199,7 +199,7 @@ class TestResolveAccessManager:
     def _ctx(bytecode: bytes = b"\x60\x80") -> MagicMock:
         ctx = MagicMock()
         ctx.default_block = "latest"
-        ctx.web3.eth.get_code.return_value = bytecode
+        ctx.rpc.get_code.return_value = bytecode
         return ctx
 
     def test_no_contract_raises(self):
@@ -214,9 +214,7 @@ class TestResolveAccessManager:
 
         with pytest.raises(ContractNotFoundError, match="at block 12345"):
             resolve_access_manager(ctx, VAULT_ADDR)
-        ctx.web3.eth.get_code.assert_called_once_with(
-            VAULT_ADDR, block_identifier=12345
-        )
+        ctx.rpc.get_code.assert_called_once_with(VAULT_ADDR, block=12345)
 
     def test_empty_return_raises_not_a_vault(self):
         # Fallback-bearing contracts answer the unknown selector with empty
@@ -230,7 +228,7 @@ class TestResolveAccessManager:
     def test_revert_raises_not_a_vault(self):
         # Contracts without a fallback revert on the unknown selector.
         ctx = self._ctx()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
 
         with pytest.raises(NotPlasmaVaultError, match="does not appear"):
             resolve_access_manager(ctx, VAULT_ADDR)
@@ -339,7 +337,7 @@ class TestCallPlan:
         ctx.default_block = "finalized"
         ctx.at_block.return_value = ctx
         ctx.call.side_effect = multicall_aware(handler)
-        ctx.web3.eth.get_block.return_value = {"number": 777, "timestamp": self.NOW}
+        ctx.rpc.get_block.return_value = {"number": 777, "timestamp": self.NOW}
         return ctx
 
     def _plan(self, *, via_manager: bool = False, **kwargs):
@@ -359,7 +357,7 @@ class TestCallPlan:
     def test_the_block_the_context_names_is_resolved_once_and_pinned(self):
         ctx = self._ctx(immediate=False, delay=3600, scheduled=self.NOW)
         self.manager.read_call_plan(ctx, self.target_call, caller=ALICE)
-        ctx.web3.eth.get_block.assert_called_once_with("finalized")
+        ctx.rpc.get_block.assert_called_once_with("finalized")
         ctx.at_block.assert_called_once_with(777)
 
     def test_forbidden_sends_nothing(self):

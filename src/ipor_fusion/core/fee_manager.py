@@ -5,10 +5,9 @@ from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
-from web3.types import Timestamp
 
 from ipor_fusion.core.contract import Call, ContractWrapper
-from ipor_fusion.types import Fee, Period, Shares
+from ipor_fusion.types import Fee, Period, Shares, Timestamp
 
 
 @dataclass(slots=True)

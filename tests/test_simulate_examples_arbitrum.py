@@ -8,24 +8,24 @@ from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from ipor_fusion import PlasmaVault, Web3Context
 
 
-def _view_address(web3, contract: str, signature: str, block: int) -> str:
-    raw = web3.eth.call(
+def _view_address(rpc, contract: str, signature: str, block: int) -> str:
+    raw = rpc.call(
         {"to": contract, "data": function_signature_to_4byte_selector(signature)},
-        block_identifier=block,
+        block=block,
     )
     (address,) = decode(["address"], raw)
     return to_checksum_address(address)
 
 
-def test_advanced_euler_v2_looping_arbitrum_simulation(web3_arb, load_example):
+def test_advanced_euler_v2_looping_arbitrum_simulation(rpc_arb, load_example):
     mod = load_example("advanced_euler_v2_looping_arbitrum.py")
 
     assert (
-        _view_address(web3_arb, mod.EVAULT_WBTC, "asset()", mod.PINNED_BLOCK)
+        _view_address(rpc_arb, mod.EVAULT_WBTC, "asset()", mod.PINNED_BLOCK)
         == mod.ARBITRUM_WBTC
     )
     assert (
-        _view_address(web3_arb, mod.EVAULT_USDC, "asset()", mod.PINNED_BLOCK)
+        _view_address(rpc_arb, mod.EVAULT_USDC, "asset()", mod.PINNED_BLOCK)
         == mod.ARBITRUM_USDC
     )
 
@@ -38,9 +38,9 @@ def test_advanced_euler_v2_looping_arbitrum_simulation(web3_arb, load_example):
     )
     (pool,) = decode(
         ["address"],
-        web3_arb.eth.call(
+        rpc_arb.call(
             {"to": uniswap_factory, "data": pool_data},
-            block_identifier=mod.PINNED_BLOCK,
+            block=mod.PINNED_BLOCK,
         ),
     )
     assert to_checksum_address(pool) == mod.UNISWAP_USDC_WBTC_POOL
@@ -57,16 +57,16 @@ def test_advanced_euler_v2_looping_arbitrum_simulation(web3_arb, load_example):
         mod.MORPHO_CALLBACK_HANDLER: "onMorphoFlashLoan(uint256,bytes)",
     }
     for address, signature in deployed_selectors.items():
-        code = bytes(web3_arb.eth.get_code(address, mod.PINNED_BLOCK))
+        code = bytes(rpc_arb.get_code(address, mod.PINNED_BLOCK))
         assert function_signature_to_4byte_selector(signature) in code
 
-    result = mod.run_simulation(web3_arb)
+    result = mod.run_simulation(rpc_arb)
     assert result.gas_used > 0
 
 
-def test_timelocked_governance_arbitrum_simulation(web3_arb, load_example):
+def test_timelocked_governance_arbitrum_simulation(rpc_arb, load_example):
     mod = load_example("timelocked_governance_arbitrum.py")
-    ctx = Web3Context(web3=web3_arb, chain_id=mod.ARBITRUM_CHAIN_ID).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=mod.ARBITRUM_CHAIN_ID).at_block(
         mod.PINNED_BLOCK
     )
     # A cap equal to the live one would pass the final checks without a change.
@@ -76,7 +76,7 @@ def test_timelocked_governance_arbitrum_simulation(web3_arb, load_example):
     # run_simulation raises unless the plan is `schedule`, only the early call
     # (AccessManagerNotReady) and the cancelled one (AccessManagerNotScheduled)
     # fail, and the cap ends at NEW_CAP.
-    result = mod.run_simulation(web3_arb)
+    result = mod.run_simulation(rpc_arb)
 
     outcomes = {c.label: c.success for c in result.calls if c.label is not None}
     assert outcomes == {

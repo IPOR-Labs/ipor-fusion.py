@@ -18,7 +18,6 @@ import pytest
 from eth_typing import ChecksumAddress, HexAddress, HexStr
 from eth_utils import to_checksum_address
 from pydantic import BaseModel, ValidationError
-from web3.types import Timestamp
 
 from ipor_fusion import (
     DOCS,
@@ -85,7 +84,7 @@ from ipor_fusion.readers.oracle_mapping import (
     OracleNode,
     OraclePrice,
 )
-from ipor_fusion.types import Period, RoleId
+from ipor_fusion.types import Period, RoleId, Timestamp
 from ipor_fusion.vault_info import _lending_health_json
 
 
@@ -375,7 +374,7 @@ def _full_vault_info_dict() -> VaultInfoJson:
                     "market_id": MarketId(1),
                     "market_name": "AAVE_V3",
                     "substrate_id": None,
-                    "reason": "account data read failed: Web3RPCError",
+                    "reason": "account data read failed: RpcResponseError",
                 }
             ],
             "worst_ltv_usage_percent": 58.1,
@@ -1299,14 +1298,14 @@ class TestModelsImportGraph:
     # exactly the three below — pydantic, ipor_fusion.types (shared Literal
     # vocabularies) and ipor_fusion.field_docs (shared field documentation).
     # The two SDK entries are import-free data/typing leaves, which is the bar
-    # for extending this whitelist. Everything else — readers/, core/, web3,
+    # for extending this whitelist. Everything else — readers/, core/, rpc,
     # eth_* — must sit under TYPE_CHECKING or be deferred into a method.
     #
     # Why: models.py defines the LLM-facing wire shape, and keeping it a leaf
     # keeps that shape decoupled from SDK implementation types (addresses are
     # plain str, not eth_typing NewTypes), so an SDK refactor cannot silently
     # reshape the published schema. It also keeps importing the schema layer
-    # cheap — server.py, not models.py, pays for web3/eth_*. SDK types are used
+    # cheap — server.py, not models.py, pays for rpc/eth_*. SDK types are used
     # only in classmethod signatures, which pydantic never resolves, so the
     # TYPE_CHECKING imports cost nothing at runtime.
     RUNTIME_IMPORT_WHITELIST = frozenset(

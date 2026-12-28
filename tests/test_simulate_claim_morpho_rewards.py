@@ -61,9 +61,9 @@ PROOF: list[str] = [
 ]
 
 
-def test_simulate_claim_morpho_rewards(web3_eth):
+def test_simulate_claim_morpho_rewards(rpc_eth):
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_eth, chain_id=ChainId(web3_eth.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_eth, chain_id=ChainId(rpc_eth.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -80,7 +80,7 @@ def test_simulate_claim_morpho_rewards(web3_eth):
     )
 
     sim = VaultSimulator(
-        web3=web3_eth, vault=VAULT_ADDRESS, alpha=ALPHA_ADDRESS, block=block_hex
+        rpc=rpc_eth, vault=VAULT_ADDRESS, alpha=ALPHA_ADDRESS, block=block_hex
     )
 
     rewards_before = sim.observe(rewards_token.balance_of(rewards.address))
