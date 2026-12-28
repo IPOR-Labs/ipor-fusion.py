@@ -7,6 +7,8 @@ from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
 
 from ipor_fusion.fuses.events import extract_events
+from ipor_fusion.fuses.ramses_v2 import RamsesEvents
+from ipor_fusion.fuses.uniswap_v3 import UniswapV3Events
 from ipor_fusion.types import MAX_UINT256, Amount, Decimals, Price, Shares
 
 ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
@@ -62,6 +64,77 @@ class TestExtractEvents:
         receipt = {"logs": []}
         events = extract_events(receipt, "Foo()", [], lambda: None)
         assert not events
+
+    def test_skips_logs_without_topics(self):
+        match = {"topics": [HexBytes(keccak(text="Foo(uint256)"))]}
+        receipt = {
+            "logs": [
+                {"topics": [], "data": b""},
+                {**match, "data": encode(["uint256"], [1])},
+                {"topics": [], "data": b"\x01"},
+                {**match, "data": encode(["uint256"], [2])},
+                {"topics": [], "data": b""},
+            ]
+        }
+        events = extract_events(receipt, "Foo(uint256)", ["uint256"], int)
+        assert events == [1, 2]
+
+
+_NEW_POSITION_TYPES = [
+    "address",
+    "uint256",
+    "uint128",
+    "uint256",
+    "uint256",
+    "address",
+    "address",
+    "uint24",
+    "int24",
+    "int24",
+]
+_NEW_POSITION_ARGS = f"({','.join(_NEW_POSITION_TYPES)})"
+
+
+def _new_position_data(token_id):
+    return encode(
+        _NEW_POSITION_TYPES,
+        [ADDR, token_id, 2, 3, 4, ADDR, ADDR, 500, -10, 10],
+    )
+
+
+def _close_position_data(token_id):
+    return encode(["address", "uint256"], [ADDR, token_id])
+
+
+@pytest.mark.parametrize(
+    ("extract", "signature", "data"),
+    [
+        (
+            RamsesEvents.extract_new_position_events,
+            "RamsesV2NewPositionFuseEnter" + _NEW_POSITION_ARGS,
+            _new_position_data,
+        ),
+        (
+            UniswapV3Events.extract_new_position_events,
+            "UniswapV3NewPositionFuseEnter" + _NEW_POSITION_ARGS,
+            _new_position_data,
+        ),
+        (
+            UniswapV3Events.extract_close_position_events,
+            "UniswapV3NewPositionFuseExit(address,uint256)",
+            _close_position_data,
+        ),
+    ],
+)
+def test_position_events_skip_anonymous_logs(extract, signature, data):
+    anonymous = {"topics": [], "data": b""}
+    matching = [
+        {"topics": [HexBytes(keccak(text=signature))], "data": data(token_id)}
+        for token_id in (7, 8)
+    ]
+    receipt = {"logs": [anonymous, matching[0], anonymous, matching[1], anonymous]}
+
+    assert [event.token_id for event in extract(receipt)] == [7, 8]
 
 
 class TestParsers:
