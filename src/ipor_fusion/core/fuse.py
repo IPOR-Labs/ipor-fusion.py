@@ -74,6 +74,21 @@ class Fuse(ABC):  # noqa: B024  # ABC marks intent; no shared abstract method
             raise ValueError(f"{name} must not be negative, got {value}")
 
     @staticmethod
+    def _merkle_proof(proof: Sequence[str], name: str) -> list[bytes]:
+        """The bytes32 nodes of a hex ``proof``. The ABI encoder pads a shorter
+        node with zeros into a different one, so the length is checked here."""
+        nodes: list[bytes] = []
+        for index, text in enumerate(proof):
+            try:
+                node = bytes.fromhex(text.removeprefix("0x"))
+            except ValueError as exc:
+                raise ValueError(f"{name}[{index}] is not hex: {text!r}") from exc
+            if len(node) != 32:
+                raise ValueError(f"{name}[{index}] must be 32 bytes, got {len(node)}")
+            nodes.append(node)
+        return nodes
+
+    @staticmethod
     def _validate_desired_amounts(
         amount0_desired: Amount, amount1_desired: Amount
     ) -> None:
