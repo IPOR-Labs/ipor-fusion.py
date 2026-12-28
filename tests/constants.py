@@ -159,6 +159,9 @@ ETHEREUM_AAVE_V3_SUPPLY_FUSE = Web3.to_checksum_address(
 ETHEREUM_AAVE_V3_BORROW_FUSE = Web3.to_checksum_address(
     "0x820d879ef89356b93a7c71addbf45c40a0dde453"
 )
+ETHEREUM_MERKL_CLAIM_FUSE = Web3.to_checksum_address(
+    "0x47aca48086036d213f2a5faa6764a62777b4bbcc"
+)
 ETHEREUM_MORPHO_SUPPLY_FUSE = Web3.to_checksum_address(
     "0xd08cb606cee700628e55b0b0159ad65421e6c8df"
 )
@@ -167,6 +170,9 @@ ETHEREUM_MORPHO_FLASH_LOAN_FUSE = Web3.to_checksum_address(
 )
 ETHEREUM_MORPHO_CLAIM_FUSE = Web3.to_checksum_address(
     "0x6820df665ba09fbbd3240aa303421928ef4c71a1"
+)
+ETHEREUM_ERC4626_SUPPLY_FUSE_MARKET_1 = Web3.to_checksum_address(
+    "0xdf50f50c2757d3757417103774b944781841d408"
 )
 
 # Compound V3 Institutional USDC (market 57), ipor-abi names

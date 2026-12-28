@@ -160,5 +160,41 @@
     "after": "return value",
     "witness": "tests/test_mutation_mcp_witnesses.py::test_block_zero_reaches_tool_as_latest",
     "assertion": "assert blocks == [None]"
+  },
+  {
+    "id": "M19",
+    "path": "src/ipor_fusion/preflight.py",
+    "symbol": "preflight_execute",
+    "before": "actions = list(actions)",
+    "after": "pass",
+    "witness": "tests/test_preflight.py::test_a_generator_of_actions_is_checked_like_a_list",
+    "assertion": "assert from_generator == from_list"
+  },
+  {
+    "id": "M20",
+    "path": "src/ipor_fusion/core/plasma_vault.py",
+    "symbol": "set_minimal_execution_delays_for_roles",
+    "before": "delays = list(delays)",
+    "after": "pass",
+    "witness": "tests/test_one_shot_iterables.py::test_a_generator_encodes_every_item[role-delays]",
+    "assertion": "assert encode(one_shot()).data == encode(items).data"
+  },
+  {
+    "id": "M21",
+    "path": "src/ipor_fusion/core/fusion_factory.py",
+    "symbol": "_fusion_instance_decoder",
+    "before": "asset_name=sanitize_onchain_text(asset_name),",
+    "after": "asset_name=asset_name,",
+    "witness": "tests/test_mutation_chain_text_witnesses.py::test_clone_result_name_carries_no_escape_sequence",
+    "assertion": "assert name == 'IPOR[31m'"
+  },
+  {
+    "id": "M22",
+    "path": "src/ipor_fusion/core/withdraw_manager.py",
+    "symbol": "read_pending_requests_info",
+    "before": "request.end_withdraw_window_timestamp - window < release_at",
+    "after": "request.end_withdraw_window_timestamp - window <= release_at",
+    "witness": "tests/test_mutation_pending_requests_witnesses.py::test_request_of_the_last_second_is_not_counted",
+    "assertion": "assert (pending.shares, pending.timestamp) == (0, 999)"
   }
 ]

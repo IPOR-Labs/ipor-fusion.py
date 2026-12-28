@@ -32,6 +32,7 @@ from ipor_fusion.readers.hypercore import (
     WAD_DECIMALS,
     HyperCorePendingState,
     HyperCorePerpLeg,
+    HyperCoreVaultState,
     format_fixed,
 )
 from ipor_fusion.substrates import (
@@ -47,6 +48,7 @@ from ipor_fusion.vault_info import (
     IPOR_APP_URL,
     UINT256_MAX,
     _bps_to_percent,
+    _format_high_water_mark,
     _role_accounts_json,
     _unix_to_iso,
     _wad_to_percent,
@@ -284,7 +286,10 @@ def _print_fees(data: VaultData) -> None:
         fees.performance_fee_recipients,
     )
     if hwm := fees.high_water_mark:
-        hwm_line = f"    high-water mark: {hwm.high_water_mark}"
+        rate = _format_high_water_mark(
+            hwm, fees.high_water_mark_scale, data.asset_decimals
+        )
+        hwm_line = f"    high-water mark: {rate} {data.asset_symbol} per share"
         if hwm.last_update > 0:
             hwm_line += f" (updated {_unix_to_iso(hwm.last_update)})"
         else:
@@ -303,6 +308,16 @@ def _print_fees(data: VaultData) -> None:
         click.echo(f"    accrued, uncollected: {accrued} {data.asset_symbol}")
 
 
+def _balance_fuse_verdict(state: HyperCoreVaultState) -> str:
+    matches = state.nav_matches_balance_fuse
+    if matches is None:
+        return "differs, pending state unknown"
+    if state.pending is None or not state.pending.pending:
+        return "match" if matches else "MISMATCH"
+    cached = "the value cached at enqueue"
+    return f"pending, {cached}" if matches else f"MISMATCH with {cached}"
+
+
 def _print_hypercore(data: VaultData) -> None:
     state = data.hypercore
     if state is None:
@@ -316,9 +331,8 @@ def _print_hypercore(data: VaultData) -> None:
     if state.balance_fuse_value_wad is None:
         fuse_text = "unavailable"
     else:
-        verdict = "match" if state.nav_matches_balance_fuse else "MISMATCH"
         fuse_value = format_fixed(state.balance_fuse_value_wad, WAD_DECIMALS)
-        fuse_text = f"{fuse_value} USD ({verdict})"
+        fuse_text = f"{fuse_value} USD ({_balance_fuse_verdict(state)})"
     click.echo(
         f"  NAV: {format_fixed(nav.value_wad, WAD_DECIMALS)} USD"
         f" | balance fuse: {fuse_text}"

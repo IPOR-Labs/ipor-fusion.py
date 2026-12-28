@@ -183,9 +183,9 @@ def _full_vault_info_dict() -> VaultInfoJson:
             ],
             "performance_fee_recipients_note": _FEE_NOTES["performance_fee_recipients"],
             "high_water_mark": {
-                # Asset units per whole share: 6 decimals here, not the 18
-                # share decimals this fixture's vault has.
-                "high_water_mark": 10**6,
+                "high_water_mark": 10**18,
+                "high_water_mark_scale": 10**12,
+                "assets_per_share": "1.0",
                 "last_update_timestamp": Timestamp(1700000000),
                 "last_update_utc": "2023-11-14T22:13:20Z",
                 "update_interval_seconds": Period(86400),

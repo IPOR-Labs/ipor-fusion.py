@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 
+import pytest
 from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC, ARBITRUM_USDT, ARBITRUM_WETH
 from constants import (
@@ -479,3 +480,89 @@ def test_simulate_increase_liquidity(web3_arb):
     usdt_change = usdt_after.value - usdt_before.value
     assert usdc_change == -int(99e6)
     assert usdt_change == -97_046288
+
+
+@pytest.mark.parametrize("side", ["token0", "token1"])
+def test_simulate_single_sided_liquidity(web3_arb, side):
+    """A range beside the current price is minted and increased with one token:
+    USDC above the price, USDT below it."""
+    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+        PINNED_BLOCK
+    )
+    vault_address = ARBITRUM_PILOT_V4_PLASMA_VAULT
+    access_manager = AccessManager(
+        PlasmaVault(vault_address).get_access_manager_address().call(ctx)
+    )
+    owner = access_manager.read_owner(ctx)
+    deadline = int(web3_arb.eth.get_block(PINNED_BLOCK)["timestamp"]) + DEADLINE_OFFSET
+    usdc = ERC20(ARBITRUM_USDC)
+    usdt = ERC20(ARBITRUM_USDT)
+    tick_lower, tick_upper = (50, 100) if side == "token0" else (-100, -50)
+    amounts = {
+        "amount0_desired": int(100e6) if side == "token0" else 0,
+        "amount1_desired": int(100e6) if side == "token1" else 0,
+    }
+
+    def _build_mint_sim():
+        sim = VaultSimulator(
+            web3=web3_arb,
+            vault=vault_address,
+            alpha=ANVIL_WALLET,
+            block=hex(PINNED_BLOCK),
+        )
+        _setup_alpha(sim, access_manager, owner)
+        swap = UniswapV3SwapFuse(ARBITRUM_UNISWAP_V3_SWAP_FUSE).swap(
+            token_in=ARBITRUM_USDC,
+            token_out=ARBITRUM_USDT,
+            fee=100,
+            amount_in=int(500e6),
+            min_amount_out=0,
+        )
+        sim.execute([swap])
+        before = [
+            sim.observe(token.balance_of(vault_address)) for token in (usdc, usdt)
+        ]
+        mint = UniswapV3NewPositionFuse(
+            ARBITRUM_V4_UNISWAP_V3_NEW_POSITION_FUSE
+        ).new_position(
+            token0=ARBITRUM_USDC,
+            token1=ARBITRUM_USDT,
+            fee=100,
+            tick_lower=tick_lower,
+            tick_upper=tick_upper,
+            **amounts,
+            amount0_min=0,
+            amount1_min=0,
+            deadline=deadline,
+        )
+        sim.execute([mint])
+        return sim, before
+
+    # Step 1: extract token_id
+    result1 = _build_mint_sim()[0].run()
+    assert_all_success(result1)
+    token_id, liquidity = _extract_new_position_token_id(result1.execute_logs)
+    assert liquidity > 0
+
+    # Step 2: replay + increase
+    sim2, before = _build_mint_sim()
+    increase = UniswapV3ModifyPositionFuse(
+        ARBITRUM_UNISWAP_V3_MODIFY_POSITION_FUSE
+    ).increase_liquidity(
+        token0=ARBITRUM_USDC,
+        token1=ARBITRUM_USDT,
+        token_id=token_id,
+        **amounts,
+        amount0_min=0,
+        amount1_min=0,
+        deadline=deadline,
+    )
+    sim2.execute([increase])
+    after = [sim2.observe(token.balance_of(vault_address)) for token in (usdc, usdt)]
+    assert_all_success(sim2.run())
+
+    # The mint and the increase each round the token they take up to a unit.
+    spent = [b.value - a.value for b, a in zip(before, after, strict=True)]
+    taken, untouched = spent if side == "token0" else reversed(spent)
+    assert int(200e6) - 2 <= taken <= int(200e6)
+    assert untouched == 0

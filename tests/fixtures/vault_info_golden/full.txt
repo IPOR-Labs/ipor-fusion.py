@@ -39,7 +39,7 @@ Fees:
     recipients:
       0x0000000000000000000000000000000000000DA0  2.0000%
       0x0000000000000000000000000000000000000A70  8.0000%
-    high-water mark: 1020000 (updated 2024-10-15T13:46:40Z)
+    high-water mark: 1.02 USDC per share (updated 2024-10-15T13:46:40Z)
   Management Fee: 1.0000%   (FeeManager total: 0.9000% - MISMATCH)
     recipients:
       0x0000000000000000000000000000000000000A70  0.9000%
@@ -153,3 +153,4 @@ Health Check:
 [33m      STALE            10.0 ($20.00) — ($20.00) not reflected in totalAssets (stale cache)[0m
 [33m  updateMarketsBalances needed — ERC20_VAULT_BALANCE cache stale[0m
 [33m  No price feed for 0x00000000000000000000000000000000000000b2 (NOPRICE)[0m
+[33m  WARNING — the balance or decimals of token 0x00000000000000000000000000000000000000b4 (BROKEN) could not be read: it is left out of the ERC20 holdings and their checks[0m
