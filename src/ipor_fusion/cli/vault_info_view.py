@@ -48,6 +48,7 @@ from ipor_fusion.vault_info import (
     IPOR_APP_URL,
     UINT256_MAX,
     _bps_to_percent,
+    _format_high_water_mark,
     _role_accounts_json,
     _unix_to_iso,
     _wad_to_percent,
@@ -285,7 +286,10 @@ def _print_fees(data: VaultData) -> None:
         fees.performance_fee_recipients,
     )
     if hwm := fees.high_water_mark:
-        hwm_line = f"    high-water mark: {hwm.high_water_mark}"
+        rate = _format_high_water_mark(
+            hwm, fees.high_water_mark_scale, data.asset_decimals
+        )
+        hwm_line = f"    high-water mark: {rate} {data.asset_symbol} per share"
         if hwm.last_update > 0:
             hwm_line += f" (updated {_unix_to_iso(hwm.last_update)})"
         else:
