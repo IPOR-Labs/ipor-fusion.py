@@ -60,12 +60,12 @@ from ipor_fusion.vault_data import (
     GET_TOTAL_SUPPLY_CAP,
     fetch_vault_data,
 )
-from ipor_fusion.vault_erc20 import (
-    ERC20_CACHE_TOLERANCE,
-    cache_lags_value,
-)
 from ipor_fusion.vault_erc20 import Erc20Holding as Erc20Holding
 from ipor_fusion.vault_erc20 import Erc20Holdings as Erc20Holdings
+from ipor_fusion.vault_erc20 import (
+    cache_diverges,
+    cache_lags_value,
+)
 
 T = TypeVar("T")
 
@@ -1233,15 +1233,9 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
                 "\n".join(["ERC20 holdings not covered by balance fuses:", *uncovered]),
             )
         )
-    underlying = state.underlying_balance_on_vault
-    non_underlying = erc20.value_in_asset - underlying
     cached = erc20.market_cached_value
     stale_zero = cached > 0 and _erc20_zero_value_known(state, erc20)
-    stale_nonzero = non_underlying > 0 and (
-        cached == 0
-        or abs(non_underlying - cached) / non_underlying > ERC20_CACHE_TOLERANCE
-    )
-    if stale_zero or stale_nonzero:
+    if stale_zero or cache_diverges(erc20, state.underlying_balance_on_vault):
         findings.append(
             Finding(
                 "erc20_cache_stale",

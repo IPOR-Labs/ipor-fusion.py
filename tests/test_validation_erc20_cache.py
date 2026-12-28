@@ -6,9 +6,18 @@ import pytest
 from _validation import holding, validate
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from test_validation import ASSET, ERC20_MARKET, TOKEN, WAD, State, _substrate
+from test_validation import (
+    ASSET,
+    ERC20_MARKET,
+    OTHER,
+    TOKEN,
+    WAD,
+    State,
+    _substrate,
+)
 
 from ipor_fusion import Erc20Holdings
+from ipor_fusion.cli.vault_health import _print_erc20_cache_divergence
 from ipor_fusion.vault_erc20 import _Asset, _erc20_holdings, _Erc20Market, _TokenRead
 
 
@@ -147,3 +156,69 @@ def test_underlying_grant_needs_no_holding() -> None:
     assert "erc20_cache_stale" in {
         f.check for f in validate(state, erc20=erc20).findings
     }
+
+
+_UNDERLYING = 5 * WAD
+_DIRECT = 100 * WAD
+_COMPLETE = {"zero_balance": _TokenRead(OTHER, 18, 0, None)}
+_PARTIAL = {
+    "unread_balance": _TokenRead(OTHER, 18, None, 1.0),
+    "unread_decimals": _TokenRead(OTHER, None, WAD, 1.0),
+    "unpriced": _TokenRead(OTHER, 18, WAD, None),
+}
+
+
+def _holdings_with(other: _TokenRead, cached: int) -> Erc20Holdings:
+    """The underlying, a priced token worth `_DIRECT` and ``other``."""
+    return _erc20_holdings(
+        _Asset(ASSET, 18, 1.0),
+        _Erc20Market(
+            cached,
+            (
+                _TokenRead(ASSET, 18, _UNDERLYING, 1.0),
+                _TokenRead(TOKEN, 18, _DIRECT, 1.0),
+                other,
+            ),
+        ),
+        {},
+    )
+
+
+def _cache_cases() -> list[object]:
+    """``(other read, cached value, warns)``: a complete sum warns on a gap either
+    way, a partial one only when it already exceeds the cache."""
+    cached_values = {
+        "far_below_cache": (150, True, False),
+        "within_tolerance_below_cache": (105, False, False),
+        "within_tolerance_above_cache": (95, False, False),
+        "at_tolerance_above_cache": (90, False, False),
+        "beyond_tolerance_above_cache": (89, True, True),
+        "no_cache": (0, True, True),
+    }
+    return [
+        pytest.param(read, cached * WAD, warns, id=f"{kind}-{name}")
+        for name, (cached, complete, partial) in cached_values.items()
+        for reads, warns in ((_COMPLETE, complete), (_PARTIAL, partial))
+        for kind, read in reads.items()
+    ]
+
+
+@pytest.mark.parametrize("other,cached,warns", _cache_cases())
+def test_a_partial_sum_is_stale_only_above_the_cache(
+    other: _TokenRead, cached: int, warns: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = State(
+        underlying_balance_on_vault=_UNDERLYING,
+        market_substrates={
+            ERC20_MARKET: [_substrate(ASSET), _substrate(TOKEN), _substrate(OTHER)]
+        },
+    )
+    erc20 = _holdings_with(other, cached)
+    checks = {f.check for f in validate(state, erc20=erc20).findings}
+    _print_erc20_cache_divergence(erc20, _UNDERLYING, 18)
+
+    assert ("erc20_cache_stale" in checks) == warns
+    text = capsys.readouterr().out
+    expected = "likely stale cache" if cached == 0 else "significant divergence"
+    assert (expected in text) == warns
+    assert bool(text) == warns

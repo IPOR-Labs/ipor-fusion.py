@@ -12,7 +12,7 @@ from ipor_fusion.validation import (
     VaultValidation,
 )
 from ipor_fusion.vault_data import VaultData
-from ipor_fusion.vault_erc20 import ERC20_CACHE_TOLERANCE
+from ipor_fusion.vault_erc20 import cache_diverges
 from ipor_fusion.vault_info import health_check_lists
 
 
@@ -137,28 +137,16 @@ def _print_reconciliation(data: VaultData, validation: VaultValidation) -> None:
 def _print_erc20_cache_divergence(
     erc20: Erc20Holdings, underlying: int, decimals: int
 ) -> None:
-    cached = erc20.market_cached_value
-    direct = erc20.value_in_asset - underlying
-    if cached <= 0 and direct <= 0:
+    if not cache_diverges(erc20, underlying):
         return
-    cached_fmt = _format_amount(cached, decimals)
-    direct_fmt = _format_amount(direct, decimals)
-    if direct > 0 and cached == 0:
-        click.secho(
-            f"  ERC20_VAULT_BALANCE cached={cached_fmt}, "
-            f"ERC20 direct={direct_fmt} — likely stale cache",
-            fg="yellow",
-        )
-    elif (
-        cached > 0
-        and direct > 0
-        and abs(cached - direct) / direct > ERC20_CACHE_TOLERANCE
-    ):
-        click.secho(
-            f"  ERC20_VAULT_BALANCE cached={cached_fmt}, "
-            f"ERC20 direct={direct_fmt} — significant divergence",
-            fg="yellow",
-        )
+    cached = erc20.market_cached_value
+    verdict = "likely stale cache" if cached == 0 else "significant divergence"
+    click.secho(
+        f"  ERC20_VAULT_BALANCE cached={_format_amount(cached, decimals)}, "
+        f"ERC20 direct={_format_amount(erc20.value_in_asset - underlying, decimals)}"
+        f" — {verdict}",
+        fg="yellow",
+    )
 
 
 def _print_health_check(validation: VaultValidation) -> None:

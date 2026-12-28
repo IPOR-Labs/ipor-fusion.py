@@ -66,6 +66,21 @@ class Erc20Holdings:
     unpriced_tokens: tuple[str, ...] = ()
 
 
+def cache_diverges(erc20: Erc20Holdings, underlying: int) -> bool:
+    """Whether the market's cached value is out of line with the non-underlying
+    tokens read directly. With a held token unread or unpriced their sum is only a
+    lower bound, so only a sum above the cache counts."""
+    direct = erc20.value_in_asset - underlying
+    if direct <= 0:
+        return False
+    partial = bool(erc20.unpriced_tokens) or any(
+        token.balance is None or (token.decimals is None and token.balance != 0)
+        for token in erc20.tokens
+    )
+    gap = direct - erc20.market_cached_value
+    return (gap if partial else abs(gap)) / direct > ERC20_CACHE_TOLERANCE
+
+
 @dataclass(frozen=True)
 class _Asset:
     address: ChecksumAddress
