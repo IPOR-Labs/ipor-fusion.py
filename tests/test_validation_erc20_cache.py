@@ -125,7 +125,7 @@ def test_rounded_underlying_does_not_hide_zero_non_underlying() -> None:
         ),
         {},
     )
-    assert erc20.value_in_asset == WAD
+    assert erc20.value_in_asset == WAD + 1
     assert "erc20_cache_stale" in {
         f.check for f in validate(state, erc20=erc20).findings
     }
@@ -160,7 +160,10 @@ def test_underlying_grant_needs_no_holding() -> None:
 
 _UNDERLYING = 5 * WAD
 _DIRECT = 100 * WAD
-_COMPLETE = {"zero_balance": _TokenRead(OTHER, 18, 0, None)}
+_COMPLETE = {
+    "zero_balance": _TokenRead(OTHER, 18, 0, None),
+    "zero_balance_unread_decimals": _TokenRead(OTHER, None, 0, 1.0),
+}
 _PARTIAL = {
     "unread_balance": _TokenRead(OTHER, 18, None, 1.0),
     "unread_decimals": _TokenRead(OTHER, None, WAD, 1.0),
@@ -215,10 +218,97 @@ def test_a_partial_sum_is_stale_only_above_the_cache(
     )
     erc20 = _holdings_with(other, cached)
     checks = {f.check for f in validate(state, erc20=erc20).findings}
-    _print_erc20_cache_divergence(erc20, _UNDERLYING, 18)
+    _print_erc20_cache_divergence(erc20, ASSET, 18)
 
     assert ("erc20_cache_stale" in checks) == warns
     text = capsys.readouterr().out
     expected = "likely stale cache" if cached == 0 else "significant divergence"
     assert (expected in text) == warns
     assert bool(text) == warns
+
+
+_UNDERLYING_GRANTS = {
+    "granted": _TokenRead(ASSET, 18, _UNDERLYING, 1.0),
+    "not_granted": None,
+    "granted_unpriced": _TokenRead(ASSET, 18, _UNDERLYING, None),
+    "granted_unread_balance": _TokenRead(ASSET, 18, None, 1.0),
+    "granted_unread_decimals": _TokenRead(ASSET, None, _UNDERLYING, 1.0),
+}
+
+
+def _underlying_case(
+    underlying: _TokenRead | None, idle: int, non_underlying: int, cached: int
+) -> tuple[State, Erc20Holdings]:
+    reads = [_TokenRead(TOKEN, 18, non_underlying, 1.0)]
+    substrates = [_substrate(TOKEN)]
+    if underlying is not None:
+        reads.append(underlying)
+        substrates.append(_substrate(ASSET))
+    state = State(
+        underlying_balance_on_vault=idle,
+        market_substrates={ERC20_MARKET: substrates},
+    )
+    erc20 = _erc20_holdings(
+        _Asset(ASSET, 18, 1.0), _Erc20Market(cached, tuple(reads)), {}
+    )
+    return state, erc20
+
+
+def _is_stale(state: State, erc20: Erc20Holdings) -> bool:
+    findings = validate(state, erc20=erc20).findings
+    return "erc20_cache_stale" in {f.check for f in findings}
+
+
+@pytest.mark.parametrize(
+    "cached,warns",
+    [(100, False), (50, True), (150, True)],
+    ids=["cache_equal", "cache_below", "cache_above"],
+)
+@pytest.mark.parametrize("grant", _UNDERLYING_GRANTS)
+def test_the_cache_is_compared_with_the_non_underlying_tokens(
+    grant: str, cached: int, warns: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    read = _UNDERLYING_GRANTS[grant]
+    state, erc20 = _underlying_case(read, _UNDERLYING, _DIRECT, cached * WAD)
+    _print_erc20_cache_divergence(erc20, ASSET, 18)
+
+    assert _is_stale(state, erc20) == warns
+    text = capsys.readouterr().out
+    line = (
+        f"  ERC20_VAULT_BALANCE cached={cached}.0, ERC20 direct=100.0 "
+        "— significant divergence\n"
+    )
+    assert text == (line if warns else "")
+
+
+@pytest.mark.parametrize(
+    "grant", [name for name in _UNDERLYING_GRANTS if name != "not_granted"]
+)
+def test_an_unknown_underlying_does_not_hide_a_zero_non_underlying(grant: str) -> None:
+    state, erc20 = _underlying_case(_UNDERLYING_GRANTS[grant], _UNDERLYING, 0, WAD)
+    assert _is_stale(state, erc20)
+
+
+_NON_UNDERLYING = 100 * WAD
+
+
+@settings(max_examples=200)
+@example(idle=0, cached=0, granted=True, non_underlying=0)
+@example(idle=10**30, cached=0, granted=True, non_underlying=0)
+@example(idle=10**30, cached=0, granted=False, non_underlying=0)
+@example(idle=50 * WAD, cached=_NON_UNDERLYING, granted=False, non_underlying=100)
+@given(
+    idle=st.integers(0, 10**30),
+    # Away from the 10% threshold, on both sides.
+    cached=st.sampled_from([0, 50, 95, 100, 105, 150]).map(lambda n: n * WAD),
+    granted=st.booleans(),
+    non_underlying=st.sampled_from([0, 100]),
+)
+def test_the_verdict_does_not_depend_on_the_idle_underlying(
+    idle: int, cached: int, granted: bool, non_underlying: int
+) -> None:
+    def verdict(balance: int) -> bool:
+        read = _TokenRead(ASSET, 18, balance, 1.0) if granted else None
+        return _is_stale(*_underlying_case(read, balance, non_underlying * WAD, cached))
+
+    assert verdict(idle) == verdict(0)

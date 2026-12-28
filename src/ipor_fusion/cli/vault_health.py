@@ -12,7 +12,7 @@ from ipor_fusion.validation import (
     VaultValidation,
 )
 from ipor_fusion.vault_data import VaultData
-from ipor_fusion.vault_erc20 import cache_diverges
+from ipor_fusion.vault_erc20 import diverging_non_underlying
 from ipor_fusion.vault_info import health_check_lists
 
 
@@ -131,19 +131,20 @@ def _print_reconciliation(data: VaultData, validation: VaultValidation) -> None:
                     fg="yellow",
                 )
 
-    _print_erc20_cache_divergence(erc20, recon.underlying_on_vault, decimals)
+    _print_erc20_cache_divergence(erc20, data.asset, decimals)
 
 
 def _print_erc20_cache_divergence(
-    erc20: Erc20Holdings, underlying: int, decimals: int
+    erc20: Erc20Holdings, asset: str, decimals: int
 ) -> None:
-    if not cache_diverges(erc20, underlying):
+    direct = diverging_non_underlying(erc20, asset)
+    if direct is None:
         return
     cached = erc20.market_cached_value
     verdict = "likely stale cache" if cached == 0 else "significant divergence"
     click.secho(
         f"  ERC20_VAULT_BALANCE cached={_format_amount(cached, decimals)}, "
-        f"ERC20 direct={_format_amount(erc20.value_in_asset - underlying, decimals)}"
+        f"ERC20 direct={_format_amount(direct, decimals)}"
         f" — {verdict}",
         fg="yellow",
     )

@@ -66,19 +66,32 @@ class Erc20Holdings:
     unpriced_tokens: tuple[str, ...] = ()
 
 
-def cache_diverges(erc20: Erc20Holdings, underlying: int) -> bool:
-    """Whether the market's cached value is out of line with the non-underlying
-    tokens read directly. With a held token unread or unpriced their sum is only a
-    lower bound, so only a sum above the cache counts."""
-    direct = erc20.value_in_asset - underlying
-    if direct <= 0:
-        return False
-    partial = bool(erc20.unpriced_tokens) or any(
-        token.balance is None or (token.decimals is None and token.balance != 0)
-        for token in erc20.tokens
+def diverging_non_underlying(erc20: Erc20Holdings, asset: str) -> Amount | None:
+    """The value of the tokens other than the underlying ``asset``, when the
+    market's cached value is out of line with it; ``None`` otherwise.
+
+    The ERC20 balance fuse leaves the underlying out, so it is taken out of
+    ``value_in_asset`` where it is counted there. With another held token unread
+    or unpriced the value is only a lower bound, so only one above the cache
+    counts."""
+    underlying = asset.lower()
+    counted = 0
+    partial = any(
+        not entry.lower().startswith(underlying) for entry in erc20.unpriced_tokens
     )
-    gap = direct - erc20.market_cached_value
-    return (gap if partial else abs(gap)) / direct > ERC20_CACHE_TOLERANCE
+    for token in erc20.tokens:
+        if token.address.lower() != underlying:
+            partial = partial or token.balance is None
+            partial = partial or (token.decimals is None and token.balance != 0)
+        elif None not in (token.balance, token.decimals, token.price_usd):
+            counted += token.balance or 0
+    value = erc20.value_in_asset - counted
+    if value <= 0:
+        return None
+    gap = value - erc20.market_cached_value
+    if (gap if partial else abs(gap)) / value <= ERC20_CACHE_TOLERANCE:
+        return None
+    return Amount(value)
 
 
 @dataclass(frozen=True)
@@ -201,7 +214,13 @@ def _value_tokens(
         if read.price_usd is not None and asset.price_usd:
             token_usd = (read.balance / 10**read.decimals) * read.price_usd
             value_usd += token_usd
-            value_in_asset += int(token_usd / asset.price_usd * 10**asset.decimals)
+            # The underlying is worth its balance: a float round trip would leave
+            # a residue once it is taken out of the sum again.
+            value_in_asset += (
+                read.balance
+                if read.address.lower() == asset.address.lower()
+                else int(token_usd / asset.price_usd * 10**asset.decimals)
+            )
         elif read.balance > 0:
             unpriced.append(f"{read.address} ({_symbol(symbols, read)})")
 
