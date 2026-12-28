@@ -11,10 +11,10 @@ from collections.abc import Sequence
 from types import MemberDescriptorType
 from typing import ClassVar
 
-from eth_abi import encode
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 
+from ipor_fusion.abi_encoding import address_bytes, encode
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.fuse_action import FuseAction
@@ -164,10 +164,7 @@ class StakeFuse(Fuse):
 
 def _substrate_address_bytes(address: ChecksumAddress) -> bytes:
     """The 20 raw bytes of a checksum address, for packing into a substrate."""
-    payload = bytes.fromhex(address.removeprefix("0x"))
-    if len(payload) != 20:
-        raise ValueError(f"not a 20-byte address: {address}")
-    return payload
+    return address_bytes(address)
 
 
 def _encode_address_substrate(tag: int, address: ChecksumAddress, name: str) -> bytes:

@@ -19,12 +19,13 @@ from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
 from web3 import Web3
 from web3.types import Timestamp
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.errors import MorphoApiError
 from ipor_fusion.types import (
     Amount,

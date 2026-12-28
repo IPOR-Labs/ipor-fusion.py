@@ -13,11 +13,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
 from web3 import Web3
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.contract import _encode_calldata
 from ipor_fusion.core.logs import RawLog
 from ipor_fusion.crosschain.logs import log_bytes, log_topics

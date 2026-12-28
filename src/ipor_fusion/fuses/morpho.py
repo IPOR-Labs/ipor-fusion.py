@@ -1,6 +1,6 @@
-from eth_abi import encode
 from eth_typing import ChecksumAddress
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.fuses.base import Fuse, FuseAction
 from ipor_fusion.types import Amount, MorphoBlueMarketId, morpho_market_id_bytes
 
