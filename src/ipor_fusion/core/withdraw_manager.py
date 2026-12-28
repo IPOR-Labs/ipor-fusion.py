@@ -13,6 +13,7 @@ from web3.types import LogReceipt, Timestamp
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.multicall import Multicall3
+from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.types import Amount, Fee, Period, PlasmaVaultAddress, Shares
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,9 @@ class PendingRequestsInfo:
     ``timestamp``, one second before the block that was read. Requests filed
     later, or starting later because of a redemption lock, wait for a next
     call. One whose window ends at that block's timestamp counts as expired: a
-    release in a later second could not serve it."""
+    release in a later second could not serve it. Where the manager applies
+    request caps, a request counts up to its cap: an account that sent its
+    shares away cannot redeem the rest."""
 
     shares: Shares
     timestamp: Timestamp
@@ -45,12 +48,18 @@ class WithdrawRequestInfo:
 
 @dataclass(slots=True)
 class AccountRequest:
-    """On-chain validated withdrawal request for a single account."""
+    """On-chain validated withdrawal request for a single account. ``shares`` is
+    the amount requested; a request cap (`PlasmaVault.get_request_cap`) may let
+    the account redeem less."""
 
     account: ChecksumAddress
     shares: Shares
     end_withdraw_window_timestamp: Timestamp
     can_withdraw: bool
+
+
+def _plasma_vault_address(value: str) -> PlasmaVaultAddress:
+    return PlasmaVaultAddress(Web3.to_checksum_address(value))
 
 
 def _withdraw_request_info_decoder(
@@ -158,6 +167,19 @@ class WithdrawManager(ContractWrapper):
     def get_withdraw_fee(self) -> Call[Fee]:
         return self._view("getWithdrawFee()", output_types=["uint256"], decoder=Fee)
 
+    def get_plasma_vault_address(self) -> Call[PlasmaVaultAddress]:
+        return self._view(
+            "getPlasmaVaultAddress()",
+            output_types=["address"],
+            decoder=_plasma_vault_address,
+        )
+
+    def vault_keeps_request_caps(self) -> Call[bool]:
+        """Whether a request redeems at most `PlasmaVault.get_request_cap`.
+        Reverts on WithdrawManagers from contract sources before 2026-11-19,
+        which apply no cap."""
+        return self._view("vaultKeepsRequestCaps()", output_types=["bool"])
+
     def request_info(self, account: ChecksumAddress) -> Call[WithdrawRequestInfo]:
         return self._view(
             "requestInfo(address)",
@@ -179,7 +201,7 @@ class WithdrawManager(ContractWrapper):
 
         Replays `WithdrawRequestUpdated` from ``from_block``, or from the
         WithdrawManager's creation when None."""
-        _, requests = self._read_active_requests(ctx, from_block)
+        _, _, requests = self._read_active_requests(ctx, from_block)
         return [request for request, _ in requests]
 
     def read_pending_requests_info(
@@ -189,30 +211,48 @@ class WithdrawManager(ContractWrapper):
     ) -> PendingRequestsInfo:
         """The ``shares`` and ``timestamp`` to release the pending requests
         with, valid from the next block on; see `PendingRequestsInfo`."""
-        block_timestamp, requests = self._read_active_requests(ctx, from_block)
+        ctx, block_timestamp, requests = self._read_active_requests(ctx, from_block)
         # The contract needs a timestamp below the releasing block's, and the
         # next block may repeat this block's timestamp.
         release_at = block_timestamp - 1
         # As `_canWithdrawFromRequest`: the start is derived from the current
         # window, and a window longer than the end never releases.
-        total = sum(
-            request.shares
+        covered = [
+            request
             for request, window in requests
             if window <= request.end_withdraw_window_timestamp
             and request.end_withdraw_window_timestamp - window < release_at
-        )
+        ]
         return PendingRequestsInfo(
-            shares=Shares(total),
+            shares=Shares(sum(self._read_redeemable_shares(ctx, covered))),
             timestamp=Timestamp(release_at),
         )
+
+    def _read_redeemable_shares(
+        self, ctx: Web3Context, requests: list[AccountRequest]
+    ) -> list[Shares]:
+        """The shares of each request, up to its cap where the manager applies one."""
+        shares = [request.shares for request in requests]
+        if not requests:
+            return shares
+        batch = Multicall3(ctx).batch()
+        keeps_caps = batch.try_add(self.vault_keeps_request_caps())
+        batch.run()
+        if not keeps_caps.value:
+            return shares
+        vault = PlasmaVault(self.get_plasma_vault_address().call(ctx))
+        caps = Multicall3(ctx).aggregate(
+            [vault.get_request_cap(request.account) for request in requests]
+        )
+        return [min(pair) for pair in zip(shares, caps, strict=True)]
 
     def _read_active_requests(
         self,
         ctx: Web3Context,
         from_block: BlockNumber | None,
-    ) -> tuple[Timestamp, list[tuple[AccountRequest, Period]]]:
-        """The read block's timestamp and every unexpired request with its
-        withdraw window."""
+    ) -> tuple[Web3Context, Timestamp, list[tuple[AccountRequest, Period]]]:
+        """The context pinned to the read block, the block's timestamp and every
+        unexpired request with its withdraw window."""
         block = ctx.get_block("latest" if ctx.default_block == "pending" else None)
         ctx = ctx.at_block(block["number"])
         current_timestamp = block["timestamp"]
@@ -252,7 +292,7 @@ class WithdrawManager(ContractWrapper):
                 )
                 results.append((request, req.withdraw_window_in_seconds))
 
-        return current_timestamp, results
+        return ctx, current_timestamp, results
 
     def _get_withdraw_request_updated_events(
         self,

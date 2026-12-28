@@ -219,6 +219,7 @@ def _event(account: str, amount: int, end_window: int) -> dict:
 
 NOW = 1_000_000
 WINDOW = 86_400
+KEEPS_CAPS = Web3.keccak(text="vaultKeepsRequestCaps()")[:4]
 
 
 def _requests(ctx, requests: list[tuple[int, int, int]]) -> None:
@@ -230,6 +231,8 @@ def _requests(ctx, requests: list[tuple[int, int, int]]) -> None:
     }
 
     def answer(_to: str, data: bytes) -> bytes:
+        if data[:4] == KEEPS_CAPS:  # a manager without request caps
+            raise ContractLogicError("execution reverted")
         account = Web3.to_checksum_address(data[-20:])
         shares, start, window = accounts[account]
         return encode(
@@ -292,6 +295,63 @@ def test_pending_shares_sum(wm, ctx, requests, shares):
     pending = wm.read_pending_requests_info(ctx)
 
     assert pending == PendingRequestsInfo(Shares(shares), Timestamp(NOW - 1))
+
+
+VAULT_OF_MANAGER = Web3.keccak(text="getPlasmaVaultAddress()")[:4]
+REQUEST_CAP = Web3.keccak(text="getRequestCap(address)")[:4]
+VAULT = Web3.to_checksum_address("0x" + "fe" * 20)
+
+
+def _request_caps(ctx, *, keeps: bool | None, caps: list[int]) -> None:
+    """Add request caps to the chain of `_requests`, in its order of accounts;
+    ``keeps=None`` is a manager without the getter, which reverts."""
+    pinned = ctx.at_block.return_value
+    requests = pinned.call.side_effect
+
+    def answer(to: str, data: bytes) -> bytes:
+        if data[:4] == KEEPS_CAPS:
+            if keeps is None:
+                raise ContractLogicError("execution reverted")
+            return encode(["bool"], [keeps])
+        if data[:4] == VAULT_OF_MANAGER:
+            return encode(["address"], [VAULT])
+        if data[:4] == REQUEST_CAP:
+            assert (to, keeps) == (VAULT, True)
+            return encode(["uint256"], [caps[data[-1] - 1]])
+        return requests(to, data)
+
+    pinned.call.side_effect = multicall_aware(answer)
+
+
+@pytest.mark.parametrize(
+    ("keeps", "caps", "shares"),
+    [
+        # The first account sent its shares to the second, which requested them too.
+        (True, [0, 100], 100),
+        (True, [40, 100], 140),
+        # A used-up request leaves its cap behind, above what is still requested.
+        (True, [500, 500], 200),
+        (False, [0, 0], 200),
+        (None, [0, 0], 200),
+    ],
+    ids=["backing-left", "partly-backed", "cap-above-request", "not-kept", "older"],
+)
+def test_pending_shares_stop_at_the_request_cap(wm, ctx, keeps, caps, shares):
+    _requests(ctx, [(100, NOW - 600, WINDOW), (100, NOW - 500, WINDOW)])
+    _request_caps(ctx, keeps=keeps, caps=caps)
+
+    pending = wm.read_pending_requests_info(ctx)
+
+    assert pending.shares == Shares(shares)
+    assert [r.shares for r in wm.read_pending_requests(ctx)] == [100, 100]
+
+
+def test_an_unreadable_request_cap_raises(wm, ctx):
+    _requests(ctx, [(100, NOW - 600, WINDOW)])
+    _request_caps(ctx, keeps=True, caps=[])
+
+    with pytest.raises(IndexError):
+        wm.read_pending_requests_info(ctx)
 
 
 @pytest.mark.parametrize(
@@ -364,7 +424,7 @@ def test_pending_requests_deduplicates_accounts(wm, ctx):
     )
 
     pending = wm.read_pending_requests_info(ctx)
-    assert ctx.call.call_count == 1
+    assert len(decode_aggregate3(ctx.call.call_args_list[0].args[1])) == 1
     assert pending.shares == Shares(300)
 
 

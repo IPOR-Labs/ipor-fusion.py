@@ -417,6 +417,20 @@ class PlasmaVault(ContractWrapper):
             "balanceOf(address)", account, output_types=["uint256"], decoder=Shares
         )
 
+    def get_request_cap(self, account: ChecksumAddress) -> Call[Shares]:
+        """The most of its withdrawal request ``account`` can still redeem: its
+        lowest balance since it filed the request, never above the request. A
+        used-up or expired request leaves its cap behind. Only vaults from
+        contract sources of 2026-11-19 or later have the getter, and only a
+        manager that answers true to
+        `WithdrawManager.vault_keeps_request_caps` applies the cap."""
+        return self._view(
+            "getRequestCap(address)",
+            account,
+            output_types=["uint256"],
+            decoder=Shares,
+        )
+
     def get_total_supply_cap(self) -> Call[Shares]:
         """The maximum total supply, in shares (``2**256 - 1``: uncapped)."""
         return self._view(

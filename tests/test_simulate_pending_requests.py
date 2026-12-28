@@ -14,6 +14,7 @@ from _simulate import assert_all_success
 from addresses import ARBITRUM_USDC
 from eth_abi import encode
 from web3 import Web3
+from web3.exceptions import ContractLogicError
 
 from ipor_fusion import (
     ERC20,
@@ -97,6 +98,8 @@ def _replay(head: int, infos: dict[str, WithdrawRequestInfo]) -> MagicMock:
     """A context that serves the simulated requests at block timestamp ``head``."""
 
     def answer(_to: str, data: bytes) -> bytes:
+        if len(data) == 4:  # vaultKeepsRequestCaps(): this manager predates it
+            raise ContractLogicError("execution reverted")
         info = infos[Web3.to_checksum_address(data[-20:])]
         return encode(
             ["uint256", "uint256", "bool", "uint256"],
