@@ -15,7 +15,7 @@ The rules are in [AGENTS.md](../../AGENTS.md).
   `market_meta_morpho`, `address_lookup`, `address_names`, `address_list`,
   `fuse_whitelist`, `config_show`, `server_info`.
 - Argument types `ChainArg`, `BlockArg`. Clients fill optional integers with `0`;
-  genesis never holds a vault, hence block `0` = latest.
+  genesis never holds a vault, hence block `0` = omitted.
 - The return type becomes `outputSchema`; the docstring keeps only a one-line
   summary, behavioral notes and cost warnings (repeated schema prose drifts).
 

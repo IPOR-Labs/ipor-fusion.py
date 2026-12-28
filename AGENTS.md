@@ -231,7 +231,7 @@ command, MCP tool, JSON document or fee wording.
 - Every CLI command has an MCP tool with the same argument names (`fusion
   changelog` maps to `server_info`, the rest share names). An optional chain or
   block is `None` when omitted; a chain of `0` is refused, a block of `0` reads
-  as latest. Mutating: `vault_add`, `vault_remove`, `config_set_provider`,
+  as omitted. Mutating: `vault_add`, `vault_remove`, `config_set_provider`,
   `config_set_etherscan_key`; the rest are read-only.
 - `vault info`: keep new reads inside a `Multicall3` batch, not per-call round
   trips.

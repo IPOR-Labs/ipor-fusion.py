@@ -189,15 +189,15 @@ def _no_zero_sentinel(
     return check
 
 
-def _zero_block_is_latest(value: int | None) -> int | None:
-    """Read block 0 as the latest block: many clients fill an optional integer
+def _zero_block_is_omitted(value: int | None) -> int | None:
+    """Read block 0 as an omitted one: many clients fill an optional integer
     with 0, and genesis never holds a vault, so 0 has no other useful meaning."""
     return value or None
 
 
 # Shared argument types, so every tool takes chain and block as the CLI does:
 # omitted means auto-detected / latest. A chain of 0 is refused; a block of 0
-# reads as latest.
+# reads as omitted.
 ChainArg = Annotated[
     ChainId | None,
     Field(
@@ -219,7 +219,7 @@ RegistryChainArg = Annotated[
 BlockArg = Annotated[
     int | None,
     Field(description="Block number; 0 or omitted: latest.", ge=0),
-    AfterValidator(_zero_block_is_latest),
+    AfterValidator(_zero_block_is_omitted),
 ]
 
 
