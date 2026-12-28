@@ -633,7 +633,8 @@ def _build_recipient_fees_json(
 def _format_high_water_mark(
     hwm: HighWaterMarkPerformanceFee, scale: int, asset_decimals: int
 ) -> str:
-    return _format_amount(hwm.high_water_mark // scale, asset_decimals)
+    # Six more digits than the asset has, so that a fraction of its unit shows.
+    return _format_amount(hwm.high_water_mark * 10**6 // scale, asset_decimals + 6)
 
 
 def _build_high_water_mark_json(

@@ -2576,13 +2576,16 @@ class TestPrintFees:
             (18, 1, 1_020_000 * 10**12, "1.02"),
             (18, 10**12, 1_020_000 * 10**12, "1.02"),
             (8, 10**12, 100_158_078, "1.00158"),
-            (0, 10**12, 3, "3"),
+            (0, 1, 3, "3.0"),
+            (0, 10**12, 3, "3.5"),
+            (2, 10**12, 102, "1.025"),
         ],
     )
     def test_high_water_mark_reads_in_assets_whatever_the_scale(
         self, capsys, asset_decimals, scale, assets, rate
     ):
-        # The scaled mark carries digits below one asset unit; they are dropped.
+        # The scaled mark carries digits below one asset unit: they show when the
+        # asset has fewer than six decimals.
         stored = assets * scale + scale // 2
         data = _fee_vault_data(
             asset_decimals=asset_decimals,
