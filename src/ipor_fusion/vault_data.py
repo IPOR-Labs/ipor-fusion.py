@@ -197,7 +197,8 @@ class VaultData:
     # with no matching balance fuse, which silently drop positions from
     # totalAssets).
     fuse_markets: dict[FuseAddress, MarketId] | None = None
-    # Substrates registered for each balance-fuse market. Allows the fuse
+    # Substrates registered for each balance-fuse market, and for market 62
+    # (RESERVE_VAULT_BOOST), which has grants and no balance fuse. Allows the fuse
     # tables to report substrate counts per fuse without duplicating reads.
     market_substrates: dict[MarketId, list[bytes]] | None = None
     # The HyperCore market's live state (NAV legs, pending action, perp
@@ -515,7 +516,7 @@ def _fetch_role_accounts(
 class _MarketReads:
     balance_fuses: list[BalanceFuse]
     dependency_graph: dict[MarketId, list[MarketId]]
-    # Only markets with at least one substrate.
+    # Balance-fuse markets and market 62 with at least one substrate.
     market_substrates: dict[MarketId, list[bytes]]
     aave_pools: dict[MarketId, ChecksumAddress]
     comets: dict[MarketId, ChecksumAddress]
@@ -527,8 +528,9 @@ class _MarketReads:
 def _fetch_market_reads(
     ctx: Web3Context, plasma_vault: PlasmaVault, *, with_lending_venues: bool
 ) -> _MarketReads:
-    """Balance fuses, then every market's dependency graph and substrates in
-    one batch, then (optionally) the Aave V3 Pools and Comets behind the markets."""
+    """Balance fuses, then every market's dependency graph and substrates, and
+    those of market 62 (no balance fuse), in one batch, then (optionally) the
+    Aave V3 Pools and Comets behind the markets."""
     balance_fuses = plasma_vault.read_balance_fuses(ctx)
     market_ids = [bf.market_id for bf in balance_fuses]
     venues = list(dict.fromkeys(market_ids))
@@ -540,7 +542,12 @@ def _fetch_market_reads(
     balances = [
         (mid, batch.add(plasma_vault.total_assets_in_market(mid))) for mid in venues
     ]
-    substrate_calls = [plasma_vault.get_market_substrates(mid) for mid in market_ids]
+    substrate_markets = list(market_ids)
+    if IporFusionMarkets.RESERVE_VAULT_BOOST not in substrate_markets:
+        substrate_markets.append(IporFusionMarkets.RESERVE_VAULT_BOOST)
+    substrate_calls = [
+        plasma_vault.get_market_substrates(mid) for mid in substrate_markets
+    ]
     batched_substrates = [batch.try_add(call) for call in substrate_calls]
     try:
         batch.run()
@@ -554,7 +561,9 @@ def _fetch_market_reads(
         balance_fuses=balance_fuses,
         dependency_graph={mid: deps.value for mid, deps in graphs if deps.value},
         market_substrates={
-            mid: subs for mid, subs in zip(market_ids, substrates, strict=True) if subs
+            mid: subs
+            for mid, subs in zip(substrate_markets, substrates, strict=True)
+            if subs
         },
         aave_pools=_fetch_aave_pools(ctx, balance_fuses) if with_lending_venues else {},
         comets=_fetch_comets(ctx, balance_fuses) if with_lending_venues else {},

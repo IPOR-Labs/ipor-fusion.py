@@ -172,7 +172,8 @@ class TestMarketReads:
         reads = _market_reads(CURRENT)
 
         assert reads.substrates_available is True
-        assert set(reads.market_substrates) == {1, 2}
+        # 62 is read without a balance fuse; this fake answers every market.
+        assert set(reads.market_substrates) == {1, 2, 62}
 
     def test_reverting_substrate_read_stays_loud(self):
         responses = {**CURRENT, GET_MARKET_SUBSTRATES: ContractLogicError("boom")}
