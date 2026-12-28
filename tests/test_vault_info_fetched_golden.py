@@ -62,6 +62,7 @@ FEE_ACCOUNT = _addr("feeacc")
 FEE_MANAGER = _addr("feeaa9")
 DAO = _addr("da0")
 WITHDRAW_MANAGER = _addr("3d")
+RESERVE_VAULT = _addr("62")
 MARKET = IporFusionMarkets.ERC4626_0001
 
 # PlasmaVault storage (ERC-7201): the balance fuse per market and the
@@ -96,6 +97,12 @@ def _address(value: str) -> bytes:
     return encode(["address"], [value])
 
 
+# Market 62 has grants and no balance fuse.
+_SUBSTRATES = {
+    MARKET: [_word(TARGET_VAULT)],
+    IporFusionMarkets.RESERVE_VAULT_BOOST: [_word(RESERVE_VAULT)],
+}
+
 Answer = bytes | Callable[[bytes], bytes]
 
 CHAIN: dict[tuple[str, str], Answer] = {
@@ -111,8 +118,8 @@ CHAIN: dict[tuple[str, str], Answer] = {
     (VAULT, "getTotalSupplyCap()"): _uint(10**30),
     (VAULT, "getPriceOracleMiddleware()"): _address(ORACLE),
     (VAULT, "getActiveMarketsInBalanceFuses()"): encode(["uint256[]"], [[MARKET]]),
-    (VAULT, "getMarketSubstrates(uint256)"): encode(
-        ["bytes32[]"], [[_word(TARGET_VAULT)]]
+    (VAULT, "getMarketSubstrates(uint256)"): lambda args: encode(
+        ["bytes32[]"], [_SUBSTRATES.get(decode(["uint256"], args)[0], [])]
     ),
     (VAULT, "getDependencyBalanceGraph(uint256)"): encode(["uint256[]"], [[]]),
     (VAULT, "totalAssetsInMarket(uint256)"): _uint(1_000 * USDC),
@@ -210,6 +217,21 @@ def test_mcp_vault_info_matches_golden():
     cli_document = (GOLDEN / "fetched.cli.json").read_text("utf-8")
     assert text == VaultInfoResponse.model_validate_json(cli_document).model_dump_json(
         indent=2
+    )
+
+
+def test_cli_text_lists_grants_of_a_market_without_balance_fuse():
+    with (
+        patch.object(Web3Context, "from_url", return_value=_ctx()),
+        patch("ipor_fusion.cli.vault_cmd._auto_save_vault", autospec=True),
+    ):
+        result = CliRunner().invoke(
+            cli,
+            ["vault", "info", VAULT, "--chain-id", "1", "--block-number", str(BLOCK)],
+        )
+    assert result.exit_code == 0, result.output
+    assert f"RESERVE_VAULT_BOOST (62):\n    {RESERVE_VAULT.lower()}" in (
+        result.output.replace(RESERVE_VAULT, RESERVE_VAULT.lower())
     )
 
 

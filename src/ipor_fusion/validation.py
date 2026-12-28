@@ -748,7 +748,8 @@ def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding
 
     A refresh expands the graph transitively and reverts with
     ``MarketWithoutBalanceFuse`` on the first market that has none, so every
-    ``execute`` touching a market that reaches it reverts.
+    ``execute`` touching a market that reaches it reverts. Market 62 has no
+    balance fuse and allows no edge, so only the removal is advised for it.
     """
     balance_markets = {bf.market_id for bf in state.balance_fuses}
     sources: dict[MarketId, list[MarketId]] = {}
@@ -764,11 +765,19 @@ def _dependency_without_balance_fuse_findings(state: VaultState) -> list[Finding
             f"but is a dependency of "
             f"{', '.join(format_market_label(m) for m in sorted(sources[dep]))} "
             f"— every balance refresh that reaches it reverts with "
-            f"MarketWithoutBalanceFuse({dep}) — fix: register a balance fuse "
-            f"for market {dep} or remove the edge",
+            f"MarketWithoutBalanceFuse({dep}) — fix: {_balance_edge_fix(dep)}",
         )
         for dep in sorted(sources)
     ]
+
+
+def _balance_edge_fix(market_id: MarketId) -> str:
+    if market_id == IporFusionMarkets.RESERVE_VAULT_BOOST:
+        return (
+            f"remove the edge (market {market_id} only lists the reserve vaults "
+            "to settle: it takes no balance fuse and no dependency edge)"
+        )
+    return f"register a balance fuse for market {market_id} or remove the edge"
 
 
 def _hyperlend_untracked_asset_findings(state: VaultState) -> list[Finding]:

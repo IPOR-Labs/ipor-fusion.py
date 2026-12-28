@@ -343,6 +343,21 @@ class TestRouting:
         assert "dependency of AAVE_V3 (1)" in line
         assert "MarketWithoutBalanceFuse(7)" in line
 
+    def test_an_edge_to_market_62_is_only_to_be_removed(self):
+        # IporFusionMarkets.sol: market 62 has no fuses and allows no edge.
+        lender = IporFusionMarkets.RESERVE_VAULT
+        state = State(
+            total_assets=0,
+            balance_fuses=[BalanceFuse(lender, FUSE)],
+            dependency_graph={lender: [IporFusionMarkets.RESERVE_VAULT_BOOST]},
+        )
+        validation = validate(state)
+        assert _checks(validation) == [("dependency_without_balance_fuse", "critical")]
+        (line,) = validation.criticals
+        assert "dependency of RESERVE_VAULT (61)" in line
+        assert "fix: remove the edge" in line
+        assert "register a balance fuse" not in line
+
     def test_dependency_targets_with_balance_fuses_are_clean(self):
         state = State(
             total_assets=0,
