@@ -6,54 +6,17 @@ import json
 from dataclasses import replace
 
 import pytest
-from eth_utils import to_checksum_address
+from _vault_diff import ASSET, DIFF, OTHER, TX, VAULT, change
 
 from ipor_fusion import (
-    BalanceChange,
-    IporFusionMarkets,
     TransactionBalanceDiff,
     VaultBalanceDiff,
     build_vault_diff_json,
 )
 from ipor_fusion.mcp.models import VaultDiffResponse
-from ipor_fusion.types import (
-    Amount,
-    ChainId,
-    Decimals,
-    MarketId,
-    Timestamp,
-    parse_plasma_vault_address,
-    parse_tx_hash,
-)
+from ipor_fusion.types import Decimals, MarketId
 
-VAULT = parse_plasma_vault_address(to_checksum_address("0x" + "7a" * 20))
-ASSET = to_checksum_address("0x" + "5d" * 20)
-TX, OTHER = (parse_tx_hash(bytes([n]) * 32) for n in (0xAA, 0xEE))
 UNNAMED_MARKET = MarketId(987_654)
-
-
-def _change(before: int, after: int) -> BalanceChange:
-    return BalanceChange(Amount(before), Amount(after))
-
-
-DIFF = VaultBalanceDiff(
-    vault=VAULT,
-    chain_id=ChainId(8453),
-    from_block=1_000,
-    to_block=1_005,
-    from_block_timestamp=Timestamp(1_700_000_000),
-    to_block_timestamp=Timestamp(1_700_000_010),
-    asset=ASSET,
-    asset_symbol="USDC",
-    asset_decimals=Decimals(6),
-    markets={
-        IporFusionMarkets.MORPHO: _change(0, 2_500_000),
-        IporFusionMarkets.AAVE_V3: _change(7_000_000, 7_000_000),
-    },
-    underlying_balance_on_vault=_change(4_000_000, 1_500_000),
-    rewards_manager_balance=_change(300_000, 100_000),
-    total_assets=_change(11_000_000, 11_000_000),
-)
 
 
 def test_the_document_of_a_block_range():
@@ -146,7 +109,7 @@ def test_unreadable_rewards_are_null():
 
 
 def test_a_market_without_a_name_is_labeled_by_its_id():
-    diff = replace(DIFF, markets={UNNAMED_MARKET: _change(0, 0)})
+    diff = replace(DIFF, markets={UNNAMED_MARKET: change(0, 0)})
     (market,) = build_vault_diff_json(diff, "base")["markets"]
     assert (market["market"], market["market_id"]) == ("987654", UNNAMED_MARKET)
 
@@ -175,7 +138,7 @@ def test_a_fall_is_formatted_as_its_size_with_a_minus(
     fall: int, decimals: int, formatted: str
 ):
     diff = replace(
-        DIFF, asset_decimals=Decimals(decimals), total_assets=_change(fall, 0)
+        DIFF, asset_decimals=Decimals(decimals), total_assets=change(fall, 0)
     )
     delta = build_vault_diff_json(diff, "base")["total_assets"]["delta"]
     assert delta == {"raw": -fall, "formatted": formatted}

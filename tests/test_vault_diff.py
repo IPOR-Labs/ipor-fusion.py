@@ -8,13 +8,13 @@ from dataclasses import dataclass, field
 
 import pytest
 from _fake_rpc import BLOCK_HASH, FakeRpc
+from _vault_diff import change
 from _wire import URL
 from eth_abi import decode, encode
 from eth_typing import HexStr
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
-    BalanceChange,
     BlockNotCanonicalError,
     ContractNotFoundError,
     IporFusionMarkets,
@@ -35,7 +35,6 @@ from ipor_fusion.errors import (
     TransactionNotFoundError,
 )
 from ipor_fusion.types import (
-    Amount,
     ChainId,
     Decimals,
     Timestamp,
@@ -206,10 +205,6 @@ def _diff(before: _State, after: _State) -> VaultBalanceDiff:
     return fetch_vault_balance_diff(_ctx(chain), VAULT, from_block=FROM, to_block=TO)
 
 
-def _change(before: int, after: int) -> BalanceChange:
-    return BalanceChange(Amount(before), Amount(after))
-
-
 def test_a_move_between_markets():
     diff = _diff(
         _State({AAVE: 700, MORPHO: 200}, [AAVE, MORPHO], idle=100, total_assets=1_000),
@@ -225,12 +220,12 @@ def test_a_move_between_markets():
         asset=to_checksum_address(ASSET),
         asset_symbol="USDC",
         asset_decimals=Decimals(6),
-        markets={AAVE: _change(700, 100), MORPHO: _change(200, 805)},
-        underlying_balance_on_vault=_change(100, 100),
-        rewards_manager_balance=_change(0, 0),
-        total_assets=_change(1_000, 1_005),
+        markets={AAVE: change(700, 100), MORPHO: change(200, 805)},
+        underlying_balance_on_vault=change(100, 100),
+        rewards_manager_balance=change(0, 0),
+        total_assets=change(1_000, 1_005),
     )
-    assert [change.delta for change in diff.markets.values()] == [-600, 605]
+    assert [market.delta for market in diff.markets.values()] == [-600, 605]
 
 
 def test_idle_underlying_supplied_to_a_market_is_not_a_gain():
@@ -250,7 +245,7 @@ def test_total_assets_are_the_vaults_answer_and_not_a_sum():
         _State({AAVE: 500}, [AAVE], idle=100, total_assets=590),
         _State({AAVE: 520}, [AAVE], idle=100, total_assets=607),
     )
-    assert diff.total_assets == _change(590, 607)
+    assert diff.total_assets == change(590, 607)
 
 
 def test_markets_added_and_removed_in_the_range_are_read_at_both_blocks():
@@ -259,9 +254,9 @@ def test_markets_added_and_removed_in_the_range_are_read_at_both_blocks():
         _State({AAVE: 5, MORPHO: 1, ERC4626: 9}, [AAVE, ERC4626]),
     )
     assert diff.markets == {
-        AAVE: _change(5, 5),
-        MORPHO: _change(7, 1),
-        ERC4626: _change(0, 9),
+        AAVE: change(5, 5),
+        MORPHO: change(7, 1),
+        ERC4626: change(0, 9),
     }
 
 
@@ -273,7 +268,7 @@ def test_rewards_of_a_manager_set_in_the_range(getter: str):
         _State({}, [], manager_getter=getter),
         _State({}, [], manager=MANAGER, manager_getter=getter, rewards=40),
     )
-    assert diff.rewards_manager_balance == _change(0, 40)
+    assert diff.rewards_manager_balance == change(0, 40)
 
 
 def test_rewards_of_a_manager_at_both_blocks():
@@ -281,7 +276,7 @@ def test_rewards_of_a_manager_at_both_blocks():
         _State({}, [], manager=MANAGER, rewards=40),
         _State({}, [], manager=MANAGER, rewards=25),
     )
-    assert diff.rewards_manager_balance == _change(40, 25)
+    assert diff.rewards_manager_balance == change(40, 25)
 
 
 @pytest.mark.parametrize(
@@ -327,7 +322,7 @@ def test_genesis_and_adjacent_blocks_are_a_range(start: int, end: int):
     chain = _Chain({start: _State({AAVE: 5}, [AAVE]), end: _State({AAVE: 8}, [AAVE])})
     diff = fetch_vault_balance_diff(_ctx(chain), VAULT, from_block=start, to_block=end)
     assert (diff.from_block, diff.to_block) == (start, end)
-    assert diff.markets == {AAVE: _change(5, 8)}
+    assert diff.markets == {AAVE: change(5, 8)}
 
 
 @pytest.mark.parametrize(("start", "end"), [(5, 5), (6, 5), (-1, 5)])
@@ -365,7 +360,7 @@ def test_a_transaction_is_diffed_over_its_block():
     assert result.diff == fetch_vault_balance_diff(
         ctx, VAULT, from_block=TO - 1, to_block=TO
     )
-    assert result.diff.markets == {AAVE: _change(5, 8)}
+    assert result.diff.markets == {AAVE: change(5, 8)}
     assert result.other_transactions == ()
 
 
