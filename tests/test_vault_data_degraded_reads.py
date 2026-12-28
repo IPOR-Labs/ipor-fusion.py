@@ -234,12 +234,15 @@ def test_a_failed_optional_read_is_named_and_the_read_goes_on(read, kind):
     data = fetch_vault_data(_ctx(_FailingRpc(kind, **failure)), VAULT, block=BLOCK)
 
     assert name in data.failed_reads
-    warnings = [
-        finding.message
-        for finding in validate_vault_state(data).findings
-        if finding.check == "incomplete_read"
-    ]
-    assert len(warnings) == len(data.failed_reads)
+    validation = validate_vault_state(data)
+    incomplete = [f for f in validation.findings if f.check == "incomplete_read"]
+    assert len(incomplete) == len(data.failed_reads)
+    assert {f.severity for f in incomplete} == {"warning"}
+    what, _, detail = name.partition(": ")
+    label = f"{what} ({detail})" if detail else what
+    named = [f for f in incomplete if f" {label} could not be read: " in f.message]
+    assert len(named) == 1
+    assert validation.verdict == "warning"
     VaultInfoResponse.model_validate(build_vault_info_json(data))
 
 

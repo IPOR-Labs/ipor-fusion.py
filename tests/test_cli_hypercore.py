@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from _validation import validate
 from eth_utils import to_checksum_address
 from test_mcp_hypercore import BOUND, FUSE, PENDING, REWARDS_MANAGER, _state
@@ -160,8 +161,10 @@ def test_fetch_only_on_hyperevm_with_a_hypercore_balance_fuse(read_state):
     [
         ValueError("unsupported HIP-3 perp dex bitmap 0x4"),
         ContractRevertError("HyperCorePrecompileFailed(0x809)"),
+        requests.Timeout("no answer"),
+        requests.ConnectionError("no answer"),
     ],
-    ids=["value-error", "precompile-revert"],
+    ids=["value-error", "precompile-revert", "timeout", "connection-error"],
 )
 @patch("ipor_fusion.vault_data.read_hypercore_vault_state", autospec=True)
 def test_an_unreadable_state_is_a_failed_read(read_state, error):
