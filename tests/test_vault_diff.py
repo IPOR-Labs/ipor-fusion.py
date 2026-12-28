@@ -29,6 +29,7 @@ from ipor_fusion import (
 )
 from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.errors import (
+    BlockNotFoundError,
     ContractRevertError,
     RpcResponseError,
     TransactionNotFoundError,
@@ -37,6 +38,7 @@ from ipor_fusion.types import (
     Amount,
     ChainId,
     Decimals,
+    Timestamp,
     TxHash,
     parse_plasma_vault_address,
     parse_tx_hash,
@@ -72,6 +74,7 @@ class _State:
     rewards: int | None = None
     deployed: bool = True
     access_getter: str = "getAccessManagerAddress()"
+    symbol_getter: str = "symbol()"
 
     def answer(self, to: str, data: bytes) -> bytes:
         answers = {
@@ -81,6 +84,7 @@ class _State:
             (VAULT, "getActiveMarketsInBalanceFuses()"): ("uint256[]", self.active),
             (VAULT, self.manager_getter): ("address", self.manager),
             (ASSET, "decimals()"): ("uint256", 6),
+            (ASSET, self.symbol_getter): ("string", "USDC"),
         }
         if self.rewards is not None:
             answers[MANAGER, "balanceOf()"] = ("uint256", self.rewards)
@@ -109,7 +113,9 @@ class _Chain(RpcClient):
     ``mined`` holds the block of each transaction with a receipt, and
     ``vault_logs`` the transaction of each log the vault emitted in a block.
     ``log_answer`` replaces the logs ``eth_getLogs`` answers, or is raised
-    instead, and ``block_missing`` makes every block query answer that there is none."""
+    instead, ``block_missing`` makes every block query after ``eth_getLogs``
+    answer that there is none, and ``unknown_block`` makes every query of that
+    block do so. A block's timestamp is twice its number."""
 
     states: Mapping[int, _State]
     node_chain_id: int = 1
@@ -118,6 +124,7 @@ class _Chain(RpcClient):
     vault_logs: Mapping[int, list[TxHash]] = field(default_factory=dict)
     receipt_block_hash: str = BLOCK_HASH
     block_missing: bool = False
+    unknown_block: int | None = None
     log_answer: list[dict[str, object]] | RpcResponseError | None = None
 
     def __post_init__(self) -> None:
@@ -126,7 +133,7 @@ class _Chain(RpcClient):
             block: FakeRpc(
                 chain_id=self.node_chain_id,
                 block=block,
-                timestamp=0,
+                timestamp=2 * block,
                 handler=state.answer,
             )
             for block, state in self.states.items()
@@ -140,10 +147,12 @@ class _Chain(RpcClient):
             return self._receipt(str(params[0]))
         if method == "eth_getLogs":
             return self._logs(params[0])
-        if method == "eth_getBlockByNumber" and self.block_missing:
-            return None
         if method == "eth_getBlockByNumber":
-            return self._nodes[int(str(params[0]), 16)].request(method, params)
+            block = int(str(params[0]), 16)
+            missing = self.block_missing and "eth_getLogs" in self.requests
+            if missing or block == self.unknown_block:
+                return None
+            return self._nodes[block].request(method, params)
         block = int(str(params[2 if method == "eth_getStorageAt" else 1]), 16)
         if method == "eth_getCode" and not self.states[block].deployed:
             return "0x"
@@ -211,7 +220,10 @@ def test_a_move_between_markets():
         chain_id=ChainId(1),
         from_block=FROM,
         to_block=TO,
+        from_block_timestamp=Timestamp(2 * FROM),
+        to_block_timestamp=Timestamp(2 * TO),
         asset=to_checksum_address(ASSET),
+        asset_symbol="USDC",
         asset_decimals=Decimals(6),
         markets={AAVE: _change(700, 100), MORPHO: _change(200, 805)},
         underlying_balance_on_vault=_change(100, 100),
@@ -286,9 +298,22 @@ def test_rewards_unreadable_at_one_block_are_none(unreadable: _State):
     assert _diff(readable, unreadable).rewards_manager_balance is None
 
 
+def test_an_unreadable_asset_symbol_is_a_question_mark():
+    state = _State({AAVE: 5}, [AAVE], symbol_getter="noSuchGetter()")
+    assert _diff(state, state).asset_symbol == "?"
+
+
 def test_a_vault_not_deployed_at_from_block_is_an_error():
     with pytest.raises(ContractNotFoundError, match=f"at block {FROM}"):
         _diff(_State({}, [], deployed=False), _State({AAVE: 5}, [AAVE]))
+
+
+@pytest.mark.parametrize("unknown", [FROM, TO])
+def test_a_block_the_node_does_not_have_is_an_error(unknown: int):
+    state = _State({AAVE: 5}, [AAVE])
+    chain = _Chain({FROM: state, TO: state}, unknown_block=unknown)
+    with pytest.raises(BlockNotFoundError, match=hex(unknown)):
+        fetch_vault_balance_diff(_ctx(chain), VAULT, from_block=FROM, to_block=TO)
 
 
 def test_another_contract_at_the_address_is_an_error():

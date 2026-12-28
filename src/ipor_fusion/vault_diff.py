@@ -25,9 +25,11 @@ from ipor_fusion.types import (
     Decimals,
     MarketId,
     PlasmaVaultAddress,
+    Timestamp,
     TxHash,
     parse_tx_hash,
 )
+from ipor_fusion.vault_data import resolve_token_symbol
 from ipor_fusion.vault_reads import (
     _add_rewards_manager_read,
     _rewards_manager_address,
@@ -69,7 +71,11 @@ class VaultBalanceDiff:
     chain_id: ChainId
     from_block: int
     to_block: int
+    from_block_timestamp: Timestamp
+    to_block_timestamp: Timestamp
     asset: ChecksumAddress
+    # "?" when it could not be read.
+    asset_symbol: str
     asset_decimals: Decimals
     # Every market with a balance fuse at either block, unchanged ones included.
     markets: dict[MarketId, BalanceChange]
@@ -158,8 +164,10 @@ def fetch_vault_balance_diff(
 
     Raises ``ValueError`` unless ``0 <= from_block < to_block``,
     `ContractNotFoundError` when the vault is not deployed at ``from_block``,
-    `NotPlasmaVaultError` when the address holds another contract and
-    `UnsupportedChainError` on a chain the tooling is not validated on.
+    `NotPlasmaVaultError` when the address holds another contract,
+    `UnsupportedChainError` on a chain the tooling is not validated on, and
+    `BlockNotFoundError` or the provider's own error when the node does not have
+    one of the blocks.
     """
     if not 0 <= from_block < to_block:
         raise ValueError(
@@ -172,8 +180,10 @@ def fetch_vault_balance_diff(
     resolve_access_manager(start, vault)
     plasma_vault = PlasmaVault(vault)
     asset = ERC20(plasma_vault.underlying_asset_address().call(start))
-    with ThreadPoolExecutor(len(contexts)) as pool:
+    with ThreadPoolExecutor() as pool:
         decimals = pool.submit(asset.decimals().call, start)
+        symbol = pool.submit(resolve_token_symbol, start, asset.address)
+        timestamps = pool.map(lambda pinned: pinned.get_block()["timestamp"], contexts)
         fuses = list(pool.map(plasma_vault.read_balance_fuses, contexts))
         # The union, read at both blocks: a market whose balance fuse was added
         # or removed in between still has a stored balance at the other block.
@@ -184,6 +194,7 @@ def fetch_vault_balance_diff(
             lambda pinned: _read_balances(pinned, plasma_vault, asset, market_ids),
             contexts,
         )
+        from_timestamp, to_timestamp = timestamps
     rewards_before = before.rewards_manager_balance
     rewards_after = after.rewards_manager_balance
     return VaultBalanceDiff(
@@ -191,7 +202,10 @@ def fetch_vault_balance_diff(
         chain_id=ctx.chain_id,
         from_block=from_block,
         to_block=to_block,
+        from_block_timestamp=from_timestamp,
+        to_block_timestamp=to_timestamp,
         asset=asset.address,
+        asset_symbol=symbol.result() or "?",
         asset_decimals=decimals.result(),
         markets={
             mid: BalanceChange(before.markets[mid], after.markets[mid])
