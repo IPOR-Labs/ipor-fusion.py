@@ -1306,7 +1306,7 @@ def _format_amount(raw: int, decimals: int) -> str:
     """A raw amount with thousands separators and at most six decimals."""
     if decimals == 0:
         return f"{raw:,}"
-    integer_part = raw // (10**decimals)
-    fractional_part = raw % (10**decimals)
+    integer_part, fractional_part = divmod(abs(raw), 10**decimals)
     frac_str = str(fractional_part).zfill(decimals)[:6].rstrip("0") or "0"
-    return f"{integer_part:,}.{frac_str}"
+    sign = "-" if raw < 0 else ""
+    return f"{sign}{integer_part:,}.{frac_str}"
