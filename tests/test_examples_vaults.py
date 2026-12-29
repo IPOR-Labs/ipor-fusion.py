@@ -658,7 +658,7 @@ class TestTimelockedBootstrapBase(_ExampleOfflineChecks):
                 grant.delay,
             )
 
-    def test_every_grant_goes_out_without_a_delay(self) -> None:
+    def test_no_grant_needs_scheduling(self) -> None:
         # Replay the grants over the clone's initial state: each sender must
         # hold the role's admin role with no delay when it sends the grant, or
         # the grant has to be scheduled and the bootstrap stalls. A re-grant
