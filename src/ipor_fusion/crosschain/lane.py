@@ -29,13 +29,20 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from eth_abi import decode
 from eth_typing import ChecksumAddress
 
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.block_witness import (
+    BLOCK_NUMBER_CHAINS,
+    BLOCK_TIME_CHAINS,
+    BlockWitness,
+    WitnessLog,
+    witness_log,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.logs import RawLog
@@ -88,11 +95,46 @@ _MOVING_BLOCK_TAGS = frozenset({"latest", "safe", "finalized"})
 _NO_MARGIN = Period(0)
 
 
+def _witnessed_hub(
+    hub: Web3Context,
+) -> tuple[Web3Context, int | None, WitnessLog | None]:
+    """``hub`` pinned as `CrosschainLane.read_hub_state` reads it, the number of
+    that block when known without a request of its own, and the log of its
+    batches."""
+    block = hub.default_block
+    number: int | None = block if isinstance(block, int) else None
+    timestamp: int | None = None
+    if block in _MOVING_BLOCK_TAGS:
+        header = hub.rpc.get_block(block)
+        number = header["number"]
+        if hub.chain_id in BLOCK_TIME_CHAINS:
+            timestamp = header["timestamp"]
+        hub = hub.at_block(number)
+    log = None
+    if hub.chain_id in BLOCK_NUMBER_CHAINS:
+        # Without a number the answer itself is what gets reported.
+        log = WitnessLog("number", number or 0, number or 0)
+    elif number is not None and timestamp is not None:
+        log = witness_log(hub.chain_id, number, timestamp)
+    if log and isinstance(hub, Web3Context):
+        hub = hub.at_block(hub.default_block)
+        witness_batches(hub, log)
+    return hub, number, log
+
+
 @dataclass(frozen=True, slots=True)
 class LaneHubState:
     """The lane's executor buckets and counters on the hub, read at one block
-    (`CrosschainLane.read_hub_state`). Each field is the lane method of the
-    same name; ``dispatcher_ready`` is ``is_dispatcher_ready``."""
+    (`CrosschainLane.read_hub_state`). Each field up to
+    ``pending_transfer_count`` is the lane method of the same name;
+    ``dispatcher_ready`` is ``is_dispatcher_ready``.
+
+    ``block_number`` is the block the batch ran in. Where the node did not say,
+    it is the number asked for; None where neither is known (a hash or
+    ``pending``), and on Arbitrum and Robinhood when the batch was answered at
+    another time, which names no block. ``block_witness`` compares the answer
+    with the block asked for; None where there was nothing to compare with.
+    Neither takes part in equality."""
 
     settled_remote_balance: Amount
     outbound_in_flight: Amount
@@ -105,6 +147,8 @@ class LaneHubState:
     remote_state_version: int
     has_active_command: bool
     pending_transfer_count: int
+    block_number: int | None = field(default=None, compare=False)
+    block_witness: BlockWitness | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,9 +310,7 @@ class CrosschainLane(ABC):
         Multicall3 falls back to one call per read: a ``latest``, ``safe`` or
         ``finalized`` default block is resolved to its number once; a number or
         hash is used as is (and ``pending`` too, which names no block)."""
-        hub = self.hub_ctx
-        if hub.default_block in _MOVING_BLOCK_TAGS:
-            hub = hub.at_block(hub.rpc.get_block(hub.default_block)["number"])
+        hub, number, log = _witnessed_hub(self.hub_ctx)
         batch = Multicall3(hub).batch()
         settled_remote_balance = batch.add(self.settled_remote_balance())
         outbound_in_flight = batch.add(self.outbound_in_flight())
@@ -283,7 +325,15 @@ class CrosschainLane(ABC):
         has_active_command = batch.add(self.has_active_command())
         pending_transfer_count = batch.add(self.pending_transfer_count())
         batch.run()
+        witness = log.report() if log else None
+        block_number = number
+        if witness and witness.measure == "number" and witness.lowest is not None:
+            block_number = witness.lowest
+        elif witness and witness.status == "differs":
+            block_number = None
         return LaneHubState(
+            block_number=block_number,
+            block_witness=witness if number is not None else None,
             settled_remote_balance=settled_remote_balance.value,
             outbound_in_flight=outbound_in_flight.value,
             idle_ledger=idle_ledger.value,
