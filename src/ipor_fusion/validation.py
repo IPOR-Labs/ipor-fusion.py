@@ -16,7 +16,12 @@ from typing import Protocol, TypeVar, runtime_checkable
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.block_witness import (
+    BlockWitness,
+    inconsistent_block_message,
+    witness_log,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.plasma_vault import BalanceFuse
 from ipor_fusion.dependency_graph import (
     erc20_balance_tracks_non_underlying,
@@ -360,10 +365,16 @@ def validate_vault(
     whitelist: FuseWhitelistCheck | None = None
     whitelist_error: str | None = None
     if fuse_whitelist:
+        log = witness_log(data.chain_id, data.block_number, data.block_timestamp)
+        pinned = ctx.at_block(data.block_number)
+        witness_batches(pinned, log)
         try:
-            whitelist = read_vault_fuse_whitelist(ctx.at_block(data.block_number), data)
+            whitelist = read_vault_fuse_whitelist(pinned, data)
         except FUSE_WHITELIST_READ_ERRORS as exc:
             whitelist_error = type(exc).__name__
+        fetched = getattr(data, "block_witness", None)
+        if log and isinstance(fetched, BlockWitness):
+            data = replace(data, block_witness=fetched.merge(log.report()))
     validation = validate_vault_state(data, fuse_whitelist=whitelist)
     if whitelist_error is None:
         return validation
@@ -409,6 +420,7 @@ def validate_vault_state(
     (from `read_vault_fuse_whitelist`) adds the ``fuse_whitelist`` check."""
     reconciliation = _reconcile(state)
     findings = [
+        *_inconsistent_block_findings(state),
         *_unimplemented_getter_findings(state),
         *_rewards_manager_findings(state),
         *_orphan_fuse_findings(state),
@@ -442,6 +454,26 @@ def validate_vault_state(
         erc20=state.erc20,
         lending_health=state.lending_health,
     )
+
+
+@runtime_checkable
+class _WitnessedSnapshot(Protocol):
+    """A snapshot that says which blocks its batched reads ran in (`VaultData`
+    does); `VaultState` itself does not require it."""
+
+    @property
+    def block_witness(self) -> BlockWitness | None: ...
+
+
+def _inconsistent_block_findings(state: VaultState) -> list[Finding]:
+    if not isinstance(state, _WitnessedSnapshot):
+        return []
+    witness = state.block_witness
+    if witness is None or witness.status != "differs":
+        return []
+    return [
+        Finding("inconsistent_block", "warning", inconsistent_block_message(witness))
+    ]
 
 
 def _reconcile(state: VaultState) -> Reconciliation:

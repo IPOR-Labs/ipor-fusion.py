@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TypeVar
 
@@ -21,7 +21,12 @@ from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
 from ipor_fusion.chains import ensure_supported_chain
 from ipor_fusion.core.access import AccessManager, RoleAccount, role_account_sort_key
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.block_witness import (
+    BLOCK_TIME_CHAINS,
+    BlockWitness,
+    witness_log,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.contract import MAX_DECIMALS, Call
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import BatchValue, Multicall3
@@ -218,6 +223,9 @@ class VaultData:
     # "withdraw_manager", "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
     # "shares_to_release", "last_release_funds_timestamp"); validation warns on each.
     failed_reads: list[str] = field(default_factory=list)
+    # Which blocks the Multicall3 batches ran in, against the block asked for;
+    # validation warns when one differs. None for a hand-built snapshot.
+    block_witness: BlockWitness | None = None
     # totalAssetsInMarket of every balance-fuse market, once per market, in
     # balance-fuse order.
     market_balances: dict[MarketId, Amount] = field(default_factory=dict)
@@ -670,6 +678,8 @@ def fetch_vault_data(
     to its number), else the latest block, resolved once up front. Every read, log scans included, runs on a copy of ``ctx`` pinned
     to that block (`Web3Context.at_block`); ``ctx`` itself is not modified.
     The chain is ``ctx.chain_id``.
+    A node can answer a pinned read from another block all the same:
+    `VaultData.block_witness` says which blocks the Multicall3 batches ran in.
 
     ``lending=False`` skips lending health, the Morpho / Aave position
     breakdowns, their token prices and the unpriceable-token check.
@@ -694,7 +704,12 @@ def fetch_vault_data(
         resolved_block, head_timestamp = _latest_head(ctx)
     else:
         resolved_block = block
+    # The witness compares the header's time there, so it is read first.
+    if head_timestamp is None and ctx.chain_id in BLOCK_TIME_CHAINS:
+        head_timestamp = _block_timestamp(ctx, resolved_block, None)
+    witness = witness_log(ctx.chain_id, resolved_block, head_timestamp or 0)
     ctx = ctx.at_block(resolved_block)
+    witness_batches(ctx, witness)
     plasma_vault = PlasmaVault(vault)
     with ThreadPoolExecutor() as pool:
         # Independent pipelines, each a short chain of batched reads; none of
@@ -735,7 +750,7 @@ def fetch_vault_data(
         )
         if not markets.substrates_available:
             vault_reads.unimplemented_getters.append(GET_MARKET_SUBSTRATES)
-        return _snapshot(
+        data = _snapshot(
             vault,
             _BlockRef(ctx.chain_id, resolved_block, is_latest, f_timestamp.result()),
             vault_reads,
@@ -749,6 +764,7 @@ def fetch_vault_data(
             stored_markets_total=f_stored_total.result(),
             failed=sorted(failed),
         )
+    return replace(data, block_witness=witness.report() if witness else None)
 
 
 @dataclass(frozen=True)

@@ -775,6 +775,25 @@ Read-only aggregators over positions and health, no fuses involved:
 | `fetch_vault_lending_health` | Health factor per lending market a vault is in (Morpho, Aave V3/V4, Euler V2, Compound V3; any other market that can borrow is listed as unreadable) |
 | `build_oracle_mapping` | How the vault prices every configured asset |
 
+### Reading at one block
+
+`fetch_vault_data`, `validate_vault` (so `fusion vault info`, `vault validate` and the
+MCP tools on them) and `preflight_execute` pin their reads to one block. A node can
+still answer such a read from the state of another block, without an error. Each
+Multicall3 batch of these reads therefore also reads the block it ran in, at no extra
+request, and `VaultData.block_witness` keeps the lowest and highest answer. When one
+differs from the block asked for, validation and preflight warn
+(`inconsistent_block`): the figures may mix the state of several blocks. On HyperEVM a
+consistent read of a recent block needs a node that keeps historical state; with a node
+that does not, nearly every HyperEVM vault gets this warning.
+
+On Arbitrum and Robinhood `block.number` is the parent chain's, so the block's timestamp
+is compared, and blocks of the same second cannot be told apart. `block_witness.status`
+is `"not_checked"` where no batch answered for itself, as before Multicall3 was deployed.
+Not covered: `eth_getCode`, `eth_getStorageAt`, log scans, reads outside a batch
+(including a failed sub-call run again on its own), HyperCore precompiles and
+`eth_simulateV1`.
+
 ### Supported networks
 
 The on-chain vault tooling (`fusion vault info`, `role-accounts`, `oracle-mapping`) is
