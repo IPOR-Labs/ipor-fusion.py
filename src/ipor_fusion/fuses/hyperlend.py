@@ -51,7 +51,7 @@ redemption reverts. Hyperlend enables collateral on the first supply from a
 zero balance, so keep a base-asset buffer unflagged (``supply``, then
 ``disable_collateral``, in one ``execute``).
 
-Status: preview, not production. The contracts behind it are under active development, the SDK follows only the official contracts (the family is not deployed yet), and interfaces may change or be removed between minor versions, with no backward compatibility; see ``ipor_fusion.about.PREVIEW_FEATURES``.
+Status: preview, not production. The contracts behind it are under active development, the SDK follows only the official contracts (the family is whitelisted on HyperEVM), and interfaces may change or be removed between minor versions, with no backward compatibility; see ``ipor_fusion.about.PREVIEW_FEATURES``.
 """
 
 from __future__ import annotations
