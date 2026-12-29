@@ -47,7 +47,8 @@ WAD_DECIMALS = 18
 
 class AggregatorDetailJson(TypedDict):
     """One aggregator-compatible feed read: raw values, timestamps with their
-    ISO-8601 UTC twins (null for a synthetic epoch 0); every key is null when
+    ISO-8601 UTC twins (null for a synthetic epoch 0 or a time past the year
+    9999); every key is null when
     the round could not be read, ``description`` when the feed lacks it."""
 
     description: str | None
@@ -347,11 +348,16 @@ def _utc_twin(epoch: int | None) -> str | None:
 
     Null for a missing round (``None`` in) and for epoch 0: wrapper/composed
     feeds return synthetic zero timestamps, and rendering 1970-01-01 would
-    manufacture a staleness illusion — the raw int keeps full fidelity.
+    manufacture a staleness illusion — the raw int keeps full fidelity. Null
+    too for a time no datetime holds: the feed chooses the uint256.
     """
     if not epoch:
         return None
-    return datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        moment = datetime.fromtimestamp(epoch, tz=UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _aggregator_detail(
