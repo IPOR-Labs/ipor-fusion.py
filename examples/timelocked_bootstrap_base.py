@@ -131,8 +131,9 @@ DOCS_RECOMMENDED_DELAYS: Mapping[Roles, Period] = {
 #               (ipor.io/docs -> build-on-fusion -> atomists ->
 #               vault-configuration-step-by-step -> access-management,
 #               "Strict Key Separation").
-#   GUARDIAN -- cancels scheduled operations and pauses the vault. It must not
-#               share a key with the roles whose operations it cancels.
+#   GUARDIAN -- cancels scheduled operations, except role changes such as
+#               grantRole, and pauses the vault. It must not share a key with
+#               the roles whose operations it cancels.
 #   ALPHA    -- the online operator; drives execute() within what the slow
 #               roles allow. Collapsing it into a governance role means a
 #               compromised alpha key becomes governance control.
@@ -327,7 +328,9 @@ def delay_regrants() -> list[RoleGrant]:
     """
     return [
         # 6. FUSE_MANAGER installs fuses, and a malicious fuse can drain the
-        #    vault: it gets the ATOMIST tier's delay.
+        #    vault: it gets the ATOMIST tier's delay. The docs prefer a dedicated
+        #    time-locked account for it (access-management, "Fuse Manager Role");
+        #    it shares ATOMIST's here to keep the example short.
         RoleGrant(ATOMIST, Roles.FUSE_MANAGER_ROLE, ATOMIST, FUSE_MANAGER_DELAY),
         # 7. ATOMIST's grants are done; its delay goes up.
         RoleGrant(OWNER, Roles.ATOMIST_ROLE, ATOMIST, ATOMIST_DELAY),
