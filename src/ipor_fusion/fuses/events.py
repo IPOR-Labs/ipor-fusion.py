@@ -22,7 +22,7 @@ def extract_events(
     sig_hash = keccak(text=event_signature)
     events: list[T] = []
     for log in receipt["logs"]:
-        if log["topics"][0] == sig_hash:
+        if log["topics"] and log["topics"][0] == sig_hash:
             decoded = decode(abi_types, log["data"])
             events.append(
                 dataclass_type(

@@ -166,7 +166,7 @@ def _download(url: str, timeout: float) -> bytes:
 def _parse(raw: bytes, url: str) -> dict[str, ChecksumAddress]:
     try:
         body: object = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:  # RecursionError: nested too deep
         raise AddressRegistryError(f"{url} is not JSON: {exc}") from exc
     if not isinstance(body, dict):
         raise AddressRegistryError(f"{url} is not a JSON object")

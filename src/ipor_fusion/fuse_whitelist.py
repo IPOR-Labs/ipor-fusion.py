@@ -113,6 +113,19 @@ def _listed_fuse(
     return state, fuse_type, to_checksum_address(fuse), added_at
 
 
+def _fuse_type_names(values: tuple[list[int], list[str]]) -> dict[int, str]:
+    type_ids, names = values
+    if len(type_ids) != len(names):
+        raise DecodingError(
+            f"getFuseTypes() returned {len(type_ids)} fuse type ids"
+            f" and {len(names)} names"
+        )
+    return {
+        type_id: sanitize_onchain_text(name)
+        for type_id, name in zip(type_ids, names, strict=True)
+    }
+
+
 class FuseWhitelist(ContractWrapper):
     """`IporFusionFuseWhitelist` (the proxy address): read-only getters."""
 
@@ -144,10 +157,7 @@ class FuseWhitelist(ContractWrapper):
         return self._view(
             "getFuseTypes()",
             output_types=["uint16[]", "string[]"],
-            decoder=lambda pair: {
-                fuse_type: sanitize_onchain_text(name)
-                for fuse_type, name in zip(pair[0], pair[1], strict=True)
-            },
+            decoder=_fuse_type_names,
         )
 
 

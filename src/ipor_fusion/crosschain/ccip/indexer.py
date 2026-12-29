@@ -76,7 +76,13 @@ def fetch_verifier_result(
             continue
         try:
             result = _parse_answer(response.json(), message_id, base)
-        except (KeyError, IndexError, TypeError, ValueError) as exc:
+        except (
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+            RecursionError,
+        ) as exc:
             reasons.append(f"{base}: malformed answer ({type(exc).__name__}: {exc})")
             continue
         if result is None:

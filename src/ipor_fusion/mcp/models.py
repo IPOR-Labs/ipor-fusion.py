@@ -664,8 +664,8 @@ class OracleNodeModel(_Base):
         "started_at, started_at_utc, updated_at, updated_at_utc, "
         "answered_in_round — raw values, no staleness judgment; description "
         "is null when the feed does not implement it, and a *_utc twin is "
-        "null for a synthetic epoch-0 timestamp (the raw int keeps "
-        "fidelity). Chainlink-tier leaves add aggregator and phase_id "
+        "null for a synthetic epoch-0 timestamp or one past the year "
+        "9999 (the raw int keeps fidelity). Chainlink-tier leaves add aggregator and phase_id "
         "(proxy-deployment evidence; null when unanswered).",
     )
     dependencies: list[OracleNodeModel] = Field(

@@ -1123,7 +1123,7 @@ class TestOracleMappingReader:
 
     def test_safe_returns_none_on_revert(self):
         reader, ctx = _mock_reader()
-        ctx.call.side_effect = RuntimeError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
 
         assert reader.configured_assets() is None
         assert reader.source_of(addr(1)) is None

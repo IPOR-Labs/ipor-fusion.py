@@ -250,7 +250,7 @@ def _post_query(
         raise MorphoApiError(f"Morpho API unreachable: {exc}") from exc
     try:
         body: object = json.loads(raw)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise MorphoApiError(f"Morpho API returned invalid JSON: {exc}") from exc
     if not isinstance(body, dict):
         raise MorphoApiError(
@@ -272,7 +272,7 @@ def _error_detail(exc: HTTPError) -> str:
         body: object = json.loads(exc.read())
         errors = _array(_object(body).get("errors") or [])
         detail = "; ".join(str(_object(e).get("message", "")) for e in errors)
-    except (OSError, HTTPException, ValueError, MorphoApiError):
+    except (OSError, HTTPException, ValueError, RecursionError, MorphoApiError):
         detail = ""
     return (detail or str(exc.reason))[:500]
 
