@@ -126,7 +126,7 @@ def _fetch_contract_creation_tx(
                 continue
             # status=0 with "No data found" — benign, no error
             last_error = None
-        except (OSError, json.JSONDecodeError, KeyError, IndexError):
+        except (OSError, ValueError, RecursionError, KeyError, IndexError):
             last_error = "fetch-failed"
         break
     return None, last_error
@@ -159,7 +159,7 @@ def _fetch_getsourcecode(
             if "rate limit" in str(data.get("result", "")).lower():
                 time.sleep(_RETRY_DELAY * (attempt + 1))
                 continue
-        except (OSError, json.JSONDecodeError, KeyError, IndexError):
+        except (OSError, ValueError, RecursionError, KeyError, IndexError):
             pass
         break
     return None
