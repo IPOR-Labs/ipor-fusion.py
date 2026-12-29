@@ -6,6 +6,7 @@ import ast
 import itertools
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 import pytest
 from _fake_rpc import FakeRpc
@@ -14,6 +15,7 @@ from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from test_validation import State
 from test_vault_data_degraded_reads import _handler, _storage
 from test_vault_info_fetched_golden import BLOCK, TIMESTAMP, VAULT
 
@@ -337,3 +339,31 @@ def _served_by(node: _Node) -> list[int]:
 def _batched(ctx, state):
     """A whitelist read of one batch, for a chain that publishes no list."""
     Multicall3(ctx).try_aggregate([PlasmaVault(state.vault).total_assets()])
+
+
+def test_a_state_without_the_witness_validates_as_before():
+    state = State()
+    assert not hasattr(state, "block_witness")
+
+    validation = validate_vault_state(state)
+
+    assert not _findings(validation)
+    assert validation == validate_vault_state(replace(_WitnessedState(), **vars(state)))
+
+
+@dataclass
+class _WitnessedState(State):
+    block_witness: BlockWitness | None = None
+
+
+def test_validate_vault_takes_a_snapshot_without_the_witness(monkeypatch):
+    monkeypatch.setattr(
+        "ipor_fusion.validation.fetch_vault_data", lambda *_, **__: State()
+    )
+    monkeypatch.setattr(
+        "ipor_fusion.validation.read_vault_fuse_whitelist", lambda *_: None
+    )
+
+    validation = validate_vault(_ctx(_Node()), VAULT)
+
+    assert validation == validate_vault_state(State())

@@ -222,11 +222,6 @@ class VaultState(Protocol):
         ...
 
     @property
-    def block_witness(self) -> BlockWitness | None:
-        """Which blocks the batched reads ran in; None when not collected."""
-        ...
-
-    @property
     def market_balances(self) -> Mapping[MarketId, Amount]: ...
     @property
     def erc20(self) -> Erc20Holdings: ...
@@ -377,8 +372,9 @@ def validate_vault(
             whitelist = read_vault_fuse_whitelist(pinned, data)
         except FUSE_WHITELIST_READ_ERRORS as exc:
             whitelist_error = type(exc).__name__
-        if log and isinstance(data.block_witness, BlockWitness):
-            data = replace(data, block_witness=data.block_witness.merge(log.report()))
+        fetched = getattr(data, "block_witness", None)
+        if log and isinstance(fetched, BlockWitness):
+            data = replace(data, block_witness=fetched.merge(log.report()))
     validation = validate_vault_state(data, fuse_whitelist=whitelist)
     if whitelist_error is None:
         return validation
@@ -460,7 +456,18 @@ def validate_vault_state(
     )
 
 
+@runtime_checkable
+class _WitnessedSnapshot(Protocol):
+    """A snapshot that says which blocks its batched reads ran in (`VaultData`
+    does); `VaultState` itself does not require it."""
+
+    @property
+    def block_witness(self) -> BlockWitness | None: ...
+
+
 def _inconsistent_block_findings(state: VaultState) -> list[Finding]:
+    if not isinstance(state, _WitnessedSnapshot):
+        return []
     witness = state.block_witness
     if witness is None or witness.status != "differs":
         return []
