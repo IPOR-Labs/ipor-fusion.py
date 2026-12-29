@@ -9,6 +9,7 @@ a result that is not a list of objects, reads as any other unreadable document.
 
 from __future__ import annotations
 
+import http.client
 import json
 from io import BytesIO
 from unittest.mock import patch
@@ -97,3 +98,27 @@ def test_no_shape_of_answer_raises_or_passes_for_data(document):
     assert name == (expected if isinstance(expected, str) else "")
     if _wrong_shape(document):
         assert (tx_hash, error) == (None, "fetch-failed")
+
+
+class _Truncated(BytesIO):
+    def read(self, *_args):
+        raise http.client.IncompleteRead(b"{")
+
+
+def _truncated(*_args, **_kwargs):
+    return _Truncated()
+
+
+def _bad_status(*_args, **_kwargs):
+    raise http.client.BadStatusLine("garbage")
+
+
+@pytest.mark.parametrize("urlopen", [_truncated, _bad_status])
+def test_a_broken_http_answer_is_a_failed_fetch(urlopen, monkeypatch):
+    monkeypatch.setattr(explorer, "urlopen", urlopen)
+
+    assert explorer.get_deployment_tx(1, ADDRESS, api_key="k") == (
+        None,
+        "fetch-failed",
+    )
+    assert explorer.get_contract_name(1, ADDRESS, api_key="k", cache=NullCache()) == ""

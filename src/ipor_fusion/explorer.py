@@ -4,6 +4,7 @@ names come from the cache only."""
 
 from __future__ import annotations
 
+import http.client
 import json
 import threading
 import time
@@ -144,7 +145,7 @@ def _fetch_contract_creation_tx(
                 continue
             # status=0 with "No data found" — benign, no error
             last_error = None
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError, http.client.HTTPException):
             last_error = "fetch-failed"
         break
     return None, last_error
@@ -176,7 +177,7 @@ def _fetch_getsourcecode(
             if "rate limit" in str(data.get("result", "")).lower():
                 time.sleep(_RETRY_DELAY * (attempt + 1))
                 continue
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError, http.client.HTTPException):
             pass
         break
     return None
