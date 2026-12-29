@@ -302,8 +302,8 @@ def floors() -> dict[Roles, Period]:
 
     This vault sets each floor to the role's final delay, the strictest choice:
     no delay can drop until OWNER lowers the floor. A floor below the delay
-    leaves the admin room to lower the delay down to it; the docs give no floor
-    values.
+    leaves the admin room to lower the delay down to it. The docs' canonical
+    call order gives these same values as its example (step 4, "Floors").
     """
     return {
         Roles.OWNER_ROLE: OWNER_DELAY,
