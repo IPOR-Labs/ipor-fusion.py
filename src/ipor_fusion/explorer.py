@@ -92,6 +92,25 @@ def _creation_tx_hash(raw: object) -> tuple[TxHash | None, str | None]:
         return None, "malformed-tx-hash"
 
 
+def _read_document(url: str) -> dict[str, object]:
+    """The explorer's answer; raises ``ValueError`` on anything but a JSON object,
+    as on any other unreadable document."""
+    with urlopen(url, timeout=10) as resp:  # noqa: S310
+        data = json.loads(resp.read().decode())
+    if not isinstance(data, dict):
+        raise ValueError("the explorer's answer is not a JSON object")
+    return data
+
+
+def _first_entry(data: dict[str, object]) -> dict[str, object]:
+    """The first entry of a successful answer's ``result``; ``ValueError`` unless
+    that is a list that starts with an object."""
+    result = data.get("result")
+    if not isinstance(result, list) or not result or not isinstance(result[0], dict):
+        raise ValueError("the explorer's result is not a list of objects")
+    return result[0]
+
+
 def _fetch_contract_creation_tx(
     chain_id: ChainId, address: HexAddress, api_key: str | None = None
 ) -> tuple[TxHash | None, str | None]:
@@ -113,10 +132,9 @@ def _fetch_contract_creation_tx(
     for attempt in range(_MAX_RETRIES):
         _etherscan_limiter.wait()
         try:
-            with urlopen(url, timeout=10) as resp:  # noqa: S310
-                data = json.loads(resp.read().decode())
+            data = _read_document(url)
             if data.get("status") == "1" and data.get("result"):
-                return _creation_tx_hash(data["result"][0].get("txHash"))
+                return _creation_tx_hash(_first_entry(data).get("txHash"))
             result_text = str(data.get("result", "")).lower()
             if "free api access is not supported" in result_text:
                 return None, "etherscan-paid-tier-required"
@@ -126,7 +144,7 @@ def _fetch_contract_creation_tx(
                 continue
             # status=0 with "No data found" — benign, no error
             last_error = None
-        except (OSError, ValueError, RecursionError, KeyError, IndexError):
+        except (OSError, ValueError, RecursionError):
             last_error = "fetch-failed"
         break
     return None, last_error
@@ -134,7 +152,7 @@ def _fetch_contract_creation_tx(
 
 def _fetch_getsourcecode(
     chain_id: ChainId, address: HexAddress, api_key: str | None = None
-) -> dict[str, str] | None:
+) -> dict[str, object] | None:
     if chain_id not in SUPPORTED_CHAINS:
         return None
     if not api_key:
@@ -152,14 +170,13 @@ def _fetch_getsourcecode(
     for attempt in range(_MAX_RETRIES):
         _etherscan_limiter.wait()
         try:
-            with urlopen(url, timeout=10) as resp:  # noqa: S310
-                data = json.loads(resp.read().decode())
+            data = _read_document(url)
             if data.get("status") == "1" and data.get("result"):
-                return data["result"][0]
+                return _first_entry(data)
             if "rate limit" in str(data.get("result", "")).lower():
                 time.sleep(_RETRY_DELAY * (attempt + 1))
                 continue
-        except (OSError, ValueError, RecursionError, KeyError, IndexError):
+        except (OSError, ValueError, RecursionError):
             pass
         break
     return None
@@ -171,4 +188,5 @@ def _fetch_contract_name(
     result = _fetch_getsourcecode(chain_id, address, api_key)
     if result is None:
         return None
-    return result.get("ContractName") or None
+    name = result.get("ContractName")
+    return name if isinstance(name, str) and name else None
