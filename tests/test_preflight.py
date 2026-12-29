@@ -25,7 +25,10 @@ from ipor_fusion import (
 from ipor_fusion.errors import (
     ContractRevertError,
     MalformedRpcResponseError,
+    RpcMethodUnavailableError,
     RpcResponseError,
+    RpcTimeoutError,
+    SimulationError,
 )
 from ipor_fusion.readers.hypercore import (
     CORE_USER_EXISTS_PRECOMPILE,
@@ -247,8 +250,13 @@ def test_an_unregistered_fuse_without_market_or_balance_fuse_is_critical():
 
 class _FakeObservation:
     def __init__(self, value):
-        self.value = value
-        self.result = MagicMock(success=value is not None)
+        self._value = value
+
+    @property
+    def value(self):
+        if self._value is None:
+            raise SimulationError("observation failed: reverted", label=None)
+        return self._value
 
 
 class _FakeSimulator:
@@ -274,7 +282,7 @@ class _FakeSimulator:
 
 @pytest.mark.parametrize("named", ["finalized", "safe", "0x" + "ab" * 32, "latest"])
 def test_the_block_the_context_names_is_resolved_and_pinned(monkeypatch, named):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda rpc: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     ctx = _ctx()
     ctx.default_block = named
@@ -289,7 +297,7 @@ def test_the_block_the_context_names_is_resolved_and_pinned(monkeypatch, named):
 
 
 def test_the_simulation_reports_total_assets_and_a_revert(monkeypatch):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda rpc: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
 
     passed = preflight_execute(_ctx(), VAULT, [_supply()], sender=SENDER)
@@ -312,7 +320,7 @@ def test_the_simulation_reports_total_assets_and_a_revert(monkeypatch):
 
 
 def _run_with_total_assets(monkeypatch, before, after, actions=1, **kwargs):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda rpc: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(_FakeSimulator, "values", [before, after])
     batch = [_supply()] * actions
@@ -482,7 +490,7 @@ def _failed_run(
     execute's revert reason, and every failed call in queue order. ``ctx``
     defaults to a HyperEVM context; ``probe`` is what the precompile probe's
     eth_call answers or raises."""
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda rpc: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(
         _FakeSimulator,
@@ -629,7 +637,7 @@ def test_a_precompile_revert_of_a_read_alone_leaves_total_assets_unreadable(
         CORE_USER_EXISTS_PRECOMPILE,
         label="totalAssets after",
     )
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda rpc: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(_FakeSimulator, "values", [Amount(100), None])
     monkeypatch.setattr(
@@ -652,13 +660,84 @@ def test_another_custom_error_stays_a_critical_failure(monkeypatch):
 
 
 def test_no_simulate_v1_is_a_warning_not_a_failure(monkeypatch):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda rpc: False)
-    result = preflight_execute(_ctx(), VAULT, [_supply()], sender=SENDER)
+    ctx = _ctx()
+    ctx.rpc.request.side_effect = RpcMethodUnavailableError("no such method", -32601)
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
     assert result.simulation is None
     assert [(f.check, f.severity) for f in result.findings] == [
         ("simulation_unavailable", "warning")
     ]
     assert result.verdict == "warning"
+
+
+_KEYED_URL = "https://rpc.example/?key=secret"
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (
+            RpcMethodUnavailableError(f"no such method {_KEYED_URL}", -32601),
+            "the provider does not support eth_simulateV1",
+        ),
+        (
+            RpcResponseError(f"rate limited {_KEYED_URL}", -32005),
+            "probe failed (RpcResponseError, code -32005)",
+        ),
+        (
+            RpcTimeoutError(f"request timed out {_KEYED_URL}", -32603),
+            "probe failed (RpcTimeoutError, code -32603)",
+        ),
+        (
+            MalformedRpcResponseError(f"not JSON {_KEYED_URL}"),
+            "probe failed (MalformedRpcResponseError)",
+        ),
+    ],
+    ids=["method-not-found", "rate-limit", "timeout", "malformed"],
+)
+def test_the_unavailable_simulation_claims_only_what_the_node_said(error, said):
+    ctx = _ctx()
+    ctx.rpc.request.side_effect = error
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+
+    assert result.simulation is None
+    assert _checks(result) == [("simulation_unavailable", "warning")]
+    (finding,) = result.findings
+    assert said in finding.message
+    assert "the batch was not run" in finding.message
+    assert ("does not support" in finding.message) == (
+        error.__class__ is RpcMethodUnavailableError
+    )
+    assert "secret" not in finding.message
+
+
+def _simulated(return_data: bytes) -> dict[str, str]:
+    return {"status": "0x1", "gasUsed": "0x1", "returnData": "0x" + return_data.hex()}
+
+
+_TOTAL = encode(["uint256"], [1000])
+
+
+@pytest.mark.parametrize("bad", [b"", b"\x01" * 5], ids=["empty", "undecodable"])
+@pytest.mark.parametrize("broken", ["before", "after", "both"])
+def test_a_successful_total_assets_read_without_a_value_is_a_warning(broken, bad):
+    before = bad if broken != "after" else _TOTAL
+    after = bad if broken != "before" else _TOTAL
+    ctx = _ctx()
+    calls = [_simulated(before), _simulated(b""), _simulated(after)]
+    ctx.rpc.request.side_effect = [[], [{"calls": calls}]]
+
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+
+    assert _checks(result) == [("total_assets_unreadable", "warning")]
+    assert result.simulation is not None
+    assert result.simulation.success
+    assert result.simulation.total_assets_before == (
+        1000 if broken == "after" else None
+    )
+    assert result.simulation.total_assets_after == (
+        1000 if broken == "before" else None
+    )
 
 
 @pytest.mark.parametrize("empty", [list, lambda: iter([])], ids=["list", "iterator"])
