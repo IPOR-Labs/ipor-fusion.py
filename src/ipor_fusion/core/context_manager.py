@@ -6,13 +6,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 
 
 def _address_list_decoder(value: tuple[str, ...]) -> list[ChecksumAddress]:
-    return [Web3.to_checksum_address(item) for item in value]
+    return [to_checksum_address(item) for item in value]
 
 
 class ContextManager(ContractWrapper):
@@ -49,6 +49,7 @@ class ContextManager(ContractWrapper):
         self, calls: Sequence[tuple[ChecksumAddress, bytes]]
     ) -> Call[None]:
         """Run ``calls`` in order, atomically; every target must be approved."""
+        calls = list(calls)
         return self._write(
             "runWithContext((address[],bytes[]))",
             ([target for target, _ in calls], [data for _, data in calls]),

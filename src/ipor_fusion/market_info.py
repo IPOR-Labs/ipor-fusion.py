@@ -10,7 +10,6 @@ strings."""
 from typing import Literal, NotRequired, TypedDict
 
 from eth_typing import ChecksumAddress
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.morpho_api import (
@@ -27,7 +26,7 @@ from ipor_fusion.readers.morpho import (
     MorphoMarketRates,
 )
 from ipor_fusion.readers.morpho_vault_contracts import read_tokens
-from ipor_fusion.types import ChainId, Decimals, MorphoBlueMarketId
+from ipor_fusion.types import ChainId, Decimals, MorphoBlueMarketId, Timestamp
 
 
 class MorphoMarketParamsJson(TypedDict):

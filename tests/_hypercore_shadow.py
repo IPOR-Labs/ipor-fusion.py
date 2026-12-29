@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 
 from _foundry import FoundryContract, SolidityArtifact, compile_foundry_contracts
 from eth_typing import ChecksumAddress
-from web3 import Web3
+
+from ipor_fusion.core.rpc import RpcClient
 
 _FUSES = (
     "HyperCoreBalanceFuse",
@@ -143,7 +144,7 @@ def _bound_runtime(
 
 def compile_hypercore_shadow_runtimes(
     source_root: Path,
-    web3: Web3,
+    rpc: RpcClient,
     addresses: dict[str, ChecksumAddress],
     block: int,
     remappings: Sequence[str] = (),
@@ -179,6 +180,6 @@ def compile_hypercore_shadow_runtimes(
     result = {}
     for contract in contracts:
         address = addresses[contract.name]
-        deployed = bytes(web3.eth.get_code(address, block_identifier=block))
+        deployed = bytes(rpc.get_code(address, block=block))
         result[address] = _bound_runtime(original[contract], shadow[contract], deployed)
     return result

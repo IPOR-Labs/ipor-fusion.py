@@ -9,12 +9,12 @@ import _collection_floor
 import pytest
 from _live import provider_url, unavailable
 from _multicall import SequentialMulticall
-from _rpc_cache import clear_if_requested, http_provider
+from _rpc_cache import TRANSPORT_ERRORS, clear_if_requested, with_cache
 from dotenv import load_dotenv
 from hypothesis import settings
-from web3 import Web3
 
 from ipor_fusion import is_simulate_v1_supported
+from ipor_fusion.core.rpc import RpcClient
 
 load_dotenv()
 
@@ -112,49 +112,41 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.sdk)
 
 
-def _connected_web3(env_var: str) -> Web3:
-    """Build a Web3 client from `env_var`; skip the test if missing/unreachable
-    (fail when the run requires it, see `_live`)."""
-    w3 = Web3(http_provider(provider_url(env_var)))
-    # web3's validation middleware reads eth_chainId before and after every
-    # eth_call to check a transaction's chainId; these clients only read and
-    # simulate, so drop it, as Web3Context.from_url does.
-    w3.middleware_onion.remove("validation")
-    if not w3.is_connected():
-        unavailable(env_var, f"cannot reach RPC at {env_var}")
-    return w3
-
-
-def _ensure_simulate_v1(web3: Web3, env_var: str) -> None:
-    """Skip if the provider does not implement `eth_simulateV1`."""
-    if not is_simulate_v1_supported(web3):
-        unavailable(env_var, f"{env_var} does not support eth_simulateV1")
-
-
-@pytest.fixture(scope="session")
-def web3_eth() -> Web3:
-    w3 = _connected_web3("ETHEREUM_PROVIDER_URL")
-    _ensure_simulate_v1(w3, "ETHEREUM_PROVIDER_URL")
-    return w3
+def _simulating_rpc(env_var: str) -> RpcClient:
+    """A client of the node in `env_var`; skips the test when the node is
+    missing, unreachable or without `eth_simulateV1` (fails when the run
+    requires it, see `_live`)."""
+    url = provider_url(env_var)
+    rpc = with_cache(RpcClient(url), url)
+    # Reported outside the except block: a chained traceback would print the
+    # request URL, which embeds the API key.
+    failure: str | None = None
+    try:
+        if not is_simulate_v1_supported(rpc):
+            failure = "does not support eth_simulateV1"
+    except TRANSPORT_ERRORS as exc:
+        failure = f"cannot be reached: {type(exc).__name__}"
+    if failure is not None:
+        unavailable(env_var, f"{env_var} {failure}")
+    return rpc
 
 
 @pytest.fixture(scope="session")
-def web3_base() -> Web3:
-    w3 = _connected_web3("BASE_PROVIDER_URL")
-    _ensure_simulate_v1(w3, "BASE_PROVIDER_URL")
-    return w3
+def rpc_eth() -> RpcClient:
+    return _simulating_rpc("ETHEREUM_PROVIDER_URL")
 
 
 @pytest.fixture(scope="session")
-def web3_arb() -> Web3:
-    w3 = _connected_web3("ARBITRUM_PROVIDER_URL")
-    _ensure_simulate_v1(w3, "ARBITRUM_PROVIDER_URL")
-    return w3
+def rpc_base() -> RpcClient:
+    return _simulating_rpc("BASE_PROVIDER_URL")
 
 
 @pytest.fixture(scope="session")
-def web3_hyperevm() -> Web3:
+def rpc_arb() -> RpcClient:
+    return _simulating_rpc("ARBITRUM_PROVIDER_URL")
+
+
+@pytest.fixture(scope="session")
+def rpc_hyperevm() -> RpcClient:
     """HyperEVM simulation fixture; general PR CI does not supply its RPC secret."""
-    w3 = _connected_web3("HYPEREVM_PROVIDER_URL")
-    _ensure_simulate_v1(w3, "HYPEREVM_PROVIDER_URL")
-    return w3
+    return _simulating_rpc("HYPEREVM_PROVIDER_URL")

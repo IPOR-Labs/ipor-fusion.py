@@ -19,7 +19,33 @@ def test_type248_every_enum_byte(market: int, payload: bytes) -> None:
     for tag in range(256):
         raw = "0x" + (bytes([tag]) + payload).hex()
         expected = SubstrateInfo(raw_hex=raw, type_label="noncanonical", is_error=True)
-        if tag < len(labels):
+        # Bytes 1..11: everything between the tag and the address.
+        dirty = any(payload[:11])
+        if market in (12, 1202) and tag == 0 and not any(payload[:11]):
+            # A plain address word, the selector-less grant of the other layout.
+            expected = SubstrateInfo(
+                address=parse_hex_address("0x" + payload[-20:].hex())
+            )
+        elif (
+            market in (12, 1202)
+            and not any(payload[3:11])
+            and (any(payload[:3]) or tag >= len(labels))
+        ):
+            # The other layout of these markets: selector<<224 | target.
+            expected = SubstrateInfo(
+                address=parse_hex_address("0x" + payload[-20:].hex()),
+                type_label="Target",
+                extra={"selector": raw[:10]},
+            )
+        elif tag < len(labels) and not (
+            dirty
+            # OdosSwapperFuse matches the exact Token word; a type byte of zero
+            # is ignored by the swapper libraries.
+            and (
+                (market == 42 and labels[tag] != "Slippage")
+                or (market in (12, 1202) and tag == 0)
+            )
+        ):
             label = labels[tag]
             expected = (
                 SubstrateInfo(

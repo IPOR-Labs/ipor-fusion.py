@@ -22,8 +22,7 @@ from typing import Literal, TypedDict
 import requests
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from web3 import Web3
-from web3.exceptions import ContractLogicError, Web3RPCError
+from eth_utils import to_checksum_address
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.core.context import Web3Context
@@ -33,6 +32,7 @@ from ipor_fusion.errors import (
     AddressNotInRegistryError,
     AddressRegistryError,
     EmptyCallResultError,
+    RpcError,
     UnsupportedChainError,
 )
 from ipor_fusion.onchain_text import sanitize_onchain_text
@@ -54,10 +54,9 @@ MAX_MARKET_ID = 2**256 - 1
 FUSE_WHITELIST_READ_ERRORS: tuple[type[Exception], ...] = (
     AddressRegistryError,
     UnsupportedChainError,
-    ContractLogicError,
+    RpcError,
     EmptyCallResultError,
     DecodingError,
-    Web3RPCError,
     requests.RequestException,
 )
 
@@ -107,6 +106,26 @@ class WhitelistEntry:
         return "balance" if "Balance" in name else "action"
 
 
+def _listed_fuse(
+    values: tuple[int, int, str, int],
+) -> tuple[int, int, ChecksumAddress, int]:
+    state, fuse_type, fuse, added_at = values
+    return state, fuse_type, to_checksum_address(fuse), added_at
+
+
+def _fuse_type_names(values: tuple[list[int], list[str]]) -> dict[int, str]:
+    type_ids, names = values
+    if len(type_ids) != len(names):
+        raise DecodingError(
+            f"getFuseTypes() returned {len(type_ids)} fuse type ids"
+            f" and {len(names)} names"
+        )
+    return {
+        type_id: sanitize_onchain_text(name)
+        for type_id, name in zip(type_ids, names, strict=True)
+    }
+
+
 class FuseWhitelist(ContractWrapper):
     """`IporFusionFuseWhitelist` (the proxy address): read-only getters."""
 
@@ -118,7 +137,7 @@ class FuseWhitelist(ContractWrapper):
             market_id,
             output_types=["address[]"],
             decoder=lambda fuses: tuple(
-                FuseAddress(Web3.to_checksum_address(f)) for f in fuses
+                FuseAddress(to_checksum_address(f)) for f in fuses
             ),
         )
 
@@ -131,16 +150,14 @@ class FuseWhitelist(ContractWrapper):
             "getFuseByAddress(address)",
             fuse,
             output_types=["uint16", "uint16", "address", "uint32"],
+            decoder=_listed_fuse,
         )
 
     def get_fuse_types(self) -> Call[dict[int, str]]:
         return self._view(
             "getFuseTypes()",
             output_types=["uint16[]", "string[]"],
-            decoder=lambda pair: {
-                fuse_type: sanitize_onchain_text(name)
-                for fuse_type, name in zip(pair[0], pair[1], strict=True)
-            },
+            decoder=_fuse_type_names,
         )
 
 
@@ -397,7 +414,7 @@ def fetch_fuse_whitelist_json(
         entries = read_market_fuses(ctx, whitelist, [market_id])[market_id]
     except EmptyCallResultError as exc:
         block = ctx.default_block
-        if block == "latest" or ctx.web3.eth.get_code(whitelist.address, block):
+        if block == "latest" or ctx.rpc.get_code(whitelist.address, block):
             raise
         raise EmptyCallResultError(
             f"{CHAIN_NAMES.get(ctx.chain_id, ctx.chain_id)}'s"

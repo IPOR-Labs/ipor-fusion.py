@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from _multicall import multicall_aware
 from eth_abi import encode
+from eth_utils import to_checksum_address
 from test_hypercore_readers import READER, _pending_state_raw
-from web3 import Web3
 
 from ipor_fusion import UnsupportedChainError, Web3Context
 from ipor_fusion.hypercore import (
@@ -22,8 +22,8 @@ from ipor_fusion.readers.hypercore import (
 )
 from ipor_fusion.types import Amount, ChainId
 
-VAULT = Web3.to_checksum_address("0xB8De01Ca5ca57A14671E1c696337134a02B4A478")
-USDC = Web3.to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f")
+VAULT = to_checksum_address("0xB8De01Ca5ca57A14671E1c696337134a02B4A478")
+USDC = to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f")
 
 
 def _snapshot(**changes: object) -> HyperCoreTransferSnapshot:
@@ -124,9 +124,7 @@ def test_snapshots_must_track_one_action_and_one_vault() -> None:
             _snapshot(),
             _snapshot(
                 block_number=105,
-                vault=Web3.to_checksum_address(
-                    "0x0000000000000000000000000000000000000001"
-                ),
+                vault=to_checksum_address("0x0000000000000000000000000000000000000001"),
             ),
             "core_to_evm",
         )

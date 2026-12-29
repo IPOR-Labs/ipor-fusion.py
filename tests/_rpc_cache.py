@@ -1,14 +1,13 @@
 """On-disk cache of RPC responses that can no longer change.
 
 A read at a block at or below the chain's finalized block answers the same
-forever, so `CachingProvider` stores its response under
+forever, so `CachingRpcClient` stores its result under
 `$XDG_CACHE_HOME/ipor-fusion/tests/rpc/<format>/<chain id>/<host hash>/`
 (`~/.cache/...` when unset) and serves it from there on later runs;
 `<format>` is `_FORMAT_VERSION`, so a change to it starts an empty directory.
-It wraps a provider rather than replacing one, so it also goes around the one
+It wraps a client rather than building one, so it also goes around the one
 `Web3Context.from_url` builds. Reads at `latest` or past finality (tests that
-pin the head at run time), error responses, empty results and batch requests
-always go to the network.
+pin the head at run time), errors and empty results always go to the network.
 
 The host hash covers only the endpoint's scheme, host and port, so an API key
 in its path or query never reaches the disk, hashed or not, and a fork on
@@ -43,17 +42,16 @@ import os
 import shutil
 import socket
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
-from web3 import HTTPProvider, Web3
-from web3.exceptions import Web3Exception
-from web3.providers import BaseProvider, JSONBaseProvider
-from web3.types import RPCEndpoint, RPCResponse
 
 from ipor_fusion.cache import default_cache_path
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.errors import RpcError
 
 #: Position of the block parameter, per cacheable method (`eth_getLogs`, whose
 #: blocks sit in a filter object, is handled in `pinned_block`).
@@ -76,36 +74,31 @@ _UNCACHED_RESULTS: tuple[Any, ...] = (None, "0x", [])
 _NO_FINALITY = -1
 
 #: Failed lookups of the finalized block, and separately of the chain id (an
-#: error or malformed answer, or one of `_LOOKUP_ERRORS`), before a provider
+#: malformed answer, or one of `TRANSPORT_ERRORS`), before a client
 #: stops caching; a transient one must not turn the cache off for the session.
 _LOOKUP_ATTEMPTS = 3
 
-#: A provider that cannot be reached, refuses the key or fails the request (a
-#: pruned state included); `requests`' exceptions are `OSError`s.
-TRANSPORT_ERRORS = (Web3Exception, OSError)
+#: A node that cannot be reached, refuses the key, answers no JSON or fails the
+#: request (a pruned state included); `requests`' exceptions are `OSError`s.
+TRANSPORT_ERRORS = (RpcError, OSError)
 
-#: Failures of the cache's own lookups: the transport's and an answer that
-#: does not decode (not UTF-8, not JSON).
-_LOOKUP_ERRORS = (*TRANSPORT_ERRORS, UnicodeDecodeError, json.JSONDecodeError)
+#: The answer of a lookup that failed; no node sends it.
+_FAILED = object()
 
 #: Format of the stored entries, a directory under `<cache_root>/rpc`. Bump it
 #: whenever an old entry would be read wrongly: the request key
-#: (`CachingProvider._entry`), the path layout (`_chain_cache_dir`,
+#: (`CachingRpcClient._entry`), the path layout (`_chain_cache_dir`,
 #: `endpoint_key`) or the stored JSON (`_read_entry`). `--rpc-cache-clear`
 #: removes every format's directory.
-_FORMAT_VERSION = "v1"
+_FORMAT_VERSION = "v2"
 
 
-def http_provider(url: str) -> BaseProvider:
-    """An `HTTPProvider` for `url`, wrapped by `with_cache`."""
-    return with_cache(HTTPProvider(url))
-
-
-def with_cache(provider: BaseProvider) -> BaseProvider:
-    """`provider` behind a `CachingProvider`, unless `IPOR_FUSION_TEST_RPC_CACHE=0`."""
+def with_cache(client: RpcClient, url: str) -> RpcClient:
+    """`client` of the node at `url` behind a `CachingRpcClient`, unless
+    `IPOR_FUSION_TEST_RPC_CACHE=0`."""
     if os.environ.get("IPOR_FUSION_TEST_RPC_CACHE") == "0":
-        return provider
-    return CachingProvider(provider, cache_dir=cache_dir())
+        return client
+    return CachingRpcClient(client, url, cache_dir=cache_dir())
 
 
 def cache_root() -> Path:
@@ -206,49 +199,34 @@ def _is_local(host: str) -> bool:
     return not address.is_global
 
 
-class CachingProvider(JSONBaseProvider):
-    """`inner`, with its reads at finalized blocks served from `cache_dir`.
+class CachingRpcClient(RpcClient):
+    """`inner`, the client of the node at `url`, with its reads at finalized
+    blocks served from `cache_dir`."""
 
-    A `JSONBaseProvider` because web3 batches (`Web3.batch_requests`) only
-    through one; what the cache does not serve, batches included, goes to
-    `inner`."""
-
-    def __init__(self, inner: BaseProvider, *, cache_dir: Path) -> None:
-        super().__init__()
-        # web3 reads the EIP-3668 guard off `w3.provider`, this wrapper, so it
-        # takes the one `Web3Context` set on `inner` (`archive_context` wraps
-        # after that). A copy, taken once: IF ANYTHING EVER WRITES THE FLAG
-        # AFTER WRAPPING, MAKE THIS A PROPERTY DELEGATING TO `inner`.
-        self.global_ccip_read_enabled = inner.global_ccip_read_enabled
+    def __init__(self, inner: RpcClient, url: str, *, cache_dir: Path) -> None:
+        super().__init__(url)
         self._inner = inner
         self._cache_dir = cache_dir
-        self._endpoint = endpoint_key(getattr(inner, "endpoint_uri", None))
+        self._endpoint = endpoint_key(url)
         self._chain_dir: Path | None = None
         self._finalized: int | None = None
         self._finality_failures = 0
         self._chain_id_failures = 0
 
-    def is_connected(self, show_traceback: bool = False) -> bool:
-        return self._inner.is_connected(show_traceback)
-
-    def make_request(self, method: RPCEndpoint, params: Any) -> RPCResponse:
+    def request(self, method: str, params: Sequence[object]) -> object:
         entry = self._entry(method, params)
         if entry is None:
-            return self._inner.make_request(method, params)
+            return self._inner.request(method, params)
         cached = _read_entry(entry)
         if cached is not None:
-            return cached
-        response = self._inner.make_request(method, params)
-        if response.get("result") not in _UNCACHED_RESULTS:
+            return cached["result"]
+        result = self._inner.request(method, params)
+        if result not in _UNCACHED_RESULTS:
             with contextlib.suppress(OSError):
-                _write_atomically(entry, json.dumps(response))
-        return response
+                _write_atomically(entry, json.dumps({"result": result}))
+        return result
 
-    def make_batch_request(self, requests: list[tuple[RPCEndpoint, Any]]) -> Any:
-        # Forwarded uncached: no SDK code sends batches.
-        return self._inner.make_batch_request(requests)  # pyright: ignore[reportAttributeAccessIssue]
-
-    def _entry(self, method: str, params: Any) -> Path | None:
+    def _entry(self, method: str, params: Sequence[object]) -> Path | None:
         if self._endpoint is None:
             return None
         block = pinned_block(method, params)
@@ -258,13 +236,8 @@ class CachingProvider(JSONBaseProvider):
         if chain_dir is None:
             return None
         try:
-            # `Web3.to_json` applies the encoder `HTTPProvider.encode_rpc_request`
-            # uses, so a key sees the params as they go on the wire (`HexBytes`
-            # and hex strings alike); the round trip adds the `sort_keys` it
-            # does not take.
-            wire_params = json.loads(Web3.to_json({"params": params}))["params"]
             request = json.dumps(
-                [method, wire_params], sort_keys=True, separators=(",", ":")
+                [method, list(params)], sort_keys=True, separators=(",", ":")
             )
         except (TypeError, ValueError):
             return None
@@ -273,12 +246,11 @@ class CachingProvider(JSONBaseProvider):
     def _chain_cache_dir(self) -> Path | None:
         """`<cache_dir>/<chain id>/<endpoint key>`, or None if the chain id
         cannot be read: retried, up to `_LOOKUP_ATTEMPTS` lookups, after which
-        the provider caches nothing."""
+        the client caches nothing."""
         if self._chain_dir is None:
             if self._endpoint is None:
                 return None
-            response = self._lookup("eth_chainId", [])
-            chain_id = _quantity(response.get("result"))
+            chain_id = _quantity(self._lookup("eth_chainId", []))
             if chain_id is None:
                 self._chain_id_failures += 1
                 if self._chain_id_failures >= _LOOKUP_ATTEMPTS:
@@ -298,34 +270,29 @@ class CachingProvider(JSONBaseProvider):
         """The finalized block, `_NO_FINALITY` for good, or None to ask again.
 
         A `null` answer is final: the chain has no finalized block, and asking
-        again would add a round trip to every read. An error, a malformed
-        answer or one of `_LOOKUP_ERRORS` is retried, up to `_LOOKUP_ATTEMPTS`
-        lookups.
+        again would add a round trip to every read. A malformed answer or one
+        of `TRANSPORT_ERRORS` is retried, up to `_LOOKUP_ATTEMPTS` lookups.
         """
-        response = self._lookup("eth_getBlockByNumber", ["finalized", False])
-        block = response.get("result")
+        block = self._lookup("eth_getBlockByNumber", ["finalized", False])
         number = _quantity(block.get("number")) if isinstance(block, dict) else None
         if number is not None:
             return number
-        if "result" in response and block is None:
+        if block is None:
             return _NO_FINALITY
         self._finality_failures += 1
         return _NO_FINALITY if self._finality_failures >= _LOOKUP_ATTEMPTS else None
 
-    def _lookup(self, method: str, params: Any) -> RPCResponse:
-        """`inner`'s answer to a request the cache makes for itself, or an
-        empty response on one of `_LOOKUP_ERRORS` or an answer that is not a
-        JSON object: such a failure leaves the read it was made for uncached,
-        and the read itself still goes to `inner`."""
+    def _lookup(self, method: str, params: Sequence[object]) -> object:
+        """`inner`'s answer to a request the cache makes for itself, or `_FAILED`
+        on one of `TRANSPORT_ERRORS`: such a failure leaves the read it was made
+        for uncached, and the read itself still goes to `inner`."""
         try:
-            response = self._inner.make_request(RPCEndpoint(method), params)
-        except _LOOKUP_ERRORS:
-            return cast("RPCResponse", {})
-        # web3 checks no shape: a `null` or a string decodes too.
-        return response if isinstance(response, dict) else cast("RPCResponse", {})
+            return self._inner.request(method, params)
+        except TRANSPORT_ERRORS:
+            return _FAILED
 
 
-def _read_entry(entry: Path) -> RPCResponse | None:
+def _read_entry(entry: Path) -> dict[str, Any] | None:
     """The response stored at `entry`; None (unreadable ones removed) if none."""
     try:
         response = json.loads(entry.read_text(encoding="utf-8"))
@@ -334,7 +301,7 @@ def _read_entry(entry: Path) -> RPCResponse | None:
     except (OSError, ValueError):
         response = None
     if isinstance(response, dict) and "result" in response:
-        return cast("RPCResponse", response)
+        return response
     with contextlib.suppress(OSError):
         entry.unlink(missing_ok=True)
     return None

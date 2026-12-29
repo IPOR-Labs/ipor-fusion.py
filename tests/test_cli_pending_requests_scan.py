@@ -3,6 +3,7 @@ pending requests are reported as unknown (null), never as an empty queue."""
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 from _multicall import SequentialMulticall
 from click.testing import CliRunner
@@ -11,7 +12,7 @@ from ipor_fusion.cli.vault_info_view import (
     _print_pending_requests,
 )
 from ipor_fusion.core.withdraw_manager import AccountRequest
-from ipor_fusion.errors import LogScanError
+from ipor_fusion.errors import ContractRevertError, LogScanError
 from ipor_fusion.mcp.models import WithdrawManagerDetails
 from ipor_fusion.vault_data import VaultData
 from ipor_fusion.vault_info import (
@@ -44,7 +45,12 @@ def _vault_data(pending: list[AccountRequest] | None) -> MagicMock:
     return data
 
 
-def _fetch(side_effect: BaseException | list[AccountRequest]):
+def _fetch(
+    side_effect: BaseException | list[AccountRequest],
+    *,
+    reverting: tuple[str, ...] = (),
+    failed: list[str] | None = None,
+):
     vault = MagicMock()
     vault.read_withdraw_manager_address.return_value = WM
     wm = MagicMock()
@@ -52,11 +58,17 @@ def _fetch(side_effect: BaseException | list[AccountRequest]):
         wm.read_pending_requests.side_effect = side_effect
     else:
         wm.read_pending_requests.return_value = side_effect
+    for getter in reverting:
+        getattr(wm, getter).return_value.call.side_effect = ContractRevertError(
+            "revert"
+        )
     with (
         patch("ipor_fusion.vault_managers.WithdrawManager", return_value=wm),
         patch("ipor_fusion.vault_managers.Multicall3", SequentialMulticall),
     ):
-        return _fetch_withdraw_manager(MagicMock(), vault)
+        return _fetch_withdraw_manager(
+            MagicMock(), vault, failed if failed is not None else []
+        )
 
 
 def test_incomplete_scan_is_unknown_not_empty():
@@ -87,6 +99,31 @@ def test_completed_scan_keeps_requests():
 
     assert data is not None
     assert data.pending_requests == [request]
+
+
+@pytest.mark.parametrize(
+    ("getter", "field"),
+    [
+        ("get_withdraw_window", "withdraw_window"),
+        ("get_shares_to_release", "shares_to_release"),
+        ("get_last_release_funds_timestamp", "last_release_funds_timestamp"),
+    ],
+)
+def test_a_getter_that_fails_is_reported_not_a_plain_zero(getter, field):
+    failed: list[str] = []
+
+    _, data = _fetch([], reverting=(getter,), failed=failed)
+
+    assert getattr(data, field) == 0
+    assert failed == [field]
+
+
+def test_answered_getters_report_nothing():
+    failed: list[str] = []
+
+    _fetch([], failed=failed)
+
+    assert failed == []
 
 
 def test_json_reports_null_and_validates():

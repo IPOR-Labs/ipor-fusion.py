@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 from eth_abi import decode
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import ERC20, AccessManager, PlasmaVault, decode_substrate
 from ipor_fusion.fuses.hypercore import SPOT_DEX, USDC_SYSTEM_ADDRESS
@@ -44,15 +44,15 @@ FIXTURE = json.loads(
 )
 TX = {row["nonce"]: row for row in FIXTURE["txs"]}
 CREATED = {
-    row["contract"]: Web3.to_checksum_address(row["created"])
+    row["contract"]: to_checksum_address(row["created"])
     for row in FIXTURE["txs"]
     if row["kind"] == "create"
 }
 
-VAULT = Web3.to_checksum_address(FIXTURE["vault"])
-ACCESS_MANAGER = Web3.to_checksum_address(FIXTURE["access_manager"])
-USDC = Web3.to_checksum_address(FIXTURE["usdc"])
-SIGNER = Web3.to_checksum_address(FIXTURE["signer"])
+VAULT = to_checksum_address(FIXTURE["vault"])
+ACCESS_MANAGER = to_checksum_address(FIXTURE["access_manager"])
+USDC = to_checksum_address(FIXTURE["usdc"])
+SIGNER = to_checksum_address(FIXTURE["signer"])
 RUN_MARKET = MarketId(FIXTURE["market_id"])  # 54 at the time of the run
 DOLOMITE = MarketId(47)  # the market the vault migrated away from
 
@@ -65,17 +65,15 @@ REPORTER = CREATED["HyperCoreSettlementReporter"]
 PENDING_HOOK = CREATED["HyperCorePendingActionPreHook"]
 CAPITAL_HOOK = CREATED["HyperCoreCapitalFlowPreHook"]
 # CREATEd by the reporter's constructor, so it has no row of its own.
-SETTLEMENT_FUSE = Web3.to_checksum_address("0x275F3940A0D12109Cf9909780b91881554e7b91f")
-BUILDER = Web3.to_checksum_address("0xcee5c4272e246a424aede992c987966736e0f63b")
+SETTLEMENT_FUSE = to_checksum_address("0x275F3940A0D12109Cf9909780b91881554e7b91f")
+BUILDER = to_checksum_address("0xcee5c4272e246a424aede992c987966736e0f63b")
 ALPHA_ROLE = 200
 
 # Market 47 wiring the migration removed (never re-encoded by the SDK).
-OLD_BALANCE_FUSE = Web3.to_checksum_address(
-    "0x10ebdd680512323025cf9482b65db78a8ad5183b"
-)
-OLD_REPORTER = Web3.to_checksum_address("0xf9624b514a3ee0caf92eaae9e030a342786fa01c")
+OLD_BALANCE_FUSE = to_checksum_address("0x10ebdd680512323025cf9482b65db78a8ad5183b")
+OLD_REPORTER = to_checksum_address("0xf9624b514a3ee0caf92eaae9e030a342786fa01c")
 OLD_FUSES = [
-    Web3.to_checksum_address(a)
+    to_checksum_address(a)
     for a in (
         "0x4d35a7767ddeef4b86070fd0f9b18967f999e738",
         "0xcbcf8b926cbf718ddc3b792b20843b2c1c4ea157",
@@ -162,10 +160,10 @@ MARKET_54_GRANTS = [
 # migration.7: the two HyperCore pre-hooks the run installed, in its order --
 # the pending-action hook on the fuse entry points, the capital-flow hook on
 # every deposit and exit entry point; no hook carries substrates.
-PENDING_ACTION_PRE_HOOK = Web3.to_checksum_address(
+PENDING_ACTION_PRE_HOOK = to_checksum_address(
     "0xbd1654f1932ef6869ce0c4e4a4d593c8678b17ec"
 )
-CAPITAL_FLOW_PRE_HOOK = Web3.to_checksum_address(
+CAPITAL_FLOW_PRE_HOOK = to_checksum_address(
     "0xc8efdb4f33b7112f6d68b0d864ded0badc4c9029"
 )
 
@@ -276,13 +274,13 @@ def test_sdk_reproduces_the_onchain_calldata(nonce):
     expected_target = {70: ACCESS_MANAGER, 76: ACCESS_MANAGER, 78: USDC, 92: USDC}.get(
         nonce, VAULT
     )
-    assert Web3.to_checksum_address(row["to"]) == expected_target
+    assert to_checksum_address(row["to"]) == expected_target
     assert EXPECTED[nonce]() == _onchain(nonce)
 
 
 def test_creates_are_what_the_migration_wired():
     fuses_added = decode(["address[]"], _onchain(67)[4:])[0]
-    assert {Web3.to_checksum_address(a) for a in fuses_added} == {
+    assert {to_checksum_address(a) for a in fuses_added} == {
         CREATED[name]
         for name in (
             "HyperCoreDepositFuse",
@@ -299,7 +297,7 @@ def test_creates_are_what_the_migration_wired():
     hooks = dict(
         zip(
             [s.hex() for s in selectors],
-            [Web3.to_checksum_address(a) for a in implementations],
+            [to_checksum_address(a) for a in implementations],
             strict=True,
         )
     )

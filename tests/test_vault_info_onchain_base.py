@@ -21,13 +21,13 @@ from collections import Counter
 from unittest.mock import patch
 
 from _live import archive_context, provider_url
-from web3 import Web3
-from web3.providers.rpc import HTTPProvider
+from eth_utils import to_checksum_address
 
 from ipor_fusion import Web3Context, validate_vault
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.vault_data import fetch_vault_data
 
-VAULT = Web3.to_checksum_address("0x7743931f74157C8aC65697660102555d40D09a77")
+VAULT = to_checksum_address("0x7743931f74157C8aC65697660102555d40D09a77")
 CHAIN_ID = 8453
 BLOCK = 46334673
 EXPECTED_IDLE_USDC = 10 * 10**6  # 10 USDC (6 decimals) sitting idle on the vault
@@ -51,7 +51,7 @@ def test_idle_underlying_reconciles_on_real_base_vault():
 
 # Batched reads keep the fetch at a handful of round trips per pipeline. The
 # per-call fan-out this replaced issued ~50 eth_calls here, each wrapped in two
-# eth_chainId lookups by web3's validation middleware.
+# eth_chainId lookups.
 MAX_ETH_CALLS = 20
 
 
@@ -60,15 +60,13 @@ def test_fetch_stays_within_round_trip_budget():
     url = provider_url("BASE_PROVIDER_URL")
 
     methods: Counter[str] = Counter()
-    make_request = HTTPProvider.make_request
+    request = RpcClient.request
 
-    def counting(provider, method, params):
+    def counting(rpc, method, params):
         methods[method] += 1
-        return make_request(provider, method, params)
+        return request(rpc, method, params)
 
-    # web3 binds make_request when the provider is built, so the context
-    # must be created under the patch for any request to be counted.
-    with patch.object(HTTPProvider, "make_request", counting):
+    with patch.object(RpcClient, "request", counting):
         ctx = Web3Context.from_url(url)
         methods.clear()
         data = fetch_vault_data(ctx, VAULT, block=BLOCK)

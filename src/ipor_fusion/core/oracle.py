@@ -2,15 +2,15 @@ from dataclasses import dataclass
 from functools import partial
 
 from eth_abi import decode
+from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
+from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import LogReceipt
 
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.core.contract import Call, ContractWrapper
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.core.contract import Call, ContractWrapper, decode_decimals
+from ipor_fusion.core.rpc_types import RpcLog
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 from ipor_fusion.types import Amount, Decimals, Price
 
 
@@ -22,7 +22,7 @@ class AssetPriceSource:
 
 def _price_decoder(asset: ChecksumAddress, value: tuple[int, int]) -> Price:
     amount, decimals = value
-    return Price(asset=asset, amount=Amount(amount), decimals=Decimals(decimals))
+    return Price(asset=asset, amount=Amount(amount), decimals=decode_decimals(decimals))
 
 
 class PriceOracleMiddleware(ContractWrapper):
@@ -35,14 +35,14 @@ class PriceOracleMiddleware(ContractWrapper):
             "getSourceOfAssetPrice(address)",
             asset,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def chainlink_feed_registry(self) -> Call[ChecksumAddress]:
         return self._view(
             "CHAINLINK_FEED_REGISTRY()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_asset_price(self, asset_address: ChecksumAddress) -> Call[Price]:
@@ -57,7 +57,9 @@ class PriceOracleMiddleware(ContractWrapper):
         """Decimals of every ``getAssetPrice`` answer. Only the middleware
         deployed before the August 2024 audit has this getter."""
         return self._view(
-            "BASE_CURRENCY_DECIMALS()", output_types=["uint256"], decoder=Decimals
+            "BASE_CURRENCY_DECIMALS()",
+            output_types=["uint256"],
+            decoder=decode_decimals,
         )
 
     # ── Composite read on ``ctx``: event replay ────────────────────────────
@@ -69,17 +71,15 @@ class PriceOracleMiddleware(ContractWrapper):
             (asset, source) = decode(["address", "address"], event["data"])
             sources.append(
                 AssetPriceSource(
-                    asset=Web3.to_checksum_address(asset),
-                    source=Web3.to_checksum_address(source),
+                    asset=to_checksum_address(asset),
+                    source=to_checksum_address(source),
                 )
             )
         return sources
 
-    def _get_asset_price_source_updated_events(
-        self, ctx: Web3Context
-    ) -> list[LogReceipt]:
+    def _get_asset_price_source_updated_events(self, ctx: Web3Context) -> list[RpcLog]:
         event_signature_hash = HexBytes(
-            Web3.keccak(text="AssetPriceSourceUpdated(address,address)")
+            keccak(text="AssetPriceSourceUpdated(address,address)")
         ).to_0x_hex()
         return list(
             ctx.get_logs(contract_address=self._address, topics=[event_signature_hash])
@@ -125,7 +125,9 @@ def price_oracle_middleware(
     oracle = PriceOracleMiddleware(address)
     try:
         decimals = oracle.base_currency_decimals().call(ctx)
-    except (EmptyCallResultError, ContractLogicError):
+    except (EmptyCallResultError, ContractRevertError, DecodingError):
+        # With unusable base decimals the current ABI cannot decode a legacy
+        # one-word price, so every price of such an oracle reads as unreadable.
         return oracle
     return LegacyPriceOracleMiddleware(address, decimals)
 
@@ -166,7 +168,7 @@ class PriceOracleMiddlewareManager(ContractWrapper):
             "getSourceOfAssetPrice(address)",
             asset,
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )
 
     def get_asset_price(self, asset_address: ChecksumAddress) -> Call[Price]:
@@ -183,7 +185,7 @@ class PriceOracleMiddlewareManager(ContractWrapper):
         return self._view(
             "getConfiguredAssets()",
             output_types=["address[]"],
-            decoder=lambda lst: [Web3.to_checksum_address(a) for a in lst],
+            decoder=lambda lst: [to_checksum_address(a) for a in lst],
         )
 
     def get_price_oracle_middleware(self) -> Call[ChecksumAddress]:
@@ -191,5 +193,5 @@ class PriceOracleMiddlewareManager(ContractWrapper):
         return self._view(
             "getPriceOracleMiddleware()",
             output_types=["address"],
-            decoder=Web3.to_checksum_address,
+            decoder=to_checksum_address,
         )

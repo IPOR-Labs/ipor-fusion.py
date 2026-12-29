@@ -68,7 +68,9 @@ def _assert_fees_json(data: dict) -> None:
     assert fees["performance_fee_recipients"] == [
         {"recipient": ADDR_FEE_RECIPIENT, "fee_percent": 8.0, "fee_bps": 800}
     ]
-    assert fees["high_water_mark"]["high_water_mark"] == 10**6
+    assert fees["high_water_mark"]["high_water_mark"] == 1_020_000 * 10**12
+    assert fees["high_water_mark"]["high_water_mark_scale"] == 10**12
+    assert fees["high_water_mark"]["assets_per_share"] == "1.02"
     assert fees["unrealized_management_fee"]["raw"] == 5 * 10**6
     # Every timestamp carries a rendered companion; 1699999000 is the value
     # `_configure_fee_mocks` puts on the management fee.
@@ -108,12 +110,12 @@ def mock_fee_contracts():
         )
         hwm_getter = manager.get_plasma_vault_high_water_mark_performance_fee
         hwm_getter.return_value.call.return_value = HighWaterMarkPerformanceFee(
-            # Asset units per whole share, so 6 decimals for the USDC vault
-            # these fixtures model — not the vault's 18 share decimals.
-            high_water_mark=10**6,
+            # USDC units per whole share times the FeeManager's scale.
+            high_water_mark=1_020_000 * 10**12,
             last_update=1699999000,
             update_interval=86400,
         )
+        manager.high_water_mark_scale.return_value.call.return_value = 10**12
         yield manager
 
 
@@ -169,12 +171,11 @@ class TestConfigSetProvider:
         cfg_data = json.loads(tmp_config[1].read_text(encoding="utf-8"))
         assert cfg_data["providers"]["1"] == "https://rpc.example.com"
 
-    @patch("web3.Web3")
-    def test_auto_detect_chain_id(self, mock_web3_cls, tmp_config):
+    @patch("ipor_fusion.core.rpc.RpcClient")
+    def test_auto_detect_chain_id(self, mock_rpc_cls, tmp_config):
         mock_instance = MagicMock()
-        mock_instance.eth.chain_id = 42161
-        mock_web3_cls.return_value = mock_instance
-        mock_web3_cls.HTTPProvider.return_value = "mock_provider"
+        mock_instance.chain_id.return_value = 42161
+        mock_rpc_cls.return_value = mock_instance
 
         runner = CliRunner()
         result = runner.invoke(
@@ -461,9 +462,9 @@ class TestVaultInfo:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 12345678
+        mock_ctx.rpc.block_number.return_value = 12345678
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 12345678,
             "timestamp": 1700000000,
         }
@@ -594,9 +595,9 @@ class TestVaultInfo:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 12345678
+        mock_ctx.rpc.block_number.return_value = 12345678
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 12345678,
             "timestamp": 1700000000,
         }
@@ -678,9 +679,9 @@ class TestVaultInfo:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 100
+        mock_ctx.rpc.block_number.return_value = 100
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 100,
             "timestamp": 1700000000,
         }
@@ -750,9 +751,9 @@ class TestVaultInfo:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 100
+        mock_ctx.rpc.block_number.return_value = 100
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 100,
             "timestamp": 1700000000,
         }
@@ -834,13 +835,13 @@ class TestVaultInfo:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 100
+        mock_ctx.rpc.block_number.return_value = 100
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 100,
             "timestamp": 1700000000,
         }
-        mock_ctx.web3.eth.get_transaction.return_value = {"blockNumber": 18500000}
+        mock_ctx.rpc.get_transaction.return_value = {"blockNumber": 18500000}
         mock_ctx.chain_id = 1
         mock_ctx.at_block.return_value = mock_ctx
         mock_ctx_cls.from_url.return_value = mock_ctx
@@ -908,9 +909,9 @@ class TestVaultInfo:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 100
+        mock_ctx.rpc.block_number.return_value = 100
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 100,
             "timestamp": 1700000000,
         }
@@ -1022,9 +1023,9 @@ class TestVaultInfoJson:
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
         mock_ctx.chain_id = 1
-        mock_ctx.web3.eth.block_number = 12345678
+        mock_ctx.rpc.block_number.return_value = 12345678
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 12345678,
             "timestamp": 1700000000,
         }
@@ -1204,13 +1205,13 @@ class TestVaultInfoJson:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 100
+        mock_ctx.rpc.block_number.return_value = 100
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 100,
             "timestamp": 1700000000,
         }
-        mock_ctx.web3.eth.get_transaction.return_value = {"blockNumber": 18500000}
+        mock_ctx.rpc.get_transaction.return_value = {"blockNumber": 18500000}
         mock_ctx.chain_id = 1
         mock_ctx.at_block.return_value = mock_ctx
         mock_ctx_cls.from_url.return_value = mock_ctx
@@ -1288,9 +1289,9 @@ class TestVaultInfoJson:
 
         mock_ctx = MagicMock()
         mock_ctx.cache = NullCache()
-        mock_ctx.web3.eth.block_number = 100
+        mock_ctx.rpc.block_number.return_value = 100
         mock_ctx.default_block = "latest"
-        mock_ctx.web3.eth.get_block.return_value = {
+        mock_ctx.rpc.get_block.return_value = {
             "number": 100,
             "timestamp": 1700000000,
         }

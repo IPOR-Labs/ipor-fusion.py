@@ -34,8 +34,12 @@ from dataclasses import dataclass
 from _simulate import address_substrate, assert_all_success
 from constants import BASE_MERKL_CLAIM_WRAPPER_FUSE
 from eth_abi import decode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    keccak,
+    to_checksum_address,
+    to_hex,
+)
 
 from ipor_fusion import (
     ERC20,
@@ -47,24 +51,23 @@ from ipor_fusion import (
     Web3Context,
 )
 from ipor_fusion.config.roles import Roles
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import ChainId
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
-VAULT_ADDRESS = Web3.to_checksum_address("0xe883426B4fc84A7f5cc86415CAbBef43E73a4CC8")
-ALPHA_ADDRESS = Web3.to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
+VAULT_ADDRESS = to_checksum_address("0xe883426B4fc84A7f5cc86415CAbBef43E73a4CC8")
+ALPHA_ADDRESS = to_checksum_address("0x48d3615d78B152819ea0367adF7b9944e399ac9a")
 # On-chain holder of FUSE_MANAGER_ROLE (300) — only used by the zero-delta
 # test to grant an extra substrate; the claim itself needs no governance.
-FUSE_MANAGER_HOLDER = Web3.to_checksum_address(
-    "0xd556a9FA4dd83aDE79B89f4A431c57169D00D4a6"
-)
+FUSE_MANAGER_HOLDER = to_checksum_address("0xd556a9FA4dd83aDE79B89f4A431c57169D00D4a6")
 # Claimed wrapper token (aBascbETH wrapper) that self-unwraps on transfer.
-WRAPPER = Web3.to_checksum_address("0xa1A67b55a88ab8Dcc86B765C1Cd85887e24ad7AA")
+WRAPPER = to_checksum_address("0xa1A67b55a88ab8Dcc86B765C1Cd85887e24ad7AA")
 # Token actually received by the vault after the wrapper unwraps: aBascbETH,
 # the Aave Base cbETH aToken (REBASING). Shares its symbol with WRAPPER above.
-A_BAS_CB_ETH = Web3.to_checksum_address("0xcf3D55c10DB69f28fD1A75Bd73f3D8A2d9c595ad")
+A_BAS_CB_ETH = to_checksum_address("0xcf3D55c10DB69f28fD1A75Bd73f3D8A2d9c595ad")
 
 # One block before the real production claim tx (see module docstring).
 PINNED_BLOCK = 49185302
@@ -82,11 +85,11 @@ REBASE_TOLERANCE_WEI = 2
 CLAIM_REWARDS_SELECTOR = function_signature_to_4byte_selector(
     "claimRewards((address,bytes)[])"
 )
-REWARDS_CLAIMED_TOPIC = Web3.keccak(
-    text="MerklClaimWrapperFuseRewardsClaimed(address,address,uint256,address)"
-).to_0x_hex()
+REWARDS_CLAIMED_TOPIC = to_hex(
+    keccak(text="MerklClaimWrapperFuseRewardsClaimed(address,address,uint256,address)")
+)
 UNSUPPORTED_TOKEN_SELECTOR = bytes(
-    Web3.keccak(text="MerklClaimWrapperFuseUnsupportedReceivedToken(address)")[:4]
+    keccak(text="MerklClaimWrapperFuseUnsupportedReceivedToken(address)")[:4]
 ).hex()
 
 # Merkle proof for (vault, WRAPPER, CLAIM_AMOUNT) — from the real claim tx
@@ -124,7 +127,7 @@ class _Setup:
     wrapper_token: ERC20
 
 
-def _prepared_sim(web3_base: Web3) -> _Setup:
+def _prepared_sim(rpc_base: RpcClient) -> _Setup:
     """Simulator over untouched production state at PINNED_BLOCK.
 
     Everything the claim needs is already configured on-chain: the fuse is
@@ -132,9 +135,9 @@ def _prepared_sim(web3_base: Web3) -> _Setup:
     granted MERKL substrate. The wiring asserts below are real pinned-block
     reads documenting those preconditions.
     """
-    ctx = Web3Context(
-        web3=web3_base, chain_id=ChainId(web3_base.eth.chain_id)
-    ).at_block(PINNED_BLOCK)
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(rpc_base.chain_id())).at_block(
+        PINNED_BLOCK
+    )
 
     plasma_vault = PlasmaVault(VAULT_ADDRESS)
     rewards = RewardsManager(plasma_vault.get_rewards_claim_manager_address().call(ctx))
@@ -148,7 +151,7 @@ def _prepared_sim(web3_base: Web3) -> _Setup:
     assert rewards.is_reward_fuse_supported(BASE_MERKL_CLAIM_WRAPPER_FUSE).call(ctx)
 
     sim = VaultSimulator(
-        web3=web3_base,
+        rpc=rpc_base,
         vault=VAULT_ADDRESS,
         alpha=ALPHA_ADDRESS,
         block=hex(PINNED_BLOCK),
@@ -181,8 +184,8 @@ def _claimed_event_count(execute_logs: list[dict]) -> int:
     )
 
 
-def test_simulate_merkl_wrapper_claim_forwards_unwrapped_token(web3_base):
-    setup = _prepared_sim(web3_base)
+def test_simulate_merkl_wrapper_claim_forwards_unwrapped_token(rpc_base):
+    setup = _prepared_sim(rpc_base)
     sim, rewards, reward_token = setup.sim, setup.rewards, setup.reward_token
 
     rcm_before = sim.observe(reward_token.balance_of(rewards.address))
@@ -219,10 +222,10 @@ def test_simulate_merkl_wrapper_claim_forwards_unwrapped_token(web3_base):
     assert _claimed_event_count(result.execute_logs) == 1
 
 
-def test_simulate_merkl_wrapper_claim_rejects_ungranted_received_token(web3_base):
+def test_simulate_merkl_wrapper_claim_rejects_ungranted_received_token(rpc_base):
     # Only the aToken is granted on the MERKL market in production, so listing
     # the WRAPPER as a received token must trip the substrate gate and revert.
-    setup = _prepared_sim(web3_base)
+    setup = _prepared_sim(rpc_base)
     sim, rewards = setup.sim, setup.rewards
 
     sim.execute_call(call=rewards.claim_rewards([_claim_action([WRAPPER])]))
@@ -244,14 +247,14 @@ def test_simulate_merkl_wrapper_claim_rejects_ungranted_received_token(web3_base
     assert rejected_token.lower() == WRAPPER.lower()
 
 
-def test_simulate_merkl_wrapper_claim_zero_delta_received_token_is_noop(web3_base):
+def test_simulate_merkl_wrapper_claim_zero_delta_received_token_is_noop(rpc_base):
     # WRAPPER self-unwraps during the claim, so its balance delta is zero —
     # the fuse must skip it: no transfer, no event. Listing it as a received
     # token first requires granting it as a MERKL substrate; the grant
     # replaces the whole list, so pass the aToken and the WRAPPER together
     # (pranked as the on-chain FUSE_MANAGER_ROLE holder — eth_simulateV1
     # without validation allows any `from`).
-    setup = _prepared_sim(web3_base)
+    setup = _prepared_sim(rpc_base)
     sim, rewards = setup.sim, setup.rewards
 
     sim.add_call(

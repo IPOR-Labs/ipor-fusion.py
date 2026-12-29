@@ -7,8 +7,7 @@ import pytest
 from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 import ipor_fusion.preflight as preflight_module
 from ipor_fusion.core.plasma_vault import BalanceFuse
@@ -35,10 +34,10 @@ from ipor_fusion.types import ChainId, FuseAddress, MarketId
 
 
 def _addr(byte: str) -> FuseAddress:
-    return FuseAddress(Web3.to_checksum_address("0x" + byte * 20))
+    return FuseAddress(to_checksum_address("0x" + byte * 20))
 
 
-WHITELIST = FuseWhitelist(Web3.to_checksum_address("0x" + "aa" * 20))
+WHITELIST = FuseWhitelist(to_checksum_address("0x" + "aa" * 20))
 EULER = MarketId(11)
 CUSTOM = MarketId(9001)
 TYPES = {36: "EulerV2BalanceFuse", 41: "EulerV2SupplyFuse", 38: "EulerV2BorrowFuse"}
@@ -49,7 +48,7 @@ SUPPLY = _addr("03")  # active EulerV2SupplyFuse
 BORROW = _addr("04")  # active EulerV2BorrowFuse
 COPY = _addr("05")  # a redeployed copy, not listed
 CUSTOM_FUSE = _addr("06")  # not listed, in a market with nothing listed
-ZERO_ADDRESS = Web3.to_checksum_address("0x" + "00" * 20)
+ZERO_ADDRESS = to_checksum_address("0x" + "00" * 20)
 
 # fuse -> (state, type, timestamp); market -> listed fuses
 LISTED = {
@@ -65,15 +64,17 @@ def _sel(signature: str) -> bytes:
     return function_signature_to_4byte_selector(signature)
 
 
-def _ctx() -> MagicMock:
+def _ctx(types: tuple[list[int], list[str]] | None = None) -> MagicMock:
+    type_ids, names = types or (list(TYPES), list(TYPES.values()))
+
     def handler(to: str, data: bytes) -> bytes:
         assert to == WHITELIST.address, to
         selector = bytes(data[:4])
         if selector == _sel("getFuseTypes()"):
-            return encode(["uint16[]", "string[]"], [list(TYPES), list(TYPES.values())])
+            return encode(["uint16[]", "string[]"], [type_ids, names])
         if selector == _sel("getFuseByAddress(address)"):
             (fuse,) = decode(["address"], data[4:])
-            fuse = FuseAddress(Web3.to_checksum_address(fuse))
+            fuse = FuseAddress(to_checksum_address(fuse))
             state, fuse_type, ts = LISTED.get(fuse, (0, 0, 0))
             shown = fuse if state else "0x" + "00" * 20
             return encode(
@@ -93,6 +94,31 @@ def _ctx() -> MagicMock:
 
 
 class TestRead:
+    @pytest.mark.parametrize(
+        ("raw", "listed"),
+        [
+            (
+                (1, 36, "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", 3),
+                (1, 36, "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", 3),
+            ),
+            ((0, 0, ZERO_ADDRESS, 0), (0, 0, ZERO_ADDRESS, 0)),
+        ],
+        ids=["listed", "not-listed"],
+    )
+    def test_the_listed_address_is_checksummed(self, raw, listed):
+        types = ["uint16", "uint16", "address", "uint32"]
+
+        call = WHITELIST.get_fuse_by_address(COPY)
+
+        assert call.decode(encode(types, raw)) == listed
+
+    def test_a_fuse_type_name_is_read_as_plain_text(self):
+        raw = encode(["uint16[]", "string[]"], [[36, 41], ["\x1b[31mEuler\n", "Aave"]])
+
+        names = WHITELIST.get_fuse_types().decode(raw)
+
+        assert names == {36: "[31mEuler ", 41: "Aave"}
+
     def test_an_unknown_fuse_reads_as_not_listed(self):
         entries = read_fuse_entries(_ctx(), WHITELIST, [COPY, NEW_BALANCE])
 
@@ -229,7 +255,7 @@ class TestDocument:
         ctx = _ctx()
         ctx.default_block = block
         ctx.call.side_effect = lambda to, data, *block: b""
-        ctx.web3.eth.get_code.return_value = code
+        ctx.rpc.get_code.return_value = code
         return ctx
 
     def test_a_block_before_the_whitelist_was_deployed_names_it(self):
@@ -249,7 +275,7 @@ class TestDocument:
             " not deployed yet at block 100000000: ask for a later block, or"
             " omit it for the latest."
         )
-        ctx.web3.eth.get_code.assert_called_once_with(WHITELIST.address, 100_000_000)
+        ctx.rpc.get_code.assert_called_once_with(WHITELIST.address, 100_000_000)
 
     @pytest.mark.parametrize(
         ("block", "code"), [("latest", b""), (100_000_000, b"\x60\x80")]
@@ -341,6 +367,41 @@ class TestValidateVault:
 
         assert finding.check == "incomplete_read"
 
+    @pytest.mark.parametrize(
+        ("checked", "missing"),
+        [
+            ({}, [SUPPLY, NEW_BALANCE]),
+            ({SUPPLY: EULER}, [NEW_BALANCE]),
+            ({NEW_BALANCE: EULER}, [SUPPLY]),
+        ],
+    )
+    def test_a_fuse_the_check_does_not_cover_blocks_the_ok_line(self, checked, missing):
+        from ipor_fusion.validation import _fuse_whitelist_findings
+
+        state = self._state()
+        state.fuses = [SUPPLY]
+        state.fuse_markets = {SUPPLY: EULER}
+        state.balance_fuses = [BalanceFuse(EULER, NEW_BALANCE)]
+        check = check_fuses(_ctx(), WHITELIST, checked)
+
+        (finding,) = _fuse_whitelist_findings(state, check)
+
+        assert (finding.check, finding.severity) == ("incomplete_read", "warning")
+        assert finding.message == (
+            "WARNING — the Fuse Whitelist check has no entry for "
+            f"{', '.join(missing)}: not checked against the Fuse Whitelist"
+        )
+
+    def test_an_uncovered_fuse_is_reported_after_the_issues(self):
+        from ipor_fusion.validation import _fuse_whitelist_findings
+
+        check = check_fuses(_ctx(), WHITELIST, {COPY: EULER})
+
+        issue, uncovered = _fuse_whitelist_findings(self._state(), check)
+
+        assert (issue.check, uncovered.check) == ("fuse_whitelist", "incomplete_read")
+        assert OLD_BALANCE in uncovered.message
+
     def test_a_fuse_of_market_zero_is_not_checked_or_reported(self):
         from ipor_fusion.validation import _fuse_whitelist_findings, _vault_fuses
 
@@ -396,6 +457,63 @@ class TestValidateVault:
         (finding,) = validation.findings
         assert (finding.check, finding.severity) == ("incomplete_read", "warning")
         assert "AddressRegistryError" in finding.message
+
+
+_UNEVEN_TYPES = pytest.mark.parametrize(
+    "types",
+    [([36, 41], ["EulerV2BalanceFuse"]), ([36], ["EulerV2BalanceFuse", "Extra"])],
+    ids=["more-ids", "more-names"],
+)
+
+
+@_UNEVEN_TYPES
+class TestUnevenFuseTypes:
+    def _message(self, types) -> str:
+        return f"{len(types[0])} fuse type ids and {len(types[1])} names"
+
+    def test_the_read_raises_a_decoding_error_naming_both_lengths(self, types):
+        with pytest.raises(DecodingError, match=self._message(types)):
+            read_fuse_entries(_ctx(types), WHITELIST, [SUPPLY])
+
+    def test_preflight_reports_an_unreadable_whitelist(self, types):
+        actions = [MagicMock(fuse=COPY, market_id=EULER)]
+        with patch.object(
+            preflight_module,
+            "fuse_whitelist_for_chain",
+            return_value=WHITELIST,
+            autospec=True,
+        ):
+            (finding,) = preflight_module._whitelist_findings(_ctx(types), actions)
+
+        assert (finding.check, finding.severity) == ("fuse_whitelist", "warning")
+        assert "could not be read (DecodingError)" in finding.message
+
+    def test_validate_vault_reports_an_incomplete_read(self, types):
+        from ipor_fusion.validation import validate_vault
+
+        state = TestValidateVault()._state()
+        with (
+            patch(
+                "ipor_fusion.validation.fetch_vault_data",
+                return_value=state,
+                autospec=True,
+            ),
+            patch(
+                "ipor_fusion.validation.validate_vault_state",
+                side_effect=lambda s, fuse_whitelist: _empty_validation(),
+                autospec=True,
+            ),
+            patch(
+                "ipor_fusion.validation.fuse_whitelist_for_chain",
+                return_value=WHITELIST,
+                autospec=True,
+            ),
+        ):
+            validation = validate_vault(_ctx(types), state.vault)
+
+        (finding,) = validation.findings
+        assert (finding.check, finding.severity) == ("incomplete_read", "warning")
+        assert "DecodingError" in finding.message
 
 
 def _empty_validation():

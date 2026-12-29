@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3.types import Timestamp
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.crosschain.contracts import (
@@ -32,6 +31,7 @@ from ipor_fusion.types import (
     ProposalId,
     ReturnRequestId,
     StargateAssetId,
+    Timestamp,
     TransferId,
 )
 

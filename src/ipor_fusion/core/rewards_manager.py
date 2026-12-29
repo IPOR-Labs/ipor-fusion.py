@@ -2,12 +2,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
-from web3.types import Timestamp
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.contract import Call, ContractWrapper
 from ipor_fusion.core.fuse_action import FuseAction
-from ipor_fusion.types import Amount, FuseAddress, Period
+from ipor_fusion.types import Amount, FuseAddress, Period, Timestamp
 
 
 @dataclass(slots=True)
@@ -33,7 +32,7 @@ def _vesting_data_decoder(value: tuple[int, int, int, int]) -> VestingData:
 
 
 def _fuse_list_decoder(value: tuple[str, ...]) -> list[FuseAddress]:
-    return [FuseAddress(Web3.to_checksum_address(item)) for item in value]
+    return [FuseAddress(to_checksum_address(item)) for item in value]
 
 
 class RewardsManager(ContractWrapper):

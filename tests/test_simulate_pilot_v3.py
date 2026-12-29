@@ -25,7 +25,7 @@ from constants import (
     ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
     ARBITRUM_V3_GEARBOX_V3_FARM_FUSE,
 )
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -38,6 +38,7 @@ from ipor_fusion import (
 from ipor_fusion.fuses import (
     AaveV3SupplyFuse,
     CompoundV3SupplyFuse,
+    ERC4626SupplyFuseAbi,
     FluidInstadappStakingFuse,
     FluidInstadappSupplyFuse,
     GearboxStakeFuse,
@@ -50,28 +51,20 @@ log = logging.getLogger(__name__)
 
 PINNED_BLOCK = 250690377  # mirrors anvil.reset_fork(...) in the original test
 
-FLUID_POOL_TOKEN = Web3.to_checksum_address(
-    "0x1A996cb54bb95462040408C06122D45D6Cdb6096"
-)
-FLUID_STAKING_CONTRACT = Web3.to_checksum_address(
+FLUID_POOL_TOKEN = to_checksum_address("0x1A996cb54bb95462040408C06122D45D6Cdb6096")
+FLUID_STAKING_CONTRACT = to_checksum_address(
     "0x48f89d731C5e3b5BeE8235162FC2C639Ba62DB7d"
 )
-AAVE_AUSDC_TOKEN = Web3.to_checksum_address(
-    "0x724dc807b04555b71ed48a6896b6f41593b8c637"
-)
-COMPOUND_CUSDC_TOKEN = Web3.to_checksum_address(
-    "0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf"
-)
-GEARBOX_D_TOKEN = Web3.to_checksum_address("0x890A69EF363C9c7BdD5E36eb95Ceb569F63ACbF6")
-GEARBOX_FARMD_TOKEN = Web3.to_checksum_address(
-    "0xD0181a36B0566a8645B7eECFf2148adE7Ecf2BE9"
-)
+AAVE_AUSDC_TOKEN = to_checksum_address("0x724dc807b04555b71ed48a6896b6f41593b8c637")
+COMPOUND_CUSDC_TOKEN = to_checksum_address("0x9c4ec768c28520b50860ea7a15bd7213a9ff58bf")
+GEARBOX_D_TOKEN = to_checksum_address("0x890A69EF363C9c7BdD5E36eb95Ceb569F63ACbF6")
+GEARBOX_FARMD_TOKEN = to_checksum_address("0xD0181a36B0566a8645B7eECFf2148adE7Ecf2BE9")
 
 
-def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
+def test_simulate_supply_and_withdraw_from_aave_v3(rpc_arb):
     """Cleanup Fluid stake, supply on Aave V3, withdraw — all in one batch."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -102,7 +95,9 @@ def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
             f"({raw_usdc}) — pre-conditions for original test's invariant don't hold"
         )
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
@@ -110,7 +105,7 @@ def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
     aave = AaveV3SupplyFuse(ARBITRUM_AAVE_V3_SUPPLY_FUSE)
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
 
     # ── Setup: owner grants ALPHA to ANVIL_WALLET ────────────────────────
@@ -174,10 +169,10 @@ def test_simulate_supply_and_withdraw_from_aave_v3(web3_arb):
     assert ausdc_post_withdraw.value < supply_amount  # < not 0 due to interest
 
 
-def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
+def test_simulate_supply_and_withdraw_from_compound_v3(rpc_arb):
     """Cleanup Fluid stake, supply on Compound V3, withdraw — single batch."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -195,7 +190,9 @@ def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
     if fluid_stake == 0 and raw_usdc < 11_000_000_000:
         pytest.skip("vault preconditions not met for Compound V3 supply test")
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
@@ -206,7 +203,7 @@ def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
     supply_amount = expected_post_cleanup - 1_000_000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),
@@ -236,10 +233,10 @@ def test_simulate_supply_and_withdraw_from_compound_v3(web3_arb):
     assert raw_usdc_post_withdraw.value >= supply_amount
 
 
-def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
+def test_simulate_supply_and_withdraw_from_fluid(rpc_arb):
     """Cleanup Fluid stake, then re-supply + re-stake into Fluid — round trip."""
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -255,7 +252,9 @@ def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
     if fluid_stake == 0 and raw_usdc < 11_000_000_000:
         pytest.skip("vault preconditions not met for Fluid re-supply test")
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
@@ -264,7 +263,7 @@ def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
     re_supply_amount = expected_post_cleanup - 1_000_000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),
@@ -297,14 +296,14 @@ def test_simulate_supply_and_withdraw_from_fluid(web3_arb):
     assert raw_usdc_after.value < 1_000_000_000  # almost everything re-staked
 
 
-def test_simulate_supply_and_withdraw_from_gearbox(web3_arb):
+def test_simulate_supply_and_withdraw_from_gearbox(rpc_arb):
     """Cleanup Fluid stake, grant FARMD substrate, supply+stake on Gearbox, then unstake+withdraw.
 
     Original test calls anvil.grant_market_substrates(..., 4, [farmd_substrate]).
     Same effect via a `plasma_vault.grant_market_substrates(...)` impersonated call.
     """
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(web3=web3_arb, chain_id=ChainId(web3_arb.eth.chain_id)).at_block(
+    ctx = Web3Context(rpc=rpc_arb, chain_id=ChainId(rpc_arb.chain_id())).at_block(
         PINNED_BLOCK
     )
 
@@ -321,12 +320,16 @@ def test_simulate_supply_and_withdraw_from_gearbox(web3_arb):
     if fluid_stake == 0 and raw_usdc < 11_000_000_000:
         pytest.skip("vault preconditions not met for Gearbox test")
 
-    fluid_supply = FluidInstadappSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5)
+    fluid_supply = FluidInstadappSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_5, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     fluid_staking_fuse = FluidInstadappStakingFuse(
         fuse_address=ARBITRUM_V3_FLUID_INSTADAPP_STAKING_FUSE,
         staking_address=FLUID_STAKING_CONTRACT,
     )
-    gearbox_supply = GearboxSupplyFuse(ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_3)
+    gearbox_supply = GearboxSupplyFuse(
+        ARBITRUM_V3_ERC4626_SUPPLY_FUSE_MARKET_ID_3, abi=ERC4626SupplyFuseAbi.LEGACY
+    )
     gearbox_stake = GearboxStakeFuse(
         fuse_address=ARBITRUM_V3_GEARBOX_V3_FARM_FUSE,
         staking_address=GEARBOX_FARMD_TOKEN,
@@ -336,7 +339,7 @@ def test_simulate_supply_and_withdraw_from_gearbox(web3_arb):
     supply_amount = expected_post_cleanup - 1_000_000
 
     sim = VaultSimulator(
-        web3=web3_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_arb, vault=vault_address, alpha=ANVIL_WALLET, block=block_hex
     )
     sim.add_call(
         call=access_manager.grant_role(Roles.ALPHA_ROLE, ANVIL_WALLET, 0),

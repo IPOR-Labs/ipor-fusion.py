@@ -4,10 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
+from eth_utils import (
+    function_signature_to_4byte_selector,
+    keccak,
+    to_checksum_address,
+    to_hex,
+)
 
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.plasma_vault import (
@@ -15,21 +17,27 @@ from ipor_fusion.core.plasma_vault import (
     PerformanceFeeData,
     PlasmaVault,
 )
-from ipor_fusion.errors import UnsupportedVaultVersionError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, Decimals, Fee, MarketId, Shares
-
-VAULT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-USER_ADDR = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-TOKEN_ADDR = Web3.to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
-FUSE_ADDR = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
-FUSE_ADDR_2 = Web3.to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
-ACCESS_MANAGER = Web3.to_checksum_address("0x3333333333333333333333333333333333333333")
-REWARDS_MANAGER = Web3.to_checksum_address("0x4444444444444444444444444444444444444444")
-PRICE_ORACLE = Web3.to_checksum_address("0x5555555555555555555555555555555555555555")
-WITHDRAW_MANAGER = Web3.to_checksum_address(
-    "0x6666666666666666666666666666666666666666"
+from ipor_fusion.errors import ContractRevertError, UnsupportedVaultVersionError
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Amount,
+    Decimals,
+    Fee,
+    MarketId,
+    Shares,
+    Timestamp,
 )
-FEE_ACCOUNT = Web3.to_checksum_address("0x7777777777777777777777777777777777777777")
+
+VAULT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+USER_ADDR = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+TOKEN_ADDR = to_checksum_address("0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB")
+FUSE_ADDR = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+FUSE_ADDR_2 = to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
+ACCESS_MANAGER = to_checksum_address("0x3333333333333333333333333333333333333333")
+REWARDS_MANAGER = to_checksum_address("0x4444444444444444444444444444444444444444")
+PRICE_ORACLE = to_checksum_address("0x5555555555555555555555555555555555555555")
+WITHDRAW_MANAGER = to_checksum_address("0x6666666666666666666666666666666666666666")
+FEE_ACCOUNT = to_checksum_address("0x7777777777777777777777777777777777777777")
 
 
 def _make_vault() -> tuple[PlasmaVault, MagicMock]:
@@ -133,9 +141,9 @@ class TestPlasmaVaultSendMethods:
         ctx.send.assert_called_once()
         sent_to, sent_data = ctx.send.call_args[0]
         assert sent_to == VAULT_ADDR
-        selector = Web3.keccak(
-            text="updateDependencyBalanceGraphs(uint256[],uint256[][])"
-        )[:4]
+        selector = keccak(text="updateDependencyBalanceGraphs(uint256[],uint256[][])")[
+            :4
+        ]
         assert sent_data == selector + encode(
             ["uint256[]", "uint256[][]"], [[1202, 41], [[7], [7]]]
         )
@@ -150,9 +158,9 @@ class TestPlasmaVaultSendMethods:
         ctx.send.assert_called_once()
         sent_to, sent_data = ctx.send.call_args[0]
         assert sent_to == VAULT_ADDR
-        selector = Web3.keccak(
-            text="updateDependencyBalanceGraphs(uint256[],uint256[][])"
-        )[:4]
+        selector = keccak(text="updateDependencyBalanceGraphs(uint256[],uint256[][])")[
+            :4
+        ]
         assert sent_data == selector + encode(["uint256[]", "uint256[][]"], [[], []])
 
     def test_update_callback_handler(self):
@@ -167,7 +175,7 @@ class TestPlasmaVaultSendMethods:
         assert result == {"status": 1}
         sent_to, sent_data = ctx.send.call_args[0]
         assert sent_to == VAULT_ADDR
-        expected_selector = Web3.keccak(
+        expected_selector = keccak(
             text="updateCallbackHandler(address,address,bytes4)"
         )[:4]
         assert sent_data == expected_selector + encode(
@@ -209,9 +217,7 @@ class TestPlasmaVaultSendMethods:
         call = vault.convert_to_public_vault()
         # Selector-only, no args → 4 bytes total.
         assert len(call.calldata) == 4
-        assert (
-            call.calldata.hex() == Web3.keccak(text="convertToPublicVault()")[:4].hex()
-        )
+        assert call.calldata.hex() == keccak(text="convertToPublicVault()")[:4].hex()
 
         result = call.send(ctx)
         assert result == {"status": 1}
@@ -310,9 +316,9 @@ class TestPlasmaVaultCallMethods:
 
     def test_price_oracle_address_revert_propagates(self):
         vault, ctx = _make_vault()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
 
-        with pytest.raises(ContractLogicError):
+        with pytest.raises(ContractRevertError):
             vault.read_price_oracle_address(ctx)
 
     def test_get_fuses(self):
@@ -431,8 +437,8 @@ class TestPlasmaVaultCallMethods:
 def _balance_fuse_logs(added: list[dict], removed: list[dict]) -> list[dict]:
     """Tag each log with its event's topic0, as the single OR-filtered
     eth_getLogs behind `get_balance_fuses` returns them."""
-    added_topic = Web3.keccak(text="BalanceFuseAdded(uint256,address)")
-    removed_topic = Web3.keccak(text="BalanceFuseRemoved(uint256,address)")
+    added_topic = keccak(text="BalanceFuseAdded(uint256,address)")
+    removed_topic = keccak(text="BalanceFuseRemoved(uint256,address)")
     return [{**log, "topics": [added_topic]} for log in added] + [
         {**log, "topics": [removed_topic]} for log in removed
     ]
@@ -598,8 +604,8 @@ class TestPlasmaVaultEventDecoding:
         ctx.get_logs.assert_called_once()
         (topic0_alternatives,) = ctx.get_logs.call_args.kwargs["topics"]
         assert topic0_alternatives == [
-            Web3.keccak(text="BalanceFuseAdded(uint256,address)").to_0x_hex(),
-            Web3.keccak(text="BalanceFuseRemoved(uint256,address)").to_0x_hex(),
+            to_hex(keccak(text="BalanceFuseAdded(uint256,address)")),
+            to_hex(keccak(text="BalanceFuseRemoved(uint256,address)")),
         ]
 
     def test_get_balance_fuses_empty(self):
@@ -612,19 +618,35 @@ class TestPlasmaVaultEventDecoding:
 
     def test_withdraw_manager_address_returns_latest(self):
         vault, ctx = _make_legacy_vault()
-        old_addr = Web3.to_checksum_address(
-            "0x7777777777777777777777777777777777777777"
-        )
+        old_addr = to_checksum_address("0x7777777777777777777777777777777777777777")
         event1_data = encode(["address"], [old_addr])
         event2_data = encode(["address"], [WITHDRAW_MANAGER])
         ctx.get_logs.return_value = [
-            {"data": event1_data, "blockNumber": 100},
-            {"data": event2_data, "blockNumber": 200},
+            {"data": event1_data, "blockNumber": 100, "logIndex": 0},
+            {"data": event2_data, "blockNumber": 200, "logIndex": 0},
         ]
 
         result = vault.read_withdraw_manager_address(ctx)
 
         assert result == WITHDRAW_MANAGER
+
+    @pytest.mark.parametrize("delivery_order", (1, -1), ids=("as_logged", "reversed"))
+    @pytest.mark.parametrize(
+        "later, expected",
+        ((WITHDRAW_MANAGER, WITHDRAW_MANAGER), (ZERO_ADDRESS, None)),
+        ids=("replaced", "unset"),
+    )
+    def test_withdraw_manager_address_takes_the_later_log_of_a_block(
+        self, later, expected, delivery_order
+    ):
+        vault, ctx = _make_legacy_vault()
+        earlier = to_checksum_address("0x7777777777777777777777777777777777777777")
+        ctx.get_logs.return_value = [
+            {"data": encode(["address"], [address]), "blockNumber": 100, "logIndex": i}
+            for i, address in enumerate((earlier, later))
+        ][::delivery_order]
+
+        assert vault.read_withdraw_manager_address(ctx) == expected
 
     def test_withdraw_manager_address_no_events(self):
         vault, ctx = _make_legacy_vault()
@@ -638,7 +660,7 @@ class TestPlasmaVaultEventDecoding:
         vault, ctx = _make_legacy_vault()
         event_data = encode(["address"], [WITHDRAW_MANAGER])
         ctx.get_logs.return_value = [
-            {"data": event_data, "blockNumber": 50},
+            {"data": event_data, "blockNumber": 50, "logIndex": 0},
         ]
 
         result = vault.read_withdraw_manager_address(ctx)
@@ -651,7 +673,7 @@ class TestPlasmaVaultEventDecoding:
         vault, ctx = _make_legacy_vault()
         event_data = encode(["address"], [ZERO_ADDRESS])
         ctx.get_logs.return_value = [
-            {"data": event_data, "blockNumber": 50},
+            {"data": event_data, "blockNumber": 50, "logIndex": 0},
         ]
 
         result = vault.read_withdraw_manager_address(ctx)
@@ -665,7 +687,7 @@ class TestPlasmaVaultStorageReads:
         ctx.call.return_value = encode(["uint256[]"], [[3, 7, 3]])
         slots = {
             int.from_bytes(
-                Web3.keccak(encode(["uint256", "uint256"], [market_id, base]))
+                keccak(encode(["uint256", "uint256"], [market_id, base]))
             ): fuse
             for market_id, fuse in ((3, FUSE_ADDR), (7, FUSE_ADDR_2))
             for base in [
@@ -691,7 +713,7 @@ class TestPlasmaVaultStorageReads:
 
     def test_balance_fuses_view_revert_falls_back_to_events(self):
         vault, ctx = _make_vault()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
         ctx.get_logs.return_value = []
 
         assert vault.read_balance_fuses(ctx) == []
@@ -746,7 +768,7 @@ class TestWithdrawManagerLegacySlot:
         vault, ctx = _legacy_slot_vault(VAULT_ADDR)
         ctx.call.return_value = b""
         ctx.get_logs.return_value = [
-            {"data": _word(FEE_ACCOUNT), "blockNumber": 1},
+            {"data": _word(FEE_ACCOUNT), "blockNumber": 1, "logIndex": 0},
         ]
 
         assert vault.read_withdraw_manager_address(ctx) == FEE_ACCOUNT

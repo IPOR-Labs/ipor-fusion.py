@@ -70,7 +70,7 @@ nothing on-chain.
 
 What it does not do: deploy, configure, deposit or execute. Those go through \
 the `ipor-fusion` Python SDK with a `Web3Context` that carries a private key \
-(`pip install ipor-fusion`, {_SDK_URL}). Say so explicitly when a user asks \
+(`pip install 'ipor-fusion[signer]'`, {_SDK_URL}). Say so explicitly when a user asks \
 this server to change something. To write that code, read `fusion://quickstart`: \
 the executed walk from clone to the first execute, with the factory proxy for \
 every chain. Keep its steps and their order; change only addresses and names. \
