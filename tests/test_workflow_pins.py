@@ -6,7 +6,10 @@ with either extension. Each ``uses:`` there ends in ``@`` plus 40 hex digits.
 The comment block directly above it names the tag that SHA was taken from
 (``# from tag: v1.2.3``), so a reader and an updater see the version. A
 ``uses:`` of a file under ``./.github/`` is exempt, since this test reads that
-file itself. Any other local path fails, since nothing here reads it.
+file itself. Any other local path fails, since nothing here reads it. A path
+with a ``..`` segment fails too, since it can leave ``.github/``. A quoted key,
+a flow mapping, a space before the colon or a value on the next line fails,
+pinned or not.
 """
 
 from __future__ import annotations
@@ -19,11 +22,13 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?(?P<ref>[^'\"\s]+)")
+_USES_KEY = re.compile(r"(?:^\s*(?:-\s+)*|[{,]\s*)['\"]?uses['\"]?\s*:")
 _PINNED = re.compile(r"[^@]+@[0-9a-f]{40}")
 _COMMENT = re.compile(r"^\s*#")
 _FROM_TAG = re.compile(r"^\s*# from tag: \S")
 _UNPINNED = "is not pinned by SHA"
 _UNTAGGED = "has no '# from tag:' line"
+_NOT_PLAIN = "is not a plain 'uses: <ref>' line"
 
 
 def github_yaml_files(github: Path) -> list[Path]:
@@ -34,15 +39,17 @@ def github_yaml_files(github: Path) -> list[Path]:
 
 
 def pin_violations(text: str) -> list[str]:
-    """Each ``uses:`` in ``text`` that is not SHA-pinned or names no tag."""
+    """Each ``uses`` in ``text`` that is not plain, SHA-pinned and tagged."""
     lines = text.splitlines()
     violations = []
     for number, line in enumerate(lines):
         match = _USES.match(line)
         if match is None:
+            if _COMMENT.match(line) is None and _USES_KEY.search(line):
+                violations.append(f"line {number + 1}: {line.strip()} {_NOT_PLAIN}")
             continue
         ref = match["ref"]
-        if ref.startswith("./.github/"):
+        if ref.startswith("./.github/") and ".." not in ref.split("/"):
             continue
         if _PINNED.fullmatch(ref) is None:
             violations.append(f"line {number + 1}: {ref} {_UNPINNED}")
@@ -167,6 +174,41 @@ _CHECKOUT = f"actions/checkout@{_SHA}"
             ],
             id="tag-without-comment",
         ),
+        pytest.param(
+            f"{_TAG}      - uses: ./.github/../tools/a\n",
+            [f"line 2: ./.github/../tools/a {_UNPINNED}"],
+            id="local-path-leaving-github",
+        ),
+        pytest.param(
+            '      - "uses": evil/a@v1\n',
+            [f'line 1: - "uses": evil/a@v1 {_NOT_PLAIN}'],
+            id="quoted-key",
+        ),
+        pytest.param(
+            "      - 'uses': evil/a@v1\n",
+            [f"line 1: - 'uses': evil/a@v1 {_NOT_PLAIN}"],
+            id="single-quoted-key",
+        ),
+        pytest.param(
+            "      - {uses: evil/a@v1}\n",
+            [f"line 1: - {{uses: evil/a@v1}} {_NOT_PLAIN}"],
+            id="flow-mapping",
+        ),
+        pytest.param(
+            "      - {name: x, uses: evil/a@v1}\n",
+            [f"line 1: - {{name: x, uses: evil/a@v1}} {_NOT_PLAIN}"],
+            id="flow-mapping-after-a-comma",
+        ),
+        pytest.param(
+            "      - uses : evil/a@v1\n",
+            [f"line 1: - uses : evil/a@v1 {_NOT_PLAIN}"],
+            id="space-before-colon",
+        ),
+        pytest.param(
+            "      - uses:\n          evil/a@v1\n",
+            [f"line 1: - uses: {_NOT_PLAIN}"],
+            id="value-on-next-line",
+        ),
     ],
 )
 def test_a_tag_pin_or_a_missing_tag_comment_fails(text: str, expected: list[str]):
@@ -182,6 +224,7 @@ def test_a_tag_pin_or_a_missing_tag_comment_fails(text: str, expected: list[str]
         "    uses: ./.github/workflows/python-build.yml\n",
         "      - uses: ./.github/actions/setup\n",
         "    permissions:\n      statuses: read\n",
+        "      # - {uses: evil/a@v1}\n",
     ],
     ids=[
         "pinned",
@@ -189,6 +232,7 @@ def test_a_tag_pin_or_a_missing_tag_comment_fails(text: str, expected: list[str]
         "local-workflow",
         "local-action",
         "not-a-uses-key",
+        "commented-out",
     ],
 )
 def test_a_sha_pin_with_its_tag_passes(text: str):
