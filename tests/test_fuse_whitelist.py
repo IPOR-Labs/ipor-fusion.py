@@ -112,6 +112,13 @@ class TestRead:
 
         assert call.decode(encode(types, raw)) == listed
 
+    def test_a_fuse_type_name_is_read_as_plain_text(self):
+        raw = encode(["uint16[]", "string[]"], [[36, 41], ["\x1b[31mEuler\n", "Aave"]])
+
+        names = WHITELIST.get_fuse_types().decode(raw)
+
+        assert names == {36: "[31mEuler ", 41: "Aave"}
+
     def test_an_unknown_fuse_reads_as_not_listed(self):
         entries = read_fuse_entries(_ctx(), WHITELIST, [COPY, NEW_BALANCE])
 
