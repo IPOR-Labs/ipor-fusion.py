@@ -818,7 +818,7 @@ uv run pyright                                             # Type check
 Each integration test runs when its provider URL is in `.env` (eth_simulateV1 at a
 pinned fork block, no local node) and skips otherwise; HyperEVM tests also need
 `HYPEREVM_PROVIDER_URL`, and the source-backed rehearsals a contracts checkout (see
-AGENTS.md):
+docs/agents/testing.md):
 
 ```bash
 cp .env.example .env
