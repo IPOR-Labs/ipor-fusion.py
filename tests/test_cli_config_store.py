@@ -1,4 +1,8 @@
+import errno
 import json
+import os
+import stat
+from pathlib import Path
 
 import click
 import pytest
@@ -18,6 +22,16 @@ def _patch_paths(tmp_path, monkeypatch):
     config_dir = tmp_path / ".fusion"
     monkeypatch.setattr(config_store, "CONFIG_DIR", config_dir)
     monkeypatch.setattr(config_store, "CONFIG_FILE", config_dir / "config.json")
+
+
+def _write_config(path: Path, mode: int) -> None:
+    path.parent.mkdir()
+    path.write_text("{}", encoding="utf-8")
+    path.chmod(mode)
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
 
 
 class TestDataclassDefaults:
@@ -104,6 +118,109 @@ class TestSaveConfig:
         assert loaded.providers == original.providers
         assert loaded.etherscan_api_key == original.etherscan_api_key
         assert loaded.vaults == original.vaults
+
+    @pytest.mark.parametrize(
+        ("existing_mode", "chmods"),
+        [(None, []), (0o600, []), (0o644, [0o600]), (0o664, [0o600])],
+    )
+    def test_only_the_owner_can_read_the_file(
+        self, tmp_path, monkeypatch, existing_mode, chmods
+    ):
+        config_file = tmp_path / ".fusion" / "config.json"
+        if existing_mode is not None:
+            _write_config(config_file, existing_mode)
+        seen_chmods = []
+        modes_at_write = []
+        chmod, write_text = Path.chmod, Path.write_text
+
+        def recording_chmod(path, mode):
+            seen_chmods.append(mode)
+            chmod(path, mode)
+
+        def recording_write_text(path, *args, **kwargs):
+            modes_at_write.append(_mode(path))
+            return write_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "chmod", recording_chmod)
+        monkeypatch.setattr(Path, "write_text", recording_write_text)
+
+        save_config(FusionConfig(etherscan_api_key="secret"))
+
+        # A new file needs no chmod: it is never open to others, even while empty.
+        assert seen_chmods == chmods
+        assert modes_at_write == [0o600]
+        assert _mode(config_file) == 0o600
+        assert load_config().etherscan_api_key == "secret"
+
+    def test_a_new_directory_is_open_to_its_owner_only(self, tmp_path):
+        save_config(FusionConfig())
+        assert _mode(tmp_path / ".fusion") == 0o700
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores permissions")
+    @pytest.mark.parametrize("read_only_mode", [0o400, 0o444])
+    def test_a_read_only_file_is_not_overwritten(self, tmp_path, read_only_mode):
+        config_file = tmp_path / ".fusion" / "config.json"
+        _write_config(config_file, read_only_mode)
+
+        with pytest.raises(click.ClickException, match="Permission denied"):
+            save_config(FusionConfig(etherscan_api_key="secret"))
+
+        assert config_file.read_text(encoding="utf-8") == "{}"
+        assert _mode(config_file) == 0o400
+
+    def test_a_file_that_cannot_be_protected_is_not_written(
+        self, tmp_path, monkeypatch
+    ):
+        config_file = tmp_path / ".fusion" / "config.json"
+        _write_config(config_file, 0o664)
+
+        def refusing_chmod(path, mode):
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(path))
+
+        monkeypatch.setattr(Path, "chmod", refusing_chmod)
+
+        with pytest.raises(click.ClickException) as excinfo:
+            save_config(FusionConfig(etherscan_api_key="secret"))
+
+        assert excinfo.value.message == (
+            f"Cannot save config {config_file}: Operation not permitted"
+        )
+        assert config_file.read_text(encoding="utf-8") == "{}"
+
+    def test_a_directory_that_cannot_be_created_is_reported(self, tmp_path):
+        (tmp_path / ".fusion").write_text("", encoding="utf-8")
+
+        with pytest.raises(click.ClickException) as excinfo:
+            save_config(FusionConfig())
+
+        assert excinfo.value.message == (
+            f"Cannot save config {tmp_path / '.fusion' / 'config.json'}: File exists"
+        )
+
+    def test_a_symlinked_file_stays_a_symlink(self, tmp_path):
+        target = tmp_path / "dotfiles" / "fusion.json"
+        _write_config(target, 0o644)
+        config_file = tmp_path / ".fusion" / "config.json"
+        config_file.parent.mkdir()
+        config_file.symlink_to(target)
+
+        save_config(FusionConfig(etherscan_api_key="secret"))
+
+        assert config_file.is_symlink()
+        assert _mode(target) == 0o600
+        saved = json.loads(target.read_text(encoding="utf-8"))
+        assert saved["etherscan_api_key"] == "secret"
+
+    def test_a_failed_serialization_leaves_no_file(self, tmp_path, monkeypatch):
+        def failing_dump(self, **kwargs):
+            raise ValueError("cannot serialize")
+
+        monkeypatch.setattr(FusionConfig, "model_dump_json", failing_dump)
+
+        with pytest.raises(ValueError, match="cannot serialize"):
+            save_config(FusionConfig())
+
+        assert not (tmp_path / ".fusion" / "config.json").exists()
 
 
 class TestLoadConfigValidation:

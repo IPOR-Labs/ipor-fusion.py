@@ -33,9 +33,21 @@ from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.fuse_decoding import decode_execute_calldata, fuse_classes_for
 from ipor_fusion.core.multicall import Multicall3, Multicall3Batch
 from ipor_fusion.core.plasma_vault import PlasmaVault
-from ipor_fusion.core.simulation import VaultSimulator, is_simulate_v1_supported
+from ipor_fusion.core.simulation import (
+    SimulationObservation,
+    VaultSimulator,
+    simulate_v1_probe_error,
+)
 from ipor_fusion.core.simulation_result import SimulatedCallResult, SimulationResult
-from ipor_fusion.errors import ContractRevertError, ExecutePreflightError, RpcError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    EmptyCallResultError,
+    ExecutePreflightError,
+    RpcError,
+    RpcMethodUnavailableError,
+    RpcResponseError,
+    SimulationError,
+)
 from ipor_fusion.fuse_whitelist import (
     FUSE_WHITELIST_READ_ERRORS,
     check_fuses,
@@ -380,6 +392,32 @@ def _total_assets_findings(
     ]
 
 
+def _unavailable_finding(error: RpcError) -> PreflightFinding:
+    # The class and code only: an RPC error's text can carry the provider URL.
+    if isinstance(error, RpcMethodUnavailableError):
+        reason = "the provider does not support eth_simulateV1"
+    else:
+        what = type(error).__name__
+        if isinstance(error, RpcResponseError):
+            what += f", code {error.code}"
+        reason = (
+            f"the eth_simulateV1 probe failed ({what}), so the provider may not"
+            " support it"
+        )
+    return PreflightFinding(
+        "simulation_unavailable", "warning", f"{reason}: the batch was not run"
+    )
+
+
+def _total_assets(observation: SimulationObservation[Amount]) -> Amount | None:
+    """The observed ``totalAssets``, ``None`` when the read reverted or returned
+    no decodable value."""
+    try:
+        return observation.value
+    except (SimulationError, EmptyCallResultError, DecodingError):
+        return None
+
+
 def _simulate(
     ctx: Web3Context,
     vault: PlasmaVault,
@@ -388,14 +426,9 @@ def _simulate(
     block: int,
     max_drop_bps: int,
 ) -> tuple[PreflightSimulation | None, list[PreflightFinding]]:
-    if not is_simulate_v1_supported(ctx.rpc):
-        return None, [
-            PreflightFinding(
-                "simulation_unavailable",
-                "warning",
-                "the provider does not support eth_simulateV1: the batch was not run",
-            )
-        ]
+    error = simulate_v1_probe_error(ctx.rpc)
+    if error is not None:
+        return None, [_unavailable_finding(error)]
     # The block is the parent: the batch runs in a new block on top of it.
     simulator = VaultSimulator(ctx.rpc, vault=vault.address, alpha=sender, block=block)
     before = simulator.observe(vault.total_assets(), label="totalAssets before")
@@ -406,8 +439,8 @@ def _simulate(
         success=result.success,
         revert_reason=result.revert_reason,
         gas_used=result.gas_used,
-        total_assets_before=before.value if before.result.success else None,
-        total_assets_after=after.value if after.result.success else None,
+        total_assets_before=_total_assets(before),
+        total_assets_after=_total_assets(after),
     )
     if result.success:
         return simulation, _total_assets_findings(

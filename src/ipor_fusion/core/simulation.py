@@ -202,14 +202,20 @@ def is_simulate_v1_supported(rpc: RpcClient) -> bool:
     simulation-based features in production code without raising; for tests,
     prefer `pytest.skip` based on this check.
     """
+    return simulate_v1_probe_error(rpc) is None
+
+
+def simulate_v1_probe_error(rpc: RpcClient) -> RpcError | None:
+    """What a minimal `eth_simulateV1` request was refused with, ``None`` when
+    the node answered it. Transport errors raise."""
     call = {"to": ZERO_ADDRESS, "input": "0x"}
     try:
         rpc.request(
             "eth_simulateV1", [{"blockStateCalls": [{"calls": [call]}]}, "latest"]
         )
-    except RpcError:
-        return False
-    return True
+    except RpcError as exc:
+        return exc
+    return None
 
 
 class VaultSimulator:
@@ -582,7 +588,9 @@ class VaultSimulator:
         """Send every queued block in one ``eth_simulateV1`` request. Raises
         ``SimulationRunError`` when the request fails or the response is
         malformed; every observation is then left unresolved."""
-        sources = [c for b in self._blocks for c in b.calls]
+        # Copied: an override provider runs below and could queue more.
+        blocks = [list(b.calls) for b in self._blocks]
+        sources = [call for calls in blocks for call in calls]
         for source in sources:
             if source.observation is not None:
                 source.observation._result = None
@@ -604,7 +612,7 @@ class VaultSimulator:
         except RpcError as exc:
             raise SimulationRunError(f"eth_simulateV1 failed: {exc}") from exc
 
-        result = parse_simulate_response(sources, response)
+        result = parse_simulate_response(blocks, response)
         for source, call_result in zip(sources, result.calls, strict=True):
             if source.observation is not None:
                 source.observation._result = call_result
