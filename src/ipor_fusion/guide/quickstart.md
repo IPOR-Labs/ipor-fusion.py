@@ -77,9 +77,14 @@ clone = factory.clone(
 )
 receipt = clone.send(ctx)
 # The factory's admin can replace the component factories: read them at the receipt's block.
-# If either call below raises, the vault is already deployed: keep the receipt, never send
-# another clone, and repeat the two calls. If the decode raises again, a factory may have been
-# replaced later in the same block: read the factories at receipt["blockNumber"] - 1 instead.
+# If either call below raises, do not send another clone: this one was mined. A reorg may have
+# moved it to another block, so fetch its receipt again:
+#     from ipor_fusion import parse_tx_hash
+#     new_receipt = ctx.rpc.get_transaction_receipt(parse_tx_hash(receipt["transactionHash"]))
+# None: not mined again yet, ask later; if it stays None, do as after a timeout (see
+# Web3Context.send). Status 0: it reverted, no vault exists. Status 1: repeat the two calls
+# with `new_receipt` in place of `receipt`. If the decode raises again, a factory may have been
+# replaced later in the same block: read the factories at new_receipt["blockNumber"] - 1 instead.
 factories = factory.get_factory_addresses().call(ctx, block=receipt["blockHash"])
 instance = factory.decode_clone_receipt(receipt, component_factories=factories)
 vault_address = instance.plasma_vault
