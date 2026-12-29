@@ -866,6 +866,7 @@ def _derived_reads(
             _collect_breakdown_token_addresses(
                 lending.morpho_positions, lending.aave_positions
             ),
+            failed,
         )
         check = _safe_call(
             partial(
