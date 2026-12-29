@@ -27,7 +27,12 @@ from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 
 from ipor_fusion.core.access import AccessManager, CallPermission
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.block_witness import (
+    WitnessLog,
+    inconsistent_block_message,
+    witness_log,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.fuse_decoding import decode_execute_calldata, fuse_classes_for
@@ -174,11 +179,23 @@ def _market_id_call(fuse: FuseAddress) -> Call[MarketId]:
     )
 
 
-def _pinned(ctx: Web3Context) -> tuple[Web3Context, int]:
+def _pinned(ctx: Web3Context) -> tuple[Web3Context, int, WitnessLog | None]:
     """``ctx`` pinned to the number of the block it names (a number, hash or tag
     such as ``finalized``), resolved once."""
-    block = int(ctx.rpc.get_block(ctx.default_block)["number"])
-    return ctx.at_block(block), block
+    header = ctx.rpc.get_block(ctx.default_block)
+    block = int(header["number"])
+    log = witness_log(ctx.chain_id, block, int(header["timestamp"]))
+    pinned = ctx.at_block(block)
+    witness_batches(pinned, log)
+    return pinned, block, log
+
+
+def _inconsistent_block_findings(log: WitnessLog | None) -> list[PreflightFinding]:
+    witness = log.report() if log else None
+    if witness is None or witness.status != "differs":
+        return []
+    message = inconsistent_block_message(witness)
+    return [PreflightFinding("inconsistent_block", "warning", message)]
 
 
 def _permission_finding(
@@ -574,7 +591,7 @@ def preflight_execute(
     if not actions:
         raise ValueError("preflight needs at least one action")
     _validate_drop_bps(max_total_assets_drop_bps)
-    ctx, block = _pinned(ctx)
+    ctx, block, log = _pinned(ctx)
     plasma_vault = PlasmaVault(vault)
     batch = Multicall3(ctx).batch()
     manager = batch.add(plasma_vault.get_access_manager_address())
@@ -615,6 +632,7 @@ def preflight_execute(
         )
         + (_whitelist_findings(ctx, preflight_actions) if fuse_whitelist else [])
     )
+    findings += _inconsistent_block_findings(log)
     simulation, simulated = (
         _simulate(ctx, plasma_vault, actions, sender, block, max_total_assets_drop_bps)
         if simulate

@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 
 from ipor_fusion import (
     BalanceFuse,
+    BlockWitness,
     Erc20Holdings,
     Finding,
     LendingMarketHealth,
@@ -142,6 +143,7 @@ class State:
     unpriceable_priced_tokens: list[Unpriceable] | None = None
     unimplemented_getters: list[str] = field(default_factory=list)
     failed_reads: list[str] = field(default_factory=list)
+    block_witness: BlockWitness | None = None
     market_balances: dict[int, int] = field(default_factory=dict)
     erc20: Erc20Holdings = field(default_factory=Erc20Holdings)
 
