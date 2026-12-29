@@ -12,9 +12,9 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > Hyperlend market (63: fuses and substrates) are under active development. For the
 > crosschain and HyperCore markets the SDK follows their official deployment listed in
 > ipor-abi (the 2026-10-21 contracts release for crosschain, the 2026-11-19 one for
-> HyperCore) and nothing earlier. The Hyperlend market follows the public contracts only
-> and is not deployed yet. Their interfaces may change or be removed between minor
-> versions, with no backward compatibility. Route no production capital through them.
+> HyperCore) and nothing earlier. The Hyperlend market follows the public contracts only;
+> its fuses are whitelisted on HyperEVM. Their interfaces may change or be removed between
+> minor versions, with no backward compatibility. Route no production capital through them.
 > Everything else in the package is production. `server_info` and `fusion changelog`
 > list the same status (`PREVIEW_FEATURES`).
 
@@ -687,8 +687,8 @@ HTTP API directly.
 
 `ipor_fusion.hyperlend` holds the fuse encoders of the Hyperlend lending market
 (`contracts/fuses/hyperlend/` in `ipor-fusion`). It is a preview: the family is
-not deployed yet and has no audit, and it follows only the official contracts,
-with no backward compatibility.
+whitelisted on HyperEVM and has no audit, and it follows only the official
+contracts, with no backward compatibility.
 
 | Class.method | Solidity function | Action |
 |---|---|---|
