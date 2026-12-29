@@ -166,15 +166,20 @@ def _ctx() -> Web3Context:
     return Web3Context(rpc, ChainId(1), cache=NullCache())
 
 
-@pytest.fixture(autouse=True)
-def _isolated(tmp_path, monkeypatch):
-    """A frozen clock, a config naming a provider for chain 1, no cache."""
-    monkeypatch.setattr(vault_info, "datetime", FrozenDatetime)
-    monkeypatch.setattr(vault_rendering, "datetime", FrozenDatetime)
+def _fake_chain_config(tmp_path, monkeypatch):
+    """A config naming a provider for chain 1, no cache."""
     monkeypatch.setattr(config_store, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(config_store, "CONFIG_FILE", tmp_path / "config" / "c.json")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     save_config(FusionConfig(providers={"1": "https://rpc.invalid"}))
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path, monkeypatch):
+    """A frozen clock over `_fake_chain_config`."""
+    monkeypatch.setattr(vault_info, "datetime", FrozenDatetime)
+    monkeypatch.setattr(vault_rendering, "datetime", FrozenDatetime)
+    _fake_chain_config(tmp_path, monkeypatch)
 
 
 def _document() -> str:

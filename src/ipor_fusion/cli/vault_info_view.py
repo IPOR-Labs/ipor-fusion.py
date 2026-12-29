@@ -21,6 +21,7 @@ from ipor_fusion.cli.vault_rendering import (
     _format_amount,
     _format_remaining,
     _format_usd,
+    _format_utc,
     _print_table,
 )
 from ipor_fusion.core.access import RoleAccountJson
@@ -38,6 +39,7 @@ from ipor_fusion.readers.hypercore import (
 from ipor_fusion.substrates import (
     format_market_label,
 )
+from ipor_fusion.timestamps import unix_to_iso
 from ipor_fusion.types import ZERO_ADDRESS, ChainId, PlasmaVaultAddress, Price, Shares
 from ipor_fusion.validation import (
     validate_vault_state,
@@ -51,7 +53,6 @@ from ipor_fusion.vault_info import (
     _format_high_water_mark,
     _role_accounts_json,
     _share_price,
-    _unix_to_iso,
     _wad_to_percent,
     build_vault_info_json,
 )
@@ -143,10 +144,10 @@ def _print_identity(
     click.echo(f"Chain:            {chain_label} (chain-id={chain_id})")
     block_suffix = " (latest)" if data.is_latest else ""
     click.echo(f"Block:            {data.block_number}{block_suffix}")
-    block_iso = _unix_to_iso(data.block_timestamp)
+    block_iso = _format_utc(data.block_timestamp)
     click.echo(f"Block time:       {data.block_timestamp} ({block_iso})")
     if data.deployment_block is not None and data.deployment_timestamp is not None:
-        deploy_iso = _unix_to_iso(data.deployment_timestamp)
+        deploy_iso = _format_utc(data.deployment_timestamp)
         age = _format_age(data.deployment_timestamp)
         click.echo(
             f"Deployed at:      block {data.deployment_block} ({deploy_iso}, {age})"
@@ -208,7 +209,7 @@ def _print_managers(data: VaultData) -> None:
         release_fmt = _format_amount(wmd.shares_to_release, data.share_decimals)
         click.echo(f"  Shares to release: {release_fmt}")
         if wmd.last_release_funds_timestamp > 0:
-            last_iso = _unix_to_iso(wmd.last_release_funds_timestamp)
+            last_iso = _format_utc(wmd.last_release_funds_timestamp)
             click.echo(f"  Last release:   {last_iso}")
         _print_pending_requests(data)
 
@@ -289,7 +290,7 @@ def _print_fees(data: VaultData) -> None:
         )
         hwm_line = f"    high-water mark: {rate} {data.asset_symbol} per share"
         if hwm.last_update > 0:
-            hwm_line += f" (updated {_unix_to_iso(hwm.last_update)})"
+            hwm_line += f" (updated {_format_utc(hwm.last_update)})"
         else:
             # 0 is the contract's "never" sentinel, common on a fresh vault.
             hwm_line += " (never updated)"
@@ -380,7 +381,7 @@ def _print_hypercore_pending(pending: HyperCorePendingState | None) -> None:
     if pending.pending:
         click.echo(
             f"  Pending action: {last} (id {pending.action_id}) until"
-            f" {_unix_to_iso(pending.pending_until)}; L1 block {pending.current_l1_block}"
+            f" {_format_utc(pending.pending_until)}; L1 block {pending.current_l1_block}"
         )
         if pending.effect_rewards_manager != ZERO_ADDRESS:
             click.echo(
@@ -425,9 +426,14 @@ def _print_pending_requests(data: VaultData) -> None:
         if assets is not None and data.asset_price_usd is not None:
             usd_val = (assets / 10**data.asset_decimals) * data.asset_price_usd
             usd_str = f" (${usd_val:,.2f})"
-        end_iso = _unix_to_iso(req.end_withdraw_window_timestamp)
+        end_iso = _format_utc(req.end_withdraw_window_timestamp)
         remaining = req.end_withdraw_window_timestamp - data.block_timestamp
-        remaining_str = _format_remaining(remaining)
+        # A count of days up to an end no date can name says nothing.
+        remaining_str = (
+            "far future"
+            if unix_to_iso(req.end_withdraw_window_timestamp) is None
+            else _format_remaining(remaining)
+        )
         status = "can_withdraw" if req.can_withdraw else "waiting"
         rows.append(
             (

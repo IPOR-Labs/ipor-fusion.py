@@ -28,6 +28,7 @@ from ipor_fusion.cli.vault_info_view import (
     _print_vault_info,
 )
 from ipor_fusion.cli.vault_rendering import (
+    _format_utc,
     _print_table,
 )
 from ipor_fusion.config.roles import Roles
@@ -54,7 +55,6 @@ from ipor_fusion.vault_data import (
     fetch_vault_data,
 )
 from ipor_fusion.vault_info import (
-    _unix_to_iso,
     build_vault_validation_json,
 )
 
@@ -272,7 +272,7 @@ def validate(
     else:
         click.echo(f"Vault:   {validation.vault}")
         click.echo(f"Chain:   {chain_label} (chain-id={chain_id})")
-        block_iso = _unix_to_iso(validation.block_timestamp)
+        block_iso = _format_utc(validation.block_timestamp)
         click.echo(f"Block:   {validation.block_number} ({block_iso})")
         _print_validation(validation)
     if validation.verdict == "critical":
