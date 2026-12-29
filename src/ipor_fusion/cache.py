@@ -133,7 +133,7 @@ class FileContractCache:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             _logger.warning("contract cache %s unreadable, ignored: %s", self.path, exc)
             return {}
         if not isinstance(raw, dict):
