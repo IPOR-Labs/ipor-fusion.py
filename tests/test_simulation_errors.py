@@ -16,9 +16,16 @@ from ipor_fusion import (
     SimulationError,
     SimulationResult,
     VaultSimulator,
+    is_simulate_v1_supported,
 )
 from ipor_fusion.core.contract import Call
-from ipor_fusion.errors import register_custom_errors
+from ipor_fusion.errors import (
+    MalformedRpcResponseError,
+    RpcError,
+    RpcMethodUnavailableError,
+    RpcResponseError,
+    register_custom_errors,
+)
 
 TOKEN = to_checksum_address("0x" + "11" * 20)
 
@@ -224,3 +231,28 @@ def test_records_are_frozen() -> None:
 def test_construction_rejects_an_error_on_success() -> None:
     with pytest.raises(ValueError, match="carries an error"):
         _call(success=True, error="execution reverted")
+
+
+def test_a_node_that_answers_the_probe_supports_simulation() -> None:
+    rpc = MagicMock()
+    rpc.request.return_value = [{"calls": []}]
+
+    assert is_simulate_v1_supported(rpc) is True
+    ((method, _params), _kwargs) = rpc.request.call_args
+    assert method == "eth_simulateV1"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RpcMethodUnavailableError("no such method", -32601),
+        RpcResponseError("rate limited", -32005),
+        MalformedRpcResponseError("not JSON"),
+    ],
+    ids=["method-not-found", "rate-limit", "malformed"],
+)
+def test_a_refused_probe_reads_as_no_simulation(error: RpcError) -> None:
+    rpc = MagicMock()
+    rpc.request.side_effect = error
+
+    assert is_simulate_v1_supported(rpc) is False

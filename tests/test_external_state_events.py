@@ -3,6 +3,7 @@ pinned upstream commit (fetched, not derived from the Python list), and the
 decoder's identity, strictness and unknown-topic behavior."""
 
 import re
+from typing import get_args, get_type_hints
 
 import pytest
 from _event_args import assert_event_class_mirrors_spec
@@ -14,6 +15,7 @@ from ipor_fusion import (
     EXTERNAL_STATE_EVENT_CLASSES,
     EXTERNAL_STATE_EVENT_SPECS,
     EXTERNAL_STATE_TOPICS,
+    ExternalStateEventArgs,
     ExternalStateEventDecodeError,
     decode_external_state_event,
     external_state_event_name,
@@ -272,6 +274,14 @@ def test_every_spec_has_an_event_class():
     assert set(EXTERNAL_STATE_EVENT_CLASSES) == {
         spec.name for spec in EXTERNAL_STATE_EVENT_SPECS
     }
+
+
+def test_the_args_alias_lists_every_event_class_args_type():
+    used = {
+        get_type_hints(event_class)["args"]
+        for event_class in EXTERNAL_STATE_EVENT_CLASSES.values()
+    }
+    assert set(get_args(ExternalStateEventArgs)) == used
 
 
 @pytest.mark.parametrize(

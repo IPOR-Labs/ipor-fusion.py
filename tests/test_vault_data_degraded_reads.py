@@ -45,6 +45,7 @@ from ipor_fusion.core import logs, rpc_codec
 from ipor_fusion.core.plasma_vault import _TOTAL_ASSETS_IN_ALL_MARKETS_SLOT
 from ipor_fusion.errors import ContractRevertError, RpcError
 from ipor_fusion.mcp.models import VaultInfoResponse
+from ipor_fusion.readers.aave_v3 import _RESERVE_DATA_TYPES
 from ipor_fusion.types import ChainId, MarketId
 from ipor_fusion.validation import validate_vault_state
 
@@ -93,6 +94,8 @@ _ANSWERS: dict[tuple[str, bytes], Answer] = {
 
 
 def _handler(to: str, data: bytes) -> bytes:
+    if data[:4] == _selector("getReserveData(address)"):
+        return bytes(32 * len(_RESERVE_DATA_TYPES))
     if data[:4] in (
         _selector("position(bytes32,address)"),
         _selector("market(bytes32)"),
@@ -296,3 +299,101 @@ def test_an_unknown_withdraw_manager_is_not_reported_as_none(kind):
     assert "Withdraw Manager: unknown (could not be read)" in result.output
     assert "Withdraw Manager: N/A" not in result.output
     assert "withdraw_manager could not be read" in result.output
+
+
+class _UnpricedBreakdownRpc(_FailingRpc):
+    """The batch pricing the breakdown's tokens fails: the only one that asks
+    for the zero address, the token of the empty Morpho market."""
+
+    def _fails(self, method: str, params: Sequence[object]) -> bool:
+        if method != "eth_call":
+            return False
+        tx = params[0]
+        assert isinstance(tx, dict)
+        data = bytes.fromhex(str(tx.get("data") or tx.get("input"))[2:])
+        return _selector("getAssetPrice(address)") + bytes(32) in data
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_unread_breakdown_prices_are_named_and_the_read_goes_on(kind):
+    data = fetch_vault_data(_ctx(_UnpricedBreakdownRpc(kind)), VAULT, block=BLOCK)
+
+    assert data.token_prices_usd is None
+    assert data.failed_reads == ["token_prices"]
+    assert data.morpho_positions
+    (message,) = [
+        f.message
+        for f in validate_vault_state(data).findings
+        if f.check == "incomplete_read"
+    ]
+    assert "token_prices could not be read: the position breakdown" in message
+
+
+def test_a_programming_error_in_the_breakdown_prices_still_raises():
+    class Broken(_UnpricedBreakdownRpc):
+        def request(self, method: str, params: Sequence[object]) -> object:
+            if self._fails(method, params):
+                raise KeyError("bug")
+            return FakeRpc.request(self, method, params)
+
+    with pytest.raises(KeyError, match="bug"):
+        fetch_vault_data(_ctx(Broken("rpc_error")), VAULT, block=BLOCK)
+
+
+def test_an_aave_asset_whose_read_reverts_is_named_and_the_others_stay():
+    other = _addr("aa0a")
+    a_token = _addr("a70c")
+
+    def reserve(args: bytes) -> bytes:
+        if args != _word(ASSET):
+            raise ContractRevertError("execution reverted")
+        words = [_word(a_token) if i == 8 else bytes(32) for i in range(15)]
+        return b"".join(words)
+
+    answers: dict[tuple[str, bytes], Answer] = {
+        (VAULT, _selector("getMarketSubstrates(uint256)")): lambda args: encode(
+            ["bytes32[]"],
+            [
+                [_word(ASSET), _word(other)]
+                if int.from_bytes(args) == IporFusionMarkets.AAVE_V3
+                else _SUBSTRATES.get(MarketId(int.from_bytes(args)), [])
+            ],
+        ),
+        (AAVE_POOL, _selector("getReserveData(address)")): reserve,
+        (a_token, _selector("balanceOf(address)")): encode(["uint256"], [7]),
+    }
+
+    def handler(to: str, data: bytes) -> bytes:
+        answer = answers.get((to, data[:4]))
+        if answer is None:
+            return _handler(to, data)
+        return answer(data[4:]) if callable(answer) else answer
+
+    rpc = FakeRpc(
+        chain_id=1,
+        block=BLOCK,
+        timestamp=TIMESTAMP,
+        handler=handler,
+        storage=_storage(withdraw_manager_slot=True),
+    )
+
+    data = fetch_vault_data(_ctx(rpc), VAULT, block=BLOCK)
+
+    assert data.aave_positions is not None
+    positions = data.aave_positions[IporFusionMarkets.AAVE_V3]
+    assert [p.asset for p in positions] == [ASSET]
+    assert data.failed_reads == [
+        f"aave_positions: {other} in market {IporFusionMarkets.AAVE_V3}"
+    ]
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_a_failed_role_scan_is_shown_as_unavailable_not_as_a_failed_read(kind):
+    """Display only, and a provider that refuses `eth_getLogs` would otherwise
+    put a warning on every vault."""
+    rpc = _FailingRpc(kind, method="eth_getLogs")
+
+    data = fetch_vault_data(_ctx(rpc), VAULT, block=BLOCK)
+
+    assert data.role_accounts is None
+    assert data.failed_reads == []

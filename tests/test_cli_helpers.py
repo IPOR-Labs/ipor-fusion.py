@@ -2194,7 +2194,9 @@ class TestBreakdownTokenPrices:
 
     def test_fetch_prices_returns_none_for_empty_set(self):
         ctx = MagicMock()
-        assert _fetch_breakdown_token_prices(ctx, MagicMock(), set()) is None
+        failed: list[str] = []
+        assert _fetch_breakdown_token_prices(ctx, MagicMock(), set(), failed) is None
+        assert failed == []
         ctx.call.assert_not_called()
 
     def test_fetch_prices_keys_lowercase_and_skips_unknown(self):
@@ -2210,8 +2212,12 @@ class TestBreakdownTokenPrices:
         ctx.call.side_effect = multicall_aware(handler)
         oracle = PriceOracleMiddleware(oracle_addr)
 
-        result = _fetch_breakdown_token_prices(ctx, oracle, {_TOKEN_USDC, _TOKEN_WETH})
+        failed: list[str] = []
+        result = _fetch_breakdown_token_prices(
+            ctx, oracle, {_TOKEN_USDC, _TOKEN_WETH}, failed
+        )
 
+        assert failed == []
         assert result == {_TOKEN_USDC.lower(): 1234.56}
         assert ctx.call.call_count == 1
 
