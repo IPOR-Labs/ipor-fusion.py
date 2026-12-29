@@ -35,8 +35,11 @@ assets), ``unresolved`` when every root is ``partial`` (total failure),
 Design:
 - All network access goes through :class:`OracleMappingReader` (the single
   seam). Every read is "safe": a revert/decode failure yields ``None`` so one
-  bad asset never aborts the whole map. The pure logic (classification,
-  recursion, event collapse) takes a reader and is unit-testable with a fake.
+  bad asset never aborts the whole map. A read the node did not answer is not
+  an absent getter: the node needing it is ``partial`` with ``read_failed``,
+  and a failed read of the asset list or the vault itself raises. The pure
+  logic (classification, recursion, event collapse) takes a reader and is
+  unit-testable with a fake.
 - SDK primitives are reused for the reads that already exist
   (``PriceOracleMiddleware``, ``PriceOracleMiddlewareManager``, ``ERC20``,
   ``PlasmaVault``); only the feed-probe reads are added here.
@@ -45,7 +48,7 @@ Adding a feed type:
 
 1. Wrapper class (``ContractWrapper``) exposing its getters.
 2. Revert-safe reader probes on :class:`OracleMappingReader` (``None`` on
-   failure); both live in ``oracle_mapping_reader``.
+   a revert or undecodable answer); both live in ``oracle_mapping_reader``.
 3. ``TYPE_*`` constant (``oracle_mapping_nodes``) + ``_resolve_*`` function
    (``oracle_mapping_nodes`` for a leaf, here when it recurses); recurse only into
    middleware assets — component *feeds* belong in ``source_detail``.
@@ -62,6 +65,8 @@ Adding a feed type:
 """
 
 from __future__ import annotations
+
+from contextlib import suppress
 
 from eth_typing import ChecksumAddress
 
@@ -102,6 +107,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     Price,
 )
+from ipor_fusion.vault_reads import _READ_ERRORS
 
 __all__ = [
     "ASSET_PRICE_SOURCE_UPDATED_TOPIC",
@@ -359,41 +365,76 @@ def _resolve(
     visited: set[str],
     max_depth: int,
 ) -> OracleNode:
-    """Resolve one asset into a node (recursively for derived feeds)."""
-    symbol = reader.symbol(asset)
-    decimals = reader.token_decimals(asset)
+    """Resolve one asset into a node (recursively for derived feeds).
+
+    A read the node did not answer makes this node ``partial``; it keeps what
+    was read before the failure.
+    """
+    symbol: str | None = None
+    decimals: Decimals | None = None
+    price: Price | None = None
+    source: ChecksumAddress | None = None
+    try:
+        symbol = reader.symbol(asset)
+        decimals = reader.token_decimals(asset)
+        # The oracle's getAssetPrice is authoritative and independent of how far
+        # we can explain the feed, so read it up front — even cycle/depth-capped
+        # nodes carry the real price.
+        price = reader.asset_price(asset)
+        capped = _cap_reason(asset, depth, visited, max_depth)
+        if capped is None:
+            source = reader.source_of(asset)
+            return _resolve_source(
+                reader,
+                asset,
+                symbol,
+                decimals,
+                source,
+                price,
+                depth,
+                visited,
+                max_depth,
+            )
+        reason = capped
+    except _READ_ERRORS:
+        reason = "read_failed"
+    return _partial(
+        asset,
+        symbol,
+        decimals,
+        source,
+        TYPE_UNKNOWN,
+        reason,
+        [symbol or asset],
+        price,
+    )
+
+
+def _cap_reason(
+    asset: ChecksumAddress, depth: int, visited: set[str], max_depth: int
+) -> str | None:
+    """Why the recursion stops at this asset, ``None`` when it goes on."""
+    if asset.lower() in visited:
+        return "cycle_detected"
+    if depth > max_depth:
+        return "max_depth_exceeded"
+    return None
+
+
+def _resolve_source(
+    reader: OracleMappingReader,
+    asset: ChecksumAddress,
+    symbol: str | None,
+    decimals: Decimals | None,
+    source: ChecksumAddress | None,
+    price: Price | None,
+    depth: int,
+    visited: set[str],
+    max_depth: int,
+) -> OracleNode:
+    """Explain the feed behind ``source``."""
     label = symbol or asset
     key = asset.lower()
-
-    # The oracle's getAssetPrice is authoritative and independent of how far we
-    # can explain the feed, so read it up front — even cycle/depth-capped nodes
-    # carry the real price.
-    price = reader.asset_price(asset)
-
-    if key in visited:
-        return _partial(
-            asset,
-            symbol,
-            decimals,
-            None,
-            TYPE_UNKNOWN,
-            "cycle_detected",
-            [label],
-            price,
-        )
-    if depth > max_depth:
-        return _partial(
-            asset,
-            symbol,
-            decimals,
-            None,
-            TYPE_UNKNOWN,
-            "max_depth_exceeded",
-            [label],
-            price,
-        )
-
-    source = reader.source_of(asset)
     if source is None or source.lower() == ZERO_ADDRESS:
         return _apply_dependency_status(
             _resolve_middleware_fallback(
@@ -477,11 +518,17 @@ def build_oracle_mapping(
         try:
             configured.append(resolve_asset(reader, asset, max_depth))
         except Exception:
+            symbol: str | None = None
+            decimals: Decimals | None = None
+            with suppress(*_READ_ERRORS):
+                symbol = reader.symbol(asset)
+            with suppress(*_READ_ERRORS):
+                decimals = reader.token_decimals(asset)
             configured.append(
                 _partial(
                     asset,
-                    reader.symbol(asset),
-                    reader.token_decimals(asset),
+                    symbol,
+                    decimals,
                     None,
                     TYPE_UNKNOWN,
                     "resolution_error",
