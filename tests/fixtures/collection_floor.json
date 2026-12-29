@@ -339,7 +339,7 @@
     ]
   },
   "tests/test_workflow_pins.py": {
-    "min_items": 36,
+    "min_items": 40,
     "functions": [
       "test_a_sha_pin_with_its_tag_passes",
       "test_a_tag_pin_or_a_missing_tag_comment_fails",

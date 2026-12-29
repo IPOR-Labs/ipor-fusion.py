@@ -7,9 +7,18 @@ The comment block directly above it names the tag that SHA was taken from
 (``# from tag: v1.2.3``), so a reader and an updater see the version. A
 ``uses:`` of a file under ``./.github/`` is exempt, since this test reads that
 file itself. Any other local path fails, since nothing here reads it. A path
-with a ``..`` segment fails too, since it can leave ``.github/``. A quoted key,
-a flow mapping, a space before the colon or a value on the next line fails,
-pinned or not.
+with a ``..`` segment fails too, since it can leave ``.github/``. Any other
+spelling of ``uses:`` on a line that is not a comment fails, pinned or not:
+
+- a quoted key;
+- a flow mapping or sequence;
+- an anchor or a YAML tag before the key;
+- a space before the colon;
+- a value on the next line.
+
+``uses:`` inside a string or a trailing comment fails too. A key that does not
+spell ``uses`` and its colon on one line is not found, such as an escaped key,
+an alias or an explicit ``? uses``.
 """
 
 from __future__ import annotations
@@ -22,7 +31,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*['\"]?(?P<ref>[^'\"\s]+)")
-_USES_KEY = re.compile(r"(?:^\s*(?:-\s+)*|[{,]\s*)['\"]?uses['\"]?\s*:")
+_USES_KEY = re.compile(r"(?<![\w-])uses['\"]?\s*:")
 _PINNED = re.compile(r"[^@]+@[0-9a-f]{40}")
 _COMMENT = re.compile(r"^\s*#")
 _FROM_TAG = re.compile(r"^\s*# from tag: \S")
@@ -200,6 +209,21 @@ _CHECKOUT = f"actions/checkout@{_SHA}"
             id="flow-mapping-after-a-comma",
         ),
         pytest.param(
+            "    steps: [uses: evil/a@v1]\n",
+            [f"line 1: steps: [uses: evil/a@v1] {_NOT_PLAIN}"],
+            id="flow-sequence",
+        ),
+        pytest.param(
+            "      - &a uses: evil/a@v1\n",
+            [f"line 1: - &a uses: evil/a@v1 {_NOT_PLAIN}"],
+            id="anchored-key",
+        ),
+        pytest.param(
+            "      - !!str uses: evil/a@v1\n",
+            [f"line 1: - !!str uses: evil/a@v1 {_NOT_PLAIN}"],
+            id="yaml-tagged-key",
+        ),
+        pytest.param(
             "      - uses : evil/a@v1\n",
             [f"line 1: - uses : evil/a@v1 {_NOT_PLAIN}"],
             id="space-before-colon",
@@ -224,6 +248,7 @@ def test_a_tag_pin_or_a_missing_tag_comment_fails(text: str, expected: list[str]
         "    uses: ./.github/workflows/python-build.yml\n",
         "      - uses: ./.github/actions/setup\n",
         "    permissions:\n      statuses: read\n",
+        "        with:\n          max-uses: 3\n",
         "      # - {uses: evil/a@v1}\n",
     ],
     ids=[
@@ -232,6 +257,7 @@ def test_a_tag_pin_or_a_missing_tag_comment_fails(text: str, expected: list[str]
         "local-workflow",
         "local-action",
         "not-a-uses-key",
+        "hyphenated-key",
         "commented-out",
     ],
 )
