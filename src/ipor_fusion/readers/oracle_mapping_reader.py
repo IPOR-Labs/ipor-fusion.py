@@ -1,6 +1,8 @@
 """Revert-safe on-chain reads for the oracle mapping: the single network seam
 (:class:`OracleMappingReader`) and the feed-probe wrappers the SDK does not
-expose elsewhere."""
+expose elsewhere. ``None`` means the contract did not answer the getter (a
+revert, no data, undecodable data); a node that did not answer the request
+raises."""
 
 from __future__ import annotations
 
@@ -8,6 +10,7 @@ from functools import cached_property
 from typing import TypeVar
 
 from eth_abi import decode
+from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
 
@@ -20,6 +23,7 @@ from ipor_fusion.core.oracle import (
     price_oracle_middleware,
 )
 from ipor_fusion.core.rpc_types import BlockId
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     Amount,
@@ -122,6 +126,9 @@ class _Erc4626Vault(ContractWrapper):
 
 T = TypeVar("T")
 
+# What a contract that lacks a getter, or refuses the call, answers with.
+_ANSWER_FAILURES = (ContractRevertError, EmptyCallResultError, DecodingError)
+
 
 class OracleMappingReader:
     """Revert-safe on-chain reads against a fixed ``Web3Context`` (and block)."""
@@ -141,7 +148,7 @@ class OracleMappingReader:
     def _safe(self, call: Call[T]) -> T | None:
         try:
             return call.call(self._ctx)
-        except Exception:
+        except _ANSWER_FAILURES:
             return None
 
     # -- enumeration -------------------------------------------------------
@@ -170,7 +177,7 @@ class OracleMappingReader:
     def asset_price(self, asset: ChecksumAddress) -> Price | None:
         try:
             return self._pricing_oracle.get_asset_price(asset).call(self._ctx)
-        except Exception:
+        except _ANSWER_FAILURES:
             return None
 
     # -- oracle variant probes ---------------------------------------------
