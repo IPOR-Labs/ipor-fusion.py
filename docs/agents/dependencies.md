@@ -17,5 +17,8 @@ the age by hand when pinning:
   itself
 - the uv binary, GitHub actions, container images, pre-commit hooks
 
+Every GitHub action is pinned by commit SHA under a `# from tag:` comment, which
+`tests/test_workflow_pins.py` enforces.
+
 Inputs a pinned action resolves itself (the semantic-release image's base image and
 Python packages) are not covered at all.
