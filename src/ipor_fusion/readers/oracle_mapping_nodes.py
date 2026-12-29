@@ -8,12 +8,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import TypeAlias, TypedDict
 
 from eth_typing import ChecksumAddress
 
 from ipor_fusion.readers.oracle_mapping_reader import OracleMappingReader
+from ipor_fusion.timestamps import unix_to_iso
 from ipor_fusion.types import (
     ZERO_ADDRESS,
     AssetSource,
@@ -351,13 +351,7 @@ def _utc_twin(epoch: int | None) -> str | None:
     manufacture a staleness illusion — the raw int keeps full fidelity. Null
     too for a time no datetime holds: the feed chooses the uint256.
     """
-    if not epoch:
-        return None
-    try:
-        moment = datetime.fromtimestamp(epoch, tz=UTC)
-    except (ValueError, OverflowError, OSError):
-        return None
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return unix_to_iso(epoch) if epoch else None
 
 
 def _aggregator_detail(

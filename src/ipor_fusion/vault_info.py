@@ -29,6 +29,7 @@ from ipor_fusion.substrates import (
     format_market_label,
     market_name,
 )
+from ipor_fusion.timestamps import unix_to_iso
 from ipor_fusion.types import (
     AccessManagerAddress,
     ChainId,
@@ -124,7 +125,7 @@ class VaultLinksJson(TypedDict):
 class DeploymentJson(TypedDict):
     block: int
     timestamp: Timestamp
-    timestamp_utc: str
+    timestamp_utc: str | None
     age_days: int
 
 
@@ -218,7 +219,7 @@ class PendingRequestJson(TypedDict):
     account: ChecksumAddress
     shares: AmountJson
     end_withdraw_window_timestamp: Timestamp
-    end_withdraw_window_utc: str
+    end_withdraw_window_utc: str | None
     remaining_seconds: int
     can_withdraw: bool
     assets: NotRequired[PricedAmountJson]
@@ -394,7 +395,7 @@ class HyperCorePendingJson(TypedDict):
     action_id: HyperCoreActionId
     action_nonce: int
     pending_until: Timestamp
-    pending_until_utc: str
+    pending_until_utc: str | None
     enqueued_l1_block: int
     enqueued_evm_block: int
     cached_value_wad: int
@@ -485,7 +486,7 @@ class VaultValidationJson(TypedDict):
     chain_id: ChainId
     block: int
     block_timestamp: Timestamp
-    block_timestamp_utc: str
+    block_timestamp_utc: str | None
     asset: VaultAssetJson
     verdict: Verdict
     findings: list[FindingJson]
@@ -505,7 +506,7 @@ class VaultInfoJson(TypedDict):
     block: int
     is_latest: bool
     block_timestamp: Timestamp
-    block_timestamp_utc: str
+    block_timestamp_utc: str | None
     deployment: DeploymentJson | DeploymentErrorJson | None
     asset: VaultAssetJson
     share_decimals: Decimals
@@ -536,15 +537,6 @@ class _MarketBlocksJson(TypedDict):
     zero_balance_fuses: list[BalanceFuseJson]
     instant_withdrawal_fuses: list[FuseJson]
     substrates: dict[str, list[SubstrateEntryJson]]
-
-
-def _unix_to_iso(timestamp: int) -> str:
-    """Unix seconds as the ISO-8601 UTC string every `*_utc` key carries.
-
-    Renders 0 as the epoch. Callers for which 0 is the contract's "never"
-    sentinel must guard and emit null themselves.
-    """
-    return datetime.fromtimestamp(timestamp, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _partition_balance_fuses(
@@ -609,11 +601,10 @@ def _build_deployment_json(
     return {
         "block": data.deployment_block,
         "timestamp": data.deployment_timestamp,
-        "timestamp_utc": _unix_to_iso(data.deployment_timestamp),
-        "age_days": (
-            datetime.now(tz=UTC)
-            - datetime.fromtimestamp(data.deployment_timestamp, tz=UTC)
-        ).days,
+        "timestamp_utc": unix_to_iso(data.deployment_timestamp),
+        # Integer arithmetic: the time may be one no datetime holds.
+        "age_days": (int(datetime.now(tz=UTC).timestamp()) - data.deployment_timestamp)
+        // 86_400,
     }
 
 
@@ -666,7 +657,7 @@ def _build_high_water_mark_json(
         "assets_per_share": _format_high_water_mark(hwm, scale, asset_decimals),
         "last_update_timestamp": hwm.last_update,
         "last_update_utc": (
-            _unix_to_iso(hwm.last_update) if hwm.last_update > 0 else None
+            unix_to_iso(hwm.last_update) if hwm.last_update > 0 else None
         ),
         "update_interval_seconds": hwm.update_interval,
     }
@@ -752,7 +743,7 @@ def _build_fees_json(data: VaultData) -> FeesJson | None:
         # Falsy covers both 0 (never accrued) and None (read failed); the
         # timestamp itself keeps the two apart.
         "management_fee_last_update_utc": (
-            _unix_to_iso(fees.management_fee_last_update)
+            unix_to_iso(fees.management_fee_last_update)
             if fees.management_fee_last_update
             else None
         ),
@@ -784,7 +775,7 @@ def _build_withdraw_manager_json(data: VaultData) -> WithdrawManagerJson | None:
                 "formatted": _format_amount(req.shares, sdec),
             },
             "end_withdraw_window_timestamp": req.end_withdraw_window_timestamp,
-            "end_withdraw_window_utc": _unix_to_iso(req.end_withdraw_window_timestamp),
+            "end_withdraw_window_utc": unix_to_iso(req.end_withdraw_window_timestamp),
             "remaining_seconds": max(
                 0, req.end_withdraw_window_timestamp - data.block_timestamp
             ),
@@ -805,7 +796,7 @@ def _build_withdraw_manager_json(data: VaultData) -> WithdrawManagerJson | None:
         "shares_to_release_note": _WM_DOCS["shares_to_release"],
         "last_release_funds_timestamp": wmd.last_release_funds_timestamp,
         "last_release_funds_utc": (
-            _unix_to_iso(wmd.last_release_funds_timestamp)
+            unix_to_iso(wmd.last_release_funds_timestamp)
             if wmd.last_release_funds_timestamp > 0
             else None
         ),
@@ -1247,7 +1238,7 @@ def build_vault_validation_json(
         "chain_id": validation.chain_id,
         "block": validation.block_number,
         "block_timestamp": validation.block_timestamp,
-        "block_timestamp_utc": _unix_to_iso(validation.block_timestamp),
+        "block_timestamp_utc": unix_to_iso(validation.block_timestamp),
         "asset": {
             "address": validation.asset,
             "symbol": validation.asset_symbol,
@@ -1308,7 +1299,7 @@ def build_vault_info_json(
         "block": data.block_number,
         "is_latest": data.is_latest,
         "block_timestamp": data.block_timestamp,
-        "block_timestamp_utc": _unix_to_iso(data.block_timestamp),
+        "block_timestamp_utc": unix_to_iso(data.block_timestamp),
         "deployment": _build_deployment_json(data),
         "asset": {
             "address": data.asset,
@@ -1371,7 +1362,7 @@ def _hypercore_pending_json(
         "action_id": pending.action_id,
         "action_nonce": pending.action_nonce,
         "pending_until": pending.pending_until,
-        "pending_until_utc": _unix_to_iso(pending.pending_until),
+        "pending_until_utc": unix_to_iso(pending.pending_until),
         "enqueued_l1_block": pending.enqueued_l1_block,
         "enqueued_evm_block": pending.enqueued_evm_block,
         "cached_value_wad": pending.cached_value_wad,
