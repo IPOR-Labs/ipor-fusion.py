@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+# 9999-12-31T23:59:59Z. Past it `datetime.fromtimestamp` raises ValueError,
+# OSError or OverflowError, by the size of the number.
+_LAST_SECOND = 253_402_300_799
+
 
 def unix_to_iso(timestamp: int) -> str | None:
     """Unix seconds as the ISO-8601 UTC string every ``*_utc`` key carries.
@@ -12,8 +16,7 @@ def unix_to_iso(timestamp: int) -> str | None:
     integer, and no datetime holds such a one. Renders 0 as the epoch; callers
     for which 0 means "never" guard and emit null themselves.
     """
-    try:
-        moment = datetime.fromtimestamp(timestamp, tz=UTC)
-    except (ValueError, OverflowError, OSError):
+    if timestamp > _LAST_SECOND:
         return None
+    moment = datetime.fromtimestamp(timestamp, tz=UTC)
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")

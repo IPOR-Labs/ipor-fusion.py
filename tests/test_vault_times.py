@@ -39,17 +39,22 @@ from ipor_fusion.cli.main import cli
 from ipor_fusion.cli.vault_info_view import _print_hypercore_pending
 from ipor_fusion.mcp.models import HyperCorePendingEntry, VaultInfoResponse
 from ipor_fusion.readers.hypercore import HyperCorePendingReader
+from ipor_fusion.timestamps import unix_to_iso
 from ipor_fusion.types import MAX_UINT256, ChainId
 from ipor_fusion.vault_info import _hypercore_pending_json
 
 # 9999-12-31T23:59:59Z, the last second a datetime holds.
 LAST_EPOCH = 253_402_300_799
+# The first time `datetime.fromtimestamp` refuses with OSError instead of
+# ValueError; from 2**63 on it raises OverflowError.
+FIRST_OS_ERROR = 67_768_036_191_676_800
 ACCOUNT = to_checksum_address("0x" + "ac" * 20)
 TX = "0x" + "12" * 32
 
 times = st.one_of(
     st.integers(1, 2**32 - 1),
     st.integers(TIMESTAMP + 1, MAX_UINT256),
+    st.integers(FIRST_OS_ERROR, 2**63 - 1),
     st.sampled_from([LAST_EPOCH, LAST_EPOCH + 1, 2**63, 2**64, MAX_UINT256]),
 )
 
@@ -185,6 +190,19 @@ def test_a_block_time_of_the_node_drops_the_twin(block_time: int) -> None:
     for document in (info, validation):
         assert document["block_timestamp"] == block_time
         assert document["block_timestamp_utc"] == _expected(block_time)
+
+
+@settings(derandomize=True, max_examples=500)
+@given(epoch=st.one_of(times, st.integers(0, MAX_UINT256)))
+@example(epoch=0)
+@example(epoch=LAST_EPOCH)
+@example(epoch=LAST_EPOCH + 1)
+@example(epoch=FIRST_OS_ERROR - 1)
+@example(epoch=FIRST_OS_ERROR)
+@example(epoch=2**63 - 1)
+@example(epoch=2**63)
+def test_every_uint256_has_a_twin_or_none(epoch: int) -> None:
+    assert unix_to_iso(epoch) == _expected(epoch)
 
 
 ABSURD = {
