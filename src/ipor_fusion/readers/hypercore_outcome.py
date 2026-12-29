@@ -12,8 +12,10 @@ from typing import Literal
 
 from eth_typing import ChecksumAddress
 
+from ipor_fusion.core import rpc_codec
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.erc20 import ERC20
+from ipor_fusion.core.logs import block_number
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.errors import UnsupportedChainError
@@ -99,10 +101,18 @@ class HyperCoreEvmExitCeiling:
 
 
 def _pinned_context(ctx: Web3Context) -> tuple[Web3Context, int]:
-    block = ctx.default_block
-    if not isinstance(block, int):
-        block = ctx.rpc.block_number()
-    return ctx.at_block(block), block
+    """``ctx`` pinned to the block it names, and that block's number.
+
+    A tag is resolved once and read by number, so every batch sees one block. A
+    hash is read by identity: after a reorganization its height names another
+    block. ``pending`` reads the latest mined block.
+    """
+    named = ctx.default_block
+    if named == "pending":
+        named = "latest"
+    number = block_number(ctx.rpc, named)
+    by_hash = rpc_codec.is_block_hash(rpc_codec.encode_block(named))
+    return ctx.at_block(named if by_hash else number), number
 
 
 def read_hypercore_transfer_snapshot(
@@ -113,7 +123,9 @@ def read_hypercore_transfer_snapshot(
     token_index: HyperCoreTokenIndex = USDC_TOKEN_INDEX,
     pending_reader: ChecksumAddress | None = None,
 ) -> HyperCoreTransferSnapshot:
-    """Pin one block and batch the observations needed before/after a transfer.
+    """Pin the block ``ctx`` names and batch the observations needed
+    before/after a transfer. ``block_number`` is that block's; a context pinned
+    to a hash is read by the hash, ``pending`` as the latest mined block.
 
     Capture ``before`` before the EVM transaction. Once the pending window has
     settled, capture ``after`` and pass both to
