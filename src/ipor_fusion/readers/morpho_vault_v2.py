@@ -190,9 +190,9 @@ def _liquidity_market(data: bytes) -> MorphoMarketParams | None:
 # deposit into another Vault V2; past it, such an adapter counts as nothing.
 _MAX_NESTING = 3
 _PRICE_SCALE = 18
-# More markets than any adapter holds: a bogus marketIdsLength() must not
-# turn into millions of reads.
-_MAX_ADAPTER_MARKETS = 1_000
+# More markets than the adapters of any vault hold together: bogus
+# marketIdsLength() answers must not turn into millions of reads.
+_MAX_VAULT_MARKETS = 1_000
 _MAX_UINT256_POWER = 77  # 10**77 < 2**256 < 10**78
 
 
@@ -280,8 +280,9 @@ def _adapter_caps(
     for a market adapter each market it holds by its market params and by
     its collateral token. Only an addition to the vault's events: a getter
     an adapter does not answer drops what it would have named, never the
-    snapshot. A cap set on a market no adapter holds yet is found only in
-    the events."""
+    snapshot. At most 1,000 markets are asked for over all adapters, in
+    adapter order; the rest are dropped the same way. A cap set on a market
+    no adapter holds yet, or past that total, is found only in the events."""
     datas = [encode(["string", "address"], ["this", a.address]) for a in adapters]
     holders = [a for a in adapters if a.lists_markets and a.morpho is not None]
     lengths = Multicall3(ctx).batch()
@@ -290,6 +291,10 @@ def _adapter_caps(
         for a in holders
     ]
     lengths.run()
+    indexes: list[tuple[_Adapter, int]] = []
+    for adapter, count in zip(holders, counts, strict=True):
+        left = _MAX_VAULT_MARKETS - len(indexes)
+        indexes += [(adapter, i) for i in range(min(count.value or 0, left))]
     listing = Multicall3(ctx).batch()
     ids = [
         (
@@ -298,8 +303,7 @@ def _adapter_caps(
                 MorphoVaultContract(adapter.address).market_id_at("marketIds", i)
             ),
         )
-        for adapter, count in zip(holders, counts, strict=True)
-        for i in range(min(count.value or 0, _MAX_ADAPTER_MARKETS))
+        for adapter, i in indexes
     ]
     listing.run()
     resolving = Multicall3(ctx).batch()

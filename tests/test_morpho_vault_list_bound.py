@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import suppress
+from itertools import islice
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -18,8 +19,10 @@ from hypothesis import strategies as st
 
 from ipor_fusion import Web3Context, read_morpho_vault
 from ipor_fusion.cache import NullCache
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.readers.morpho_vault import read_meta_morpho_v1, read_vault_v2
 from ipor_fusion.readers.morpho_vault_contracts import MorphoVaultContract
+from ipor_fusion.readers.morpho_vault_v2 import _Adapter, _adapter_caps
 from ipor_fusion.types import MAX_UINT256, ChainId
 
 RECORDINGS = Path(__file__).parent / "fixtures" / "market_golden" / "chain"
@@ -136,3 +139,55 @@ def test_a_claimed_length_is_listed_up_to_the_limit_and_refused_past_it(
     assert length_getter in message and str(length) in message
     # The CLI words a ValueError that mentions an "address" as a bad argument.
     assert "address" not in message.lower()
+
+
+def _market_ids_asked(claimed: list[int]) -> list[tuple[ChecksumAddress, int]]:
+    """The ``marketIds`` entries `_adapter_caps` asks of adapters claiming
+    ``claimed`` markets each; failing on the first one past the limit."""
+    adapters = [
+        _Adapter(
+            address=to_checksum_address(f"0x{i + 1:040x}"),
+            real_assets=0,
+            inner_vault=None,
+            inner_is_v2=False,
+            morpho=to_checksum_address("0x" + "99" * 20),
+            lists_markets=True,
+        )
+        for i in range(len(claimed))
+    ]
+    counts = {a.address: n for a, n in zip(adapters, claimed, strict=True)}
+    length = function_signature_to_4byte_selector("marketIdsLength()")
+    asked: list[tuple[ChecksumAddress, int]] = []
+
+    def answer(to: str, data: bytes) -> bytes:
+        address = to_checksum_address(to)
+        if data[:4] == length:
+            return encode(["uint256"], [counts[address]])
+        asked.append((address, int.from_bytes(data[4:], "big")))
+        assert len(asked) <= LIMIT, "asked a market past the limit"
+        raise ContractRevertError("execution reverted")
+
+    ctx = Web3Context(rpc=MagicMock(), chain_id=ChainId(1), cache=NullCache())
+    ctx.call = multicall_aware(answer)
+    _adapter_caps(ctx, adapters)
+    return asked
+
+
+@settings(derandomize=True, max_examples=50, deadline=None)
+@given(
+    claimed=st.lists(
+        st.one_of(st.integers(0, 40), st.integers(0, MAX_UINT256)), max_size=6
+    )
+)
+@example(claimed=[LIMIT, 1])
+@example(claimed=[LIMIT - 1, 0, 2, 5])
+@example(claimed=[MAX_UINT256] * 3)
+def test_the_markets_of_all_adapters_share_one_limit(claimed: list[int]) -> None:
+    asked = _market_ids_asked(claimed)
+
+    in_order = (
+        (to_checksum_address(f"0x{a + 1:040x}"), i)
+        for a, count in enumerate(claimed)
+        for i in range(min(count, LIMIT))
+    )
+    assert asked == list(islice(in_order, LIMIT))
