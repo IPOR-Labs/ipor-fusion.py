@@ -193,6 +193,8 @@ class ExternalStateOperationArgs(TypedDict):
 ExternalStateEventArgs: TypeAlias = (
     ExternalStateBigChangeDetectedArgs
     | ExternalStateCustodianTimestampUpdatedArgs
+    | ExternalStateCustodianConfirmCountUpdatedArgs
+    | ExternalStateOperationFuseSweepSurplusArgs
     | ExternalStateTotalBalanceUpdatedArgs
     | ExternalStateUnpausedArgs
     | ExternalStateAssetRescuedArgs

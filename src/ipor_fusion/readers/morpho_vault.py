@@ -47,6 +47,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     MorphoVaultContract,
     PublicAllocatorContract,
     Token,
+    checked_length,
     checksum,
     confirmed,
     logged_accounts,
@@ -68,7 +69,9 @@ def read_morpho_vault(
     by the getter each answers (``withdrawQueueLength()`` or
     ``adaptersLength()``).
 
-    Raises `MorphoVaultNotFoundError` when ``vault`` answers neither.
+    Raises `MorphoVaultNotFoundError` when ``vault`` answers neither, and
+    ``ValueError`` when it claims a withdraw queue or adapter list of more
+    than 1,000 entries.
     """
     return snapshot(ctx, lambda c, now: _read_any(c, checksum(vault), now))
 
@@ -145,6 +148,7 @@ def _read_markets(
     public_allocator: PublicAllocatorContract | None,
 ) -> list[_Market]:
     """Every market of the withdraw queue, in queue order."""
+    checked_length(vault.address, "withdrawQueueLength", queue_length)
     listing = Multicall3(ctx).batch()
     ids = [listing.add(vault.withdraw_queue(i)) for i in range(queue_length)]
     listing.run()
@@ -273,7 +277,8 @@ def read_meta_morpho_v1(ctx: Web3Context, vault: ChecksumAddress) -> VaultV1Info
 
     Allocators come from the vault's `SetIsAllocator` events and are those it
     still confirms; when the event scan cannot finish they are left empty and
-    ``event_scan_error`` says why.
+    ``event_scan_error`` says why. Raises ``ValueError`` for a withdraw queue
+    of more than 1,000 entries.
     """
     return snapshot(ctx, lambda c, now: _read_v1(c, checksum(vault), now))
 

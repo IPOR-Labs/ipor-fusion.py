@@ -202,14 +202,20 @@ def is_simulate_v1_supported(rpc: RpcClient) -> bool:
     simulation-based features in production code without raising; for tests,
     prefer `pytest.skip` based on this check.
     """
+    return simulate_v1_probe_error(rpc) is None
+
+
+def simulate_v1_probe_error(rpc: RpcClient) -> RpcError | None:
+    """What a minimal `eth_simulateV1` request was refused with, ``None`` when
+    the node answered it. Transport errors raise."""
     call = {"to": ZERO_ADDRESS, "input": "0x"}
     try:
         rpc.request(
             "eth_simulateV1", [{"blockStateCalls": [{"calls": [call]}]}, "latest"]
         )
-    except RpcError:
-        return False
-    return True
+    except RpcError as exc:
+        return exc
+    return None
 
 
 class VaultSimulator:
@@ -582,7 +588,9 @@ class VaultSimulator:
         """Send every queued block in one ``eth_simulateV1`` request. Raises
         ``SimulationRunError`` when the request fails or the response is
         malformed; every observation is then left unresolved."""
-        sources = [c for b in self._blocks for c in b.calls]
+        # Copied: an override provider runs below and could queue more.
+        blocks = [list(b.calls) for b in self._blocks]
+        sources = [call for calls in blocks for call in calls]
         for source in sources:
             if source.observation is not None:
                 source.observation._result = None
@@ -604,7 +612,7 @@ class VaultSimulator:
         except RpcError as exc:
             raise SimulationRunError(f"eth_simulateV1 failed: {exc}") from exc
 
-        result = parse_simulate_response(sources, response)
+        result = parse_simulate_response(blocks, response)
         for source, call_result in zip(sources, result.calls, strict=True):
             if source.observation is not None:
                 source.observation._result = call_result
@@ -716,12 +724,21 @@ def _apply_override_provider(
     provider: StateOverrideProvider | None,
     sent_block: int,
 ) -> None:
-    """Merge the provider's overrides for this sent block under the block's own."""
+    """Merge the provider's overrides for this sent block under the block's own.
+
+    Addresses are checksummed as `with_state_override` checksums them; two
+    spellings of one account compose in the provider's order."""
     if provider is None:
         return
+    provided: dict[str, AccountOverride] = {}
     for address, fields in provider(sent_block).items():
-        overrides[address] = _compose_account_overrides(
-            AccountOverride(**fields), overrides.get(address) or AccountOverride()
+        account = to_checksum_address(address)
+        provided[account] = _compose_account_overrides(
+            provided.get(account) or AccountOverride(), AccountOverride(**fields)
+        )
+    for account, fields in provided.items():
+        overrides[account] = _compose_account_overrides(
+            fields, overrides.get(account) or AccountOverride()
         )
 
 
@@ -791,7 +808,9 @@ def erc20_balance_slot(
 
     sim.run()
     for slot, balance in enumerate(balances):
-        if balance.result.success and balance.value == probe:
+        # No data (a token without code) says only that this is not the slot.
+        result = balance.result
+        if result.success and result.return_data and balance.value == probe:
             return slot
     raise BalanceSlotNotFoundError(
         f"no balances mapping slot found for {token} up to {max_slot}"

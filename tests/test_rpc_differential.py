@@ -104,7 +104,11 @@ receipts = st.fixed_dictionaries(
         "status": st.sampled_from(["0x0", "0x1"]),
         "type": quantities,
     },
-    optional={"l1Fee": quantities, "blobGasPrice": quantities},
+    optional={
+        "l1Fee": quantities,
+        "blobGasPrice": quantities,
+        "blobGasUsed": quantities,
+    },
 )
 transactions = st.fixed_dictionaries(
     {
@@ -128,7 +132,12 @@ transactions = st.fixed_dictionaries(
         "chainId": quantities,
         "maxFeePerGas": quantities,
         "maxPriorityFeePerGas": quantities,
+        "maxFeePerBlobGas": quantities,
         "yParity": quantities,
+        "standardV": nullable_quantities,
+        "publicKey": st.none() | _hex(64),
+        "raw": data,
+        "data": data,
         "sourceHash": hashes,
     },
 )

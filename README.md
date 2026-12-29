@@ -276,6 +276,15 @@ fusion address list --chain base
 fusion fuse whitelist --chain arbitrum --market-id 11
 ```
 
+The CLI and the local `fusion-mcp` server keep their configuration in
+`$XDG_CONFIG_HOME/ipor-fusion/config.json` (by default
+`~/.config/ipor-fusion/config.json`). This file holds secrets in plain text: the
+Etherscan API key and the provider URLs, which usually contain an RPC API key.
+Keep it out of version control and out of anything you share.
+On Linux and macOS, every save makes the file readable only by its owner. A file
+written by an earlier version keeps its permissions until the next save, so run
+`chmod 600` on it to protect it right away.
+
 ## MCP Server
 
 Two ways to reach IPOR Fusion from an MCP-compatible AI assistant (Claude Code, Cursor, Windsurf, etc.).
@@ -424,6 +433,10 @@ ever signed or broadcast.
 - [External-state margin leg](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/examples/external_state_margin_leg_base.py) — a vault whose capital
   sits off-chain: typed market-50 substrates, a dual-custodian propose/confirm marking the NAV,
   the scheduled-withdrawal prep an alpha performs, and a mismatched confirmation being rejected.
+- [Timelocked role bootstrap](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/examples/timelocked_bootstrap_base.py) —
+  the roles of a fresh vault with production execution delays: the grants, the roles' minimal
+  execution delays (floors), then the delays raised bottom-up, each grantor making its grants
+  before its own delay goes up.
 - [Crosschain CCIP vault, Arbitrum hub and HyperEVM spoke](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/examples/crosschain_ccip_usdc_arbitrum_hyperevm.py) —
   the released crosschain contracts as deployed: configure the CCIP factory pair as its owner,
   create both vaults and the executor, wire the crosschain market and NAV pre-hook, deploy the
@@ -438,6 +451,7 @@ export BASE_PROVIDER_URL="https://base-mainnet.g.alchemy.com/v2/YOUR_KEY"
 uv run python examples/simple_aave_v3_supply_base.py
 uv run python examples/advanced_euler_v2_credit_market_base.py
 uv run python examples/external_state_margin_leg_base.py
+uv run python examples/timelocked_bootstrap_base.py
 ```
 
 The Compound example needs an Ethereum archive RPC:
@@ -813,7 +827,7 @@ uv run pyright                                             # Type check
 Each integration test runs when its provider URL is in `.env` (eth_simulateV1 at a
 pinned fork block, no local node) and skips otherwise; HyperEVM tests also need
 `HYPEREVM_PROVIDER_URL`, and the source-backed rehearsals a contracts checkout (see
-AGENTS.md):
+docs/agents/testing.md):
 
 ```bash
 cp .env.example .env
