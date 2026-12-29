@@ -213,11 +213,11 @@ def test_external_state_and_async_action_target_layouts_are_mirrored():
     assert es.address == aa.address == USDE
     assert es.extra["selector"] == aa.extra["selector"] == f"0x{selector}"
 
-    # A market-40 TARGET read at market-50 offsets yields the target's tail
-    # concatenated with the selector -- a well-formed, wrong address.
+    # A market-40 TARGET read at market-50 offsets puts target bytes in the
+    # ASSET padding, which the market-50 grant checks require to be zero.
     crossed = decode_substrate(async_action, market_id=50)
-    assert crossed.type_label == "ASSET"
-    assert crossed.address == f"0x{USDE[10:]}{selector}"
+    assert crossed.type_label == "noncanonical"
+    assert crossed.address is None
 
 
 def test_bytes_and_hex_str_inputs_are_equivalent():
@@ -527,7 +527,7 @@ def test_hypercore_typed_substrates():
         "max_position_notional_usd6": "25000000000",
     }
     assert decode_substrate(cap_word[:-2] + "01", market_id=market).is_error
-    assert decode_substrate("0x08" + "00" * 31, market_id=market).is_error
+    assert decode_substrate("0x0a" + "00" * 31, market_id=market).is_error
 
     builder = decode_substrate(HYPERCORE_WORDS["builder"], market_id=market)
     assert builder.address == "0xcee5c4272e246a424aede992c987966736e0f63b"
@@ -583,9 +583,9 @@ def test_every_hypercore_config_key_decodes_by_its_name(key):
             + hex(100 * 10**8)[2:].rjust(32, "0"),
             "SEND_CAP",
         ),
-        # tags the library has no member for
+        # tags the libraries have no member for
         ("0x00" + "00" * 31, "type=0"),
-        ("0x08" + "00" * 31, "type=8"),
+        ("0x0a" + "00" * 31, "type=10"),
         # a config key outside 1..12
         ("0x050d" + "00" * 30, "CONFIG key=13"),
     ],

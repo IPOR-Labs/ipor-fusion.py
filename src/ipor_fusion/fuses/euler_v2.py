@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion.fuses.base import Fuse, FuseAction, _validate_not_zero_address
 from ipor_fusion.types import Amount, EulerSubAccountId, parse_checksum_address
@@ -39,7 +39,7 @@ def _sub_account_address(
     plasma_vault: ChecksumAddress, sub_account_id: EulerSubAccountId
 ) -> ChecksumAddress:
     vault = int(parse_checksum_address(plasma_vault), 16)
-    return Web3.to_checksum_address(f"0x{vault ^ sub_account_id:040x}")
+    return to_checksum_address(f"0x{vault ^ sub_account_id:040x}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +52,8 @@ class EulerV2Substrate:
     (`EulerV2SwapPoolSubstrate`).
 
     Raises ``ValueError`` unless ``euler_vault`` is an address
-    `parse_checksum_address` accepts and ``sub_account_id`` fits in a byte.
+    `parse_checksum_address` accepts, both flags are ``bool`` and
+    ``sub_account_id`` fits in a byte.
     """
 
     euler_vault: ChecksumAddress
@@ -62,6 +63,8 @@ class EulerV2Substrate:
 
     def __post_init__(self) -> None:
         _validate_sub_account(self.sub_account_id, "sub_account_id")
+        _validate_flag(self.is_collateral, "is_collateral")
+        _validate_flag(self.can_borrow, "can_borrow")
         # Checksummed once here, so equal addresses give equal instances.
         object.__setattr__(
             self, "euler_vault", parse_checksum_address(self.euler_vault)
@@ -81,7 +84,7 @@ class EulerV2Substrate:
                 "either kind with decode_euler_v2_substrate"
             )
         return cls(
-            euler_vault=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            euler_vault=to_checksum_address(f"0x{word >> 96:040x}"),
             is_collateral=bool(word >> 88 & 0x01),
             can_borrow=bool(word >> 80 & 0x01),
             sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
@@ -141,7 +144,7 @@ class EulerV2SwapPoolSubstrate:
                 "with decode_euler_v2_substrate"
             )
         return cls(
-            pool=Web3.to_checksum_address(f"0x{word >> 96:040x}"),
+            pool=to_checksum_address(f"0x{word >> 96:040x}"),
             sub_account_id=EulerSubAccountId(word >> 72 & 0xFF),
         )
 
@@ -185,7 +188,8 @@ def euler_substrate(
 
     The layout is `EulerFuseLib.substrateToBytes32`, as `EulerV2Substrate`
     describes it. Raises ``ValueError`` on an ``euler_vault`` that
-    `parse_checksum_address` refuses or a ``sub_account`` outside 0-255.
+    `parse_checksum_address` refuses, a flag that is not a ``bool`` or a
+    ``sub_account`` outside 0-255.
     """
     # Checked here too, so the error names this function's argument.
     _validate_sub_account(sub_account)
@@ -214,7 +218,16 @@ def euler_swap_pool_substrate(*, pool: ChecksumAddress, sub_account: int) -> byt
     ).to_bytes()
 
 
+def _validate_flag(flag: bool, name: str) -> None:
+    # Packed by truth value otherwise, so "no" would grant the permission.
+    if not isinstance(flag, bool):
+        raise ValueError(f"{name} must be a bool, got {flag!r}")
+
+
 def _validate_sub_account(sub_account: int, name: str = "sub_account") -> None:
+    # `True` would name sub-account 1.
+    if isinstance(sub_account, bool) or not isinstance(sub_account, int):
+        raise ValueError(f"{name} must be an integer, got {sub_account!r}")
     if not 0 <= sub_account <= 0xFF:
         raise ValueError(f"{name} must be a single byte (0-255), got {sub_account}")
 

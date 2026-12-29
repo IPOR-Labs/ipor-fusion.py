@@ -3,8 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.core.plasma_vault import BalanceFuse
 from ipor_fusion.market_ids import IporFusionMarkets
@@ -17,7 +16,7 @@ from ipor_fusion.validation import _unpriceable_token_findings
 
 
 def _addr(byte: int) -> str:
-    return Web3.to_checksum_address("0x" + f"{byte:02x}" * 20)
+    return to_checksum_address("0x" + f"{byte:02x}" * 20)
 
 
 ORACLE = _addr(0x0A)
@@ -88,7 +87,7 @@ def chain(monkeypatch):
     _FakeMulticall.answers = {}
     monkeypatch.setattr(unpriceable, "Multicall3", _FakeMulticall)
     ctx = MagicMock()
-    ctx.web3.eth.get_code.return_value = b"\x60\x80"
+    ctx.rpc.get_code.return_value = b"\x60\x80"
     return SimpleNamespace(ctx=ctx, answers=_FakeMulticall.answers)
 
 
@@ -187,6 +186,40 @@ class TestFetch:
         )
         assert flagged == []
 
+    def test_dirty_dolomite_word_is_still_priced(self, chain):
+        # canBorrow byte 3 and a set low bit: noncanonical, yet the balance
+        # fuse reads the asset from the top 20 bytes.
+        word = _high(UNPRICED, flags=b"\x01\x03")[:-1] + b"\x01"
+        flagged = _fetch(chain, {IporFusionMarkets.DOLOMITE: [word]})
+        assert [t.token for t in flagged] == [UNPRICED]
+
+    @pytest.mark.parametrize(
+        ("market_id", "address", "expected_via"),
+        [
+            (IporFusionMarkets.ERC4626_0001, VAULT, "ERC4626 vault"),
+            (IporFusionMarkets.SILO_V2, SILO_CONFIG, "Silo Config"),
+        ],
+    )
+    def test_dirty_vault_word_is_still_priced(
+        self, chain, market_id, address, expected_via
+    ):
+        chain.answers[(VAULT, _sel("asset()"))] = UNPRICED
+        chain.answers[(SILO_CONFIG, _sel("getSilos()"))] = [SILO_0, ZERO]
+        chain.answers[(SILO_0, _sel("asset()"))] = UNPRICED
+        dirty = b"\xff" * 12 + _plain(address)[12:]
+        (flagged,) = _fetch(chain, {market_id: [dirty]})
+        assert flagged.token == UNPRICED
+        assert expected_via in flagged.via
+
+    def test_dirty_aave_v3_word_is_still_priced(self, chain):
+        dirty = b"\xff" * 12 + _plain(UNPRICED)[12:]
+        flagged = _fetch(
+            chain,
+            {IporFusionMarkets.AAVE_V3: [dirty]},
+            balance_fuses=[BalanceFuse(IporFusionMarkets.AAVE_V3, AAVE_FUSE)],
+        )
+        assert [t.token for t in flagged] == [UNPRICED]
+
     def test_unreadable_source_reads_as_none(self, chain):
         (flagged,) = _fetch(chain, {IporFusionMarkets.DOLOMITE: [_high(UNPRICED)]})
         assert flagged.price_source is None
@@ -232,7 +265,7 @@ class TestFetch:
         ]
         assert check.unread == []
         # a pool that answers needs no code check
-        chain.ctx.web3.eth.get_code.assert_not_called()
+        chain.ctx.rpc.get_code.assert_not_called()
 
     def test_euler_swap_pool_whose_supply_rows_were_dropped_is_still_checked(
         self, chain
@@ -258,7 +291,7 @@ class TestFetch:
         assert check.unread == [f"getAssets() of granted EulerSwap pool {POOL}"]
 
     def test_euler_swap_pool_without_code_is_not_priced(self, chain):
-        chain.ctx.web3.eth.get_code.return_value = b""
+        chain.ctx.rpc.get_code.return_value = b""
         check = _check(chain, {IporFusionMarkets.EULER_V2: [_POOL_ENTRY]})
         assert check == unpriceable.UnpriceableCheck(tokens=[], unread=[])
 
@@ -353,7 +386,7 @@ class TestFetch:
         ],
     )
     def test_aave_v3_only_the_middleware_variant(self, chain, code, flagged):
-        chain.ctx.web3.eth.get_code.return_value = code
+        chain.ctx.rpc.get_code.return_value = code
         chain.answers.update(_oracle_answers({UNPRICED: ZERO}, priced=set()))
         market = IporFusionMarkets.AAVE_V3
         result = _fetch(

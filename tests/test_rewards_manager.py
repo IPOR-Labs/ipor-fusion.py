@@ -3,17 +3,16 @@
 from unittest.mock import MagicMock
 
 from eth_abi import decode, encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.rewards_manager import RewardsManager
 from ipor_fusion.types import Amount
 
-CONTRACT_ADDR = Web3.to_checksum_address("0x1111111111111111111111111111111111111111")
-TOKEN_A = Web3.to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
-RECIPIENT = Web3.to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
-FUSE_ADDR = Web3.to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
+CONTRACT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
+TOKEN_A = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
+RECIPIENT = to_checksum_address("0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC")
+FUSE_ADDR = to_checksum_address("0xdDdDddDdDdddDDddDDddDDDDdDdDDdDDdDDDDDDd")
 
 
 def _make_manager():

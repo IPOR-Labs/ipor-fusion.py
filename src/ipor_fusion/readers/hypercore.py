@@ -32,13 +32,12 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import Self, TypeVar
 
-from eth_abi import decode, encode
+from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.types import Timestamp
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
@@ -53,6 +52,8 @@ from ipor_fusion.fuses.hypercore import (
     NATIVE_PERP_DEX,
     SUPPORTED_HIP3_DEXES,
     USDC_TOKEN_INDEX,
+    is_hip3_asset,
+    is_native_perp_asset,
     perp_dex_of,
     precompile_index_of,
 )
@@ -62,6 +63,7 @@ from ipor_fusion.fuses.hypercore_pre_hooks import (
     capital_flow_pre_hook_id,
 )
 from ipor_fusion.market_ids import IporFusionMarkets
+from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import (
     ChainId,
@@ -75,6 +77,7 @@ from ipor_fusion.types import (
     PayloadHash,
     PlasmaVaultAddress,
     Price,
+    Timestamp,
 )
 
 T = TypeVar("T")
@@ -87,7 +90,7 @@ HYPEREVM_CHAIN_ID = ChainId(999)
 #: reader is a stateless helper the vault delegatecalls, so one deployment
 #: serves every vault of the released contracts build.
 HYPERCORE_PENDING_READERS: dict[ChainId, ChecksumAddress] = {
-    HYPEREVM_CHAIN_ID: Web3.to_checksum_address(
+    HYPEREVM_CHAIN_ID: to_checksum_address(
         "0x43bfe673E7305CDF6cfF85f38117563A41683305"
     ),
 }
@@ -103,7 +106,7 @@ _INT256_MIN = -(1 << 255)
 
 
 def _precompile(index: int) -> ChecksumAddress:
-    return Web3.to_checksum_address(f"0x{index:040x}")
+    return to_checksum_address(f"0x{index:040x}")
 
 
 SPOT_BALANCE_PRECOMPILE = _precompile(0x801)
@@ -160,7 +163,9 @@ def format_fixed(value: int, decimals: int, places: int = 6) -> str:
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreSpotBalance:
-    """``spotBalance`` precompile result, all in Core wei of the token."""
+    """``spotBalance`` precompile result: ``total`` (the held part included)
+    and ``hold`` in Core wei of the token, ``entry_ntl`` the entry notional in
+    USD as Core reports it, not a token amount."""
 
     total: int
     hold: int
@@ -180,7 +185,8 @@ class HyperCoreAccountMarginSummary:
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreTokenInfo:
-    """``tokenInfo`` precompile result."""
+    """``tokenInfo`` precompile result. ``name`` is sanitized for display, so
+    two names can read alike: identify a token by its index."""
 
     name: str
     spots: tuple[int, ...]
@@ -194,7 +200,8 @@ class HyperCoreTokenInfo:
 
 @dataclass(frozen=True, slots=True)
 class HyperCorePerpAssetInfo:
-    """``perpAssetInfo`` precompile result."""
+    """``perpAssetInfo`` precompile result. ``coin`` is sanitized for display,
+    so two names can read alike: identify a market by its index."""
 
     coin: str
     margin_table_id: MarginTableId
@@ -239,11 +246,11 @@ def _token_info(
 ) -> HyperCoreTokenInfo:
     name, spots, fee_share, deployer, evm_contract, sz, wei, extra = values
     return HyperCoreTokenInfo(
-        name=name,
+        name=sanitize_onchain_text(name),
         spots=tuple(spots),
         deployer_trading_fee_share=fee_share,
-        deployer=Web3.to_checksum_address(deployer),
-        evm_contract=Web3.to_checksum_address(evm_contract),
+        deployer=to_checksum_address(deployer),
+        evm_contract=to_checksum_address(evm_contract),
         sz_decimals=Decimals(sz),
         wei_decimals=Decimals(wei),
         evm_extra_wei_decimals=Decimals(extra),
@@ -255,7 +262,7 @@ def _perp_asset_info(
 ) -> HyperCorePerpAssetInfo:
     coin, margin_table_id, sz_decimals, max_leverage, only_isolated = values
     return HyperCorePerpAssetInfo(
-        coin=coin,
+        coin=sanitize_onchain_text(coin),
         margin_table_id=MarginTableId(margin_table_id),
         sz_decimals=Decimals(sz_decimals),
         max_leverage=max_leverage,
@@ -544,11 +551,11 @@ def _decode_pending_state(
         action_nonce=action_nonce,
         effect_kind=HyperCoreEffectKind(effect_kind),
         effect_token_index=HyperCoreTokenIndex(effect_token_index),
-        effect_evm_asset=Web3.to_checksum_address(effect_evm_asset),
+        effect_evm_asset=to_checksum_address(effect_evm_asset),
         timeout_at=Timestamp(timeout_at),
         expected_balance=expected_balance,
         last_order_l1_block=last_order_l1_block,
-        effect_rewards_manager=Web3.to_checksum_address(effect_rewards_manager),
+        effect_rewards_manager=to_checksum_address(effect_rewards_manager),
         effect_rewards_update_balance_timestamp=Timestamp(
             effect_rewards_update_balance_timestamp
         ),
@@ -790,7 +797,7 @@ def _spot_tokens(
         if index in seen:
             continue
         seen.add(index)
-        tokens.append((index, Web3.to_checksum_address(info.address)))
+        tokens.append((index, to_checksum_address(info.address)))
     return tokens
 
 
@@ -987,7 +994,9 @@ class HyperCorePerpMarket:
 class HyperCoreVaultState:
     """Everything ``vault info`` shows for a HyperCore market: the NAV legs,
     the balance fuse's own figure, the pending-action state and the granted
-    perp markets."""
+    perp markets. ``unsupported_perp_assets`` are the granted ``PerpMarket``
+    assets that are neither native nor HIP-3: the contracts accept the grant,
+    but it authorizes no order."""
 
     market_id: MarketId
     balance_fuse: FuseAddress
@@ -995,12 +1004,31 @@ class HyperCoreVaultState:
     balance_fuse_value_wad: int | None
     pending: HyperCorePendingState | None
     perp_markets: tuple[HyperCorePerpMarket, ...]
+    unsupported_perp_assets: tuple[HyperCoreAsset, ...] = ()
+
+    @property
+    def expected_balance_fuse_value_wad(self) -> int | None:
+        """What the balance fuse's ``balanceOf()`` should return: the value
+        cached at enqueue while an action is pending, the live NAV otherwise.
+        ``None`` when the pending state is unknown."""
+        if self.pending is None:
+            return None
+        if self.pending.pending:
+            return self.pending.cached_value_wad
+        return self.nav.value_wad
 
     @property
     def nav_matches_balance_fuse(self) -> bool | None:
+        """Whether the balance fuse returns `expected_balance_fuse_value_wad`.
+        ``None`` when the fuse value is unavailable. With the pending state
+        unknown, ``True`` when the fuse returns the live NAV and ``None`` when
+        it does not: the difference may be a pending action's cached value."""
         if self.balance_fuse_value_wad is None:
             return None
-        return self.nav.value_wad == self.balance_fuse_value_wad
+        expected = self.expected_balance_fuse_value_wad
+        if expected is None:
+            return True if self.balance_fuse_value_wad == self.nav.value_wad else None
+        return self.balance_fuse_value_wad == expected
 
 
 def _granted_perp_markets(
@@ -1021,6 +1049,10 @@ def _granted_perp_markets(
     return markets
 
 
+def _is_perp_asset(asset: HyperCoreAsset) -> bool:
+    return is_native_perp_asset(asset) or is_hip3_asset(asset)
+
+
 def read_hypercore_vault_state(
     ctx: Web3Context,
     vault: PlasmaVaultAddress,
@@ -1033,12 +1065,14 @@ def read_hypercore_vault_state(
     the vault's context, the pending state (when a reader is known for the
     chain or given, and its answer decodes; ``None`` otherwise, without
     affecting the rest) and the granted perp markets with their coin names, all
-    at ``ctx.default_block``."""
+    at ``ctx.default_block``. A granted asset outside both perp families goes
+    in ``unsupported_perp_assets``."""
     nav = read_hypercore_nav(ctx, vault, market_id)
     pv = PlasmaVault(vault)
     reader = HyperCoreReader()
     pending_reader = pending_reader or HYPERCORE_PENDING_READERS.get(ctx.chain_id)
-    granted = _granted_perp_markets(pv.get_market_substrates(market_id).call(ctx))
+    grants = _granted_perp_markets(pv.get_market_substrates(market_id).call(ctx))
+    granted = [grant for grant in grants if _is_perp_asset(grant[0])]
     batch = Multicall3(ctx).batch()
     fuse_value = batch.try_add(pv.balance_fuse_value(balance_fuse))
     pending = (
@@ -1071,6 +1105,9 @@ def read_hypercore_vault_state(
         balance_fuse_value_wad=fuse_value.value,
         pending=pending.value if pending is not None else None,
         perp_markets=perp_markets,
+        unsupported_perp_assets=tuple(
+            asset for asset, _, _ in grants if not _is_perp_asset(asset)
+        ),
     )
 
 
@@ -1105,8 +1142,8 @@ def read_hypercore_pre_hook_check(
     answers = [data if ok and data else None for ok, data in results]
     capital_flow_answer, pending_action_answer = answers
     problem = _pre_hook_marker_problem(capital_flow_answer, pending_action_answer)
-    if problem is None and not ctx.web3.eth.get_code(
-        wiring.pending_action_hook, block_identifier=ctx.default_block
+    if problem is None and not ctx.rpc.get_code(
+        wiring.pending_action_hook, block=ctx.default_block
     ):
         problem = "pending_action_hook has no code"
     if problem is not None:

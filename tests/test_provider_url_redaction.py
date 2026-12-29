@@ -1,6 +1,6 @@
 """No error text carries a provider URL's path, query or userinfo: they hold API
 keys. Every path runs the real HTTP stack against a local socket, so the text
-under test is what requests and web3 actually produce."""
+under test is what requests and rpc actually produce."""
 
 from __future__ import annotations
 
@@ -280,11 +280,11 @@ class TestDebugLogs:
         self._assert_redacted(caplog)
 
     def test_undecodable_revert(self, caplog: pytest.LogCaptureFixture):
-        web3 = MagicMock()
-        web3.eth.get_transaction.side_effect = self.FAILURE
+        rpc = MagicMock()
+        rpc.get_transaction.side_effect = self.FAILURE
 
         with caplog.at_level(logging.DEBUG):
-            reason = get_revert_reason(web3, MagicMock(), MagicMock())
+            reason = get_revert_reason(rpc, MagicMock(), MagicMock())
 
         assert reason is None
         self._assert_redacted(caplog)

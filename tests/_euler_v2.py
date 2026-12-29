@@ -13,8 +13,7 @@ from addresses import BASE_WETH
 from constants import ANVIL_WALLET
 from eth_abi import decode, encode
 from eth_typing import ChecksumAddress
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -26,6 +25,7 @@ from ipor_fusion import (
 )
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.fusion_factory import FusionFactory
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import (
     EulerSwapDynamicParams,
     EulerSwapInitialState,
@@ -39,7 +39,7 @@ from ipor_fusion.fuses import (
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import Amount, Period
 
-ZERO_ADDRESS = Web3.to_checksum_address("0x0000000000000000000000000000000000000000")
+ZERO_ADDRESS = to_checksum_address("0x0000000000000000000000000000000000000000")
 
 # The block every Euler V2 Base test reads and simulates at. Fixed, so that a
 # result depends on the code alone: the setup relies on Euler and Morpho state
@@ -50,61 +50,45 @@ ZERO_ADDRESS = Web3.to_checksum_address("0x0000000000000000000000000000000000000
 PINNED_BLOCK = 64464122  # 2026-12-01 00:00 UTC
 
 # --- deployed BASE addresses (ipor-abi mainnet-base-fusion) ------------------
-BASE_FUSION_FACTORY = Web3.to_checksum_address(
-    "0x1455717668fA96534f675856347A973fA907e922"
-)
-EULER_V2_EVC = Web3.to_checksum_address("0x5301c7dD20bD945D2013b48ed0DEE3A284ca8989")
-EULERSWAP_FACTORY = Web3.to_checksum_address(
-    "0x6C5f4c239ceD289447737EAB8eEA64523bd9c05E"
-)
-EULERSWAP_REGISTRY = Web3.to_checksum_address(
-    "0x35D410A5052c7362eCdD72cFb65651A71adFaf61"
-)
-EULER_SWAP_DEPLOY_FUSE = Web3.to_checksum_address(
+BASE_FUSION_FACTORY = to_checksum_address("0x1455717668fA96534f675856347A973fA907e922")
+EULER_V2_EVC = to_checksum_address("0x5301c7dD20bD945D2013b48ed0DEE3A284ca8989")
+EULERSWAP_FACTORY = to_checksum_address("0x6C5f4c239ceD289447737EAB8eEA64523bd9c05E")
+EULERSWAP_REGISTRY = to_checksum_address("0x35D410A5052c7362eCdD72cFb65651A71adFaf61")
+EULER_SWAP_DEPLOY_FUSE = to_checksum_address(
     "0xe2cC539E2ABe26A6409c8c11CA53a9BC1363812A"
 )
-EULER_SWAP_RECONFIGURE_FUSE = Web3.to_checksum_address(
+EULER_SWAP_RECONFIGURE_FUSE = to_checksum_address(
     "0x7f65C94cbE9509d9fb70967E1C580edD0B6F7AA0"
 )
-EULER_SWAP_REGISTRY_FUSE = Web3.to_checksum_address(
+EULER_SWAP_REGISTRY_FUSE = to_checksum_address(
     "0x365699cb6187E9e8f54De0d026e7D61b959865bc"
 )
-EULER_BATCH_FUSE = Web3.to_checksum_address(
-    "0x56c4A1d09a33adD28a72724F2511F90C60b17D22"
-)
-EULER_SUPPLY_FUSE = Web3.to_checksum_address(
-    "0x9E6c399267aDB7cE71B07293815DCF66eb709541"
-)
-EULER_COLLATERAL_FUSE = Web3.to_checksum_address(
+EULER_BATCH_FUSE = to_checksum_address("0x56c4A1d09a33adD28a72724F2511F90C60b17D22")
+EULER_SUPPLY_FUSE = to_checksum_address("0x9E6c399267aDB7cE71B07293815DCF66eb709541")
+EULER_COLLATERAL_FUSE = to_checksum_address(
     "0x81D4A5960F7424ef71321533d287a6306d7AA10b"
 )
-EULER_CONTROLLER_FUSE = Web3.to_checksum_address(
+EULER_CONTROLLER_FUSE = to_checksum_address(
     "0xbA79F7574DC799600FFc066e8cCaB43129D343eb"
 )
-EULER_BORROW_FUSE = Web3.to_checksum_address(
-    "0x9BD0295C5be9FE3cDc2296be38bfaAca81910290"
-)
-EULER_BALANCE_FUSE = Web3.to_checksum_address(
-    "0x06D685CBF2d63926ac198645Dd09da2443Cf86f0"
-)
-MULTICALL3 = Web3.to_checksum_address("0xcA11bde05977b3631167028862bE2a173976CA11")
+EULER_BORROW_FUSE = to_checksum_address("0x9BD0295C5be9FE3cDc2296be38bfaAca81910290")
+EULER_BALANCE_FUSE = to_checksum_address("0x06D685CBF2d63926ac198645Dd09da2443Cf86f0")
+MULTICALL3 = to_checksum_address("0xcA11bde05977b3631167028862bE2a173976CA11")
 
 # Base Euler eVaults (read from a live EulerSwap pool): ecbETH-1 / eWETH-1.
-EVAULT_CBETH = Web3.to_checksum_address("0x358f25F82644eaBb441d0df4AF8746614fb9ea49")
-EVAULT_WETH = Web3.to_checksum_address("0x859160DB5841E5cfB8D3f144C6b3381A85A4b410")
+EVAULT_CBETH = to_checksum_address("0x358f25F82644eaBb441d0df4AF8746614fb9ea49")
+EVAULT_WETH = to_checksum_address("0x859160DB5841E5cfB8D3f144C6b3381A85A4b410")
 
 # Underlying assets traded by the pool.
-BASE_CBETH = Web3.to_checksum_address("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22")
+BASE_CBETH = to_checksum_address("0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22")
 # Morpho on Base holds ample cbETH + WETH — used to fund the vault collateral
 # via impersonated transfers.
-COLLATERAL_WHALE = Web3.to_checksum_address(
-    "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb"
-)
+COLLATERAL_WHALE = to_checksum_address("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb")
 COLLATERAL_FUND_AMOUNT = Amount(12 * 10**18)
 SUPPLY_AMOUNT = Amount(10 * 10**18)
 
 # Address we control as the vault's initial owner (validation=False → impersonable).
-OWNER = Web3.to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
+OWNER = to_checksum_address("0x533ac556E288625B267bD71B7928E0a8B46DcE82")
 
 SUB_ACCOUNT = 0x01
 EULER_MARKET = IporFusionMarkets.EULER_V2
@@ -124,7 +108,7 @@ _DYNAMIC_PARAMS_TYPE = (
 
 def euler_account(plasma_vault: ChecksumAddress, sub_account: int) -> ChecksumAddress:
     """`eulerAccount = plasmaVault XOR subAccount` (EulerFuseLib.generateSubAccountAddress)."""
-    return Web3.to_checksum_address(f"0x{int(plasma_vault, 16) ^ sub_account:040x}")
+    return to_checksum_address(f"0x{int(plasma_vault, 16) ^ sub_account:040x}")
 
 
 def clone_args() -> dict:
@@ -178,7 +162,7 @@ def initial_state(reserve: int = 5 * 10**18) -> EulerSwapInitialState:
 
 
 def mine_salt(
-    web3: Web3,
+    rpc: RpcClient,
     sp: EulerSwapStaticParams,
     block: int,
     batch: int = 1000,
@@ -208,7 +192,7 @@ def mine_salt(
             for i in range(batch)
         ]
         payload = aggregate_selector + encode(["(address,bool,bytes)[]"], [calls])
-        raw = web3.eth.call({"to": MULTICALL3, "data": payload}, block_identifier=block)
+        raw = rpc.call({"to": MULTICALL3, "data": payload}, block=block)
         (results,) = decode(["(bool,bytes)[]"], raw)
         for i, (ok, ret) in enumerate(results):
             if not ok:
@@ -216,7 +200,7 @@ def mine_salt(
             (pool,) = decode(["address"], ret)
             if (int(pool, 16) & _HOOK_FLAG_MASK) == _HOOK_FLAG_REQUIRED:
                 salt = chunk * batch + i
-                return salt.to_bytes(32, "big"), Web3.to_checksum_address(pool)
+                return salt.to_bytes(32, "big"), to_checksum_address(pool)
     raise AssertionError("salt mining failed (no hook-flag match)")
 
 
@@ -267,7 +251,7 @@ def queue_setup(
     factory: FusionFactory,
     vault_address: ChecksumAddress,
     access_manager_address: ChecksumAddress,
-    web3: Web3,
+    rpc: RpcClient,
     block: int,
 ) -> EulerDeployPlan:
     """Queue clone → governance → fund → wire EULER_V2 market, and return the
@@ -283,7 +267,7 @@ def queue_setup(
 
     account = euler_account(vault_address, SUB_ACCOUNT)
     sp = static_params(account)
-    salt, predicted_pool = mine_salt(web3, sp, block)
+    salt, predicted_pool = mine_salt(rpc, sp, block)
 
     deploy_action = deploy_fuse.deploy(
         static_params=sp,

@@ -24,9 +24,10 @@ from _hypercore_model import HyperCoreSimulationModel, market55_model
 from _hypercore_shadow import compile_hypercore_shadow_runtimes
 from _live import archive_context, unavailable
 from eth_typing import ChecksumAddress
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import StateOverrideProvider, is_simulate_v1_supported
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.hypercore import (
     HyperCoreAccountMarginSummary,
     HyperCorePosition,
@@ -43,12 +44,12 @@ SOURCE = "IPOR_FUSION_HYPERCORE_SOURCE_DIR"
 
 
 @pytest.fixture
-def hyper_web3(load_example) -> Web3:
+def hyper_rpc(load_example) -> RpcClient:
     mod = load_example(EXAMPLE)
-    web3 = archive_context(PROVIDER, mod.PINNED_BLOCK, mod.FUSION_FACTORY).web3
-    if not is_simulate_v1_supported(web3):
+    rpc = archive_context(PROVIDER, mod.PINNED_BLOCK, mod.FUSION_FACTORY).rpc
+    if not is_simulate_v1_supported(rpc):
         unavailable(PROVIDER, f"{PROVIDER} does not implement eth_simulateV1")
-    return web3
+    return rpc
 
 
 class _CoreStandIn:
@@ -88,14 +89,14 @@ class _CoreStandIn:
         return model.provider()
 
 
-def test_hypercore_example_wires_the_official_contracts(hyper_web3, load_example):
+def test_hypercore_example_wires_the_official_contracts(hyper_rpc, load_example):
     mod = load_example(EXAMPLE)
-    outcome = mod.run_simulation(hyper_web3)
+    outcome = mod.run_simulation(hyper_rpc)
     assert outcome.result.all_success
     assert [step.name for step in outcome.steps][0] == "bridge EVM -> Core"
 
 
-def test_hypercore_example_core_leg_on_redirected_precompiles(hyper_web3, load_example):
+def test_hypercore_example_core_leg_on_redirected_precompiles(hyper_rpc, load_example):
     mod = load_example(EXAMPLE)
     source_dir = os.environ.get(SOURCE)
     if not source_dir:
@@ -108,12 +109,12 @@ def test_hypercore_example_core_leg_on_redirected_precompiles(hyper_web3, load_e
         if item
     )
     addresses = {
-        name: Web3.to_checksum_address(address)
+        name: to_checksum_address(address)
         for name, address in OFFICIAL["contracts"].items()
     }
     runtimes = compile_hypercore_shadow_runtimes(
         Path(source_dir),
-        hyper_web3,
+        hyper_rpc,
         addresses,
         mod.PINNED_BLOCK,
         remappings,
@@ -122,7 +123,7 @@ def test_hypercore_example_core_leg_on_redirected_precompiles(hyper_web3, load_e
     )
     stand_in = _CoreStandIn(runtimes, precompile_index_of(mod.XYZ_NVDA))
 
-    outcome = mod.run_simulation(hyper_web3, core=stand_in)
+    outcome = mod.run_simulation(hyper_rpc, core=stand_in)
 
     assert outcome.result.all_success
     assert len(outcome.steps) == 6

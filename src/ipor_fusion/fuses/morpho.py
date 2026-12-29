@@ -1,6 +1,6 @@
-from eth_abi import encode
 from eth_typing import ChecksumAddress
 
+from ipor_fusion.abi_encoding import encode
 from ipor_fusion.fuses.base import Fuse, FuseAction
 from ipor_fusion.types import Amount, MorphoBlueMarketId, morpho_market_id_bytes
 
@@ -118,8 +118,12 @@ class MorphoClaimFuse(Fuse):
         )
         self._validate_address(rewards_token, "rewards_token")
         self._validate_amount(claimable, "claimable")
-        proofs = [bytes.fromhex(h.removeprefix("0x")) for h in proof]
         return self._action_raw(
             "claim(address,address,uint256,bytes32[])",
-            [universal_rewards_distributor, rewards_token, claimable, proofs],
+            [
+                universal_rewards_distributor,
+                rewards_token,
+                claimable,
+                self._merkle_proof(proof, "proof"),
+            ],
         )

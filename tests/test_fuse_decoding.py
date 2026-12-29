@@ -2,11 +2,11 @@
 
 import subprocess
 import sys
+import tracemalloc
 
 import pytest
 from eth_abi import encode
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import (
     AaveV3BorrowFuse,
@@ -14,10 +14,12 @@ from ipor_fusion import (
     CompoundV3SupplyFuse,
     DecodedFuseAction,
     ERC4626SupplyFuse,
+    ERC4626SupplyFuseAbi,
     Fuse,
     FuseAction,
     MorphoSupplyFuse,
     PlasmaVault,
+    RamsesClaimFuse,
     RewardsManager,
     StakeFuse,
     UniswapV3SwapFuse,
@@ -39,10 +41,10 @@ from ipor_fusion.types import (
     parse_morpho_market_id,
 )
 
-ASSET = Web3.to_checksum_address("0x" + "aa" * 20)
-VAULT = PlasmaVault(PlasmaVaultAddress(Web3.to_checksum_address("0x" + "11" * 20)))
-AAVE = AaveV3SupplyFuse(FuseAddress(Web3.to_checksum_address("0x" + "22" * 20)))
-MORPHO = MorphoSupplyFuse(FuseAddress(Web3.to_checksum_address("0x" + "33" * 20)))
+ASSET = to_checksum_address("0x" + "aa" * 20)
+VAULT = PlasmaVault(PlasmaVaultAddress(to_checksum_address("0x" + "11" * 20)))
+AAVE = AaveV3SupplyFuse(FuseAddress(to_checksum_address("0x" + "22" * 20)))
+MORPHO = MorphoSupplyFuse(FuseAddress(to_checksum_address("0x" + "33" * 20)))
 MARKET = parse_morpho_market_id("ab" * 32)
 
 
@@ -115,7 +117,7 @@ def test_an_action_decodes_as_its_class():
 def test_inherited_signatures_decode_on_the_subclass():
     assert FluidInstadappStakingFuse.signatures() == StakeFuse.signatures()
     stake = FluidInstadappStakingFuse(
-        FuseAddress(Web3.to_checksum_address("0x" + "44" * 20)), ASSET
+        FuseAddress(to_checksum_address("0x" + "44" * 20)), ASSET
     ).stake()
     assert decode_fuse_action(stake, FluidInstadappStakingFuse).function == "enter"
 
@@ -131,9 +133,9 @@ def test_a_selector_the_class_does_not_encode_is_rejected():
 
 
 def test_a_shared_shape_names_every_candidate():
-    action = ERC4626SupplyFuse(FuseAddress(ASSET)).supply(
-        vault_address=ASSET, amount=Amount(1)
-    )
+    action = ERC4626SupplyFuse(
+        FuseAddress(ASSET), abi=ERC4626SupplyFuseAbi.LEGACY
+    ).supply(vault_address=ASSET, amount=Amount(1))
     candidates = fuse_classes_for(action)
     assert {AaveV3BorrowFuse, CompoundV3SupplyFuse, ERC4626SupplyFuse} <= set(
         candidates
@@ -141,7 +143,7 @@ def test_a_shared_shape_names_every_candidate():
     assert AaveV3SupplyFuse not in candidates
 
 
-_HYPERLEND = FuseAddress(Web3.to_checksum_address("0x" + "55" * 20))
+_HYPERLEND = FuseAddress(to_checksum_address("0x" + "55" * 20))
 
 
 @pytest.mark.parametrize(
@@ -265,3 +267,76 @@ def test_an_undeclared_signature_trips_the_suite_check():
 
     with pytest.raises(AssertionError, match="missing from its SIGNATURES"):
         Undeclared(FuseAddress(ASSET)).go()
+
+
+# ── Offsets that share one payload ────────────────────────────────────
+
+
+def _words(*values: int) -> bytes:
+    return b"".join(value.to_bytes(32, "big") for value in values)
+
+
+def _shared(items: int, tail: bytes) -> bytes:
+    """An array of ``items`` offsets that all point at one ``tail``."""
+    return _words(items) + _words(32 * items) * items + tail
+
+
+def _batch_sharing_one_action(actions: int, payload: int) -> bytes:
+    action = _words(0x22, 64, payload) + bytes(payload)
+    selector = function_signature_to_4byte_selector("execute((address,bytes)[])")
+    return selector + _words(32) + _shared(actions, action)
+
+
+def test_a_batch_sharing_one_payload_is_refused_before_it_fills_memory():
+    calldata = _batch_sharing_one_action(actions=2048, payload=1 << 16)
+    assert len(calldata) < 1 << 18
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match="share payloads"):
+            decode_execute_calldata(calldata)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 1 << 25
+
+
+def test_a_few_actions_may_share_one_payload():
+    calldata = _batch_sharing_one_action(actions=8, payload=1 << 10)
+
+    [first, *others] = decode_execute_calldata(calldata)
+
+    assert first.data == bytes(1 << 10)
+    assert others == [first] * 7
+
+
+def test_an_action_sharing_one_list_is_refused():
+    signature = "claim(uint256[],address[][])"
+    lists = _shared(1024, _words(1024) + _words(1) * 1024)
+    empty = _words(0)
+    calldata = (
+        function_signature_to_4byte_selector(signature)
+        + _words(64, 64 + len(empty))
+        + empty
+        + lists
+    )
+    action = FuseAction(AAVE.address, calldata)
+    assert len(calldata) < 1 << 17
+
+    with pytest.raises(ValueError, match="share payloads"):
+        decode_fuse_action(action, RamsesClaimFuse)
+
+
+@pytest.mark.parametrize(
+    ("actions", "payload"),
+    [(1, 3 << 20), (1, 17 << 20), (30_000, 0), (30_000, 100), (300, 10_000)],
+)
+def test_a_large_batch_without_shared_payloads_decodes(actions: int, payload: int):
+    batch = [
+        FuseAction(AAVE.address, index.to_bytes(4, "big") + bytes(payload))
+        for index in range(actions)
+    ]
+    calldata = VAULT.execute(batch).calldata
+    assert len(calldata) > 1 << 20
+
+    assert decode_execute_calldata(calldata) == batch

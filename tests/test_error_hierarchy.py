@@ -9,8 +9,6 @@ import pkgutil
 
 import pytest
 from eth_abi.exceptions import DecodingError
-from web3.exceptions import TimeExhausted, Web3RPCError
-from web3.types import Nonce
 
 import ipor_fusion
 from ipor_fusion import (
@@ -42,6 +40,8 @@ from ipor_fusion import (
     VerifierResultUnavailable,
     parse_tx_hash,
 )
+from ipor_fusion.errors import RpcResponseError
+from ipor_fusion.types import Nonce
 
 
 def _sdk_exceptions() -> set[type[BaseException]]:
@@ -140,10 +140,9 @@ def test_chain_and_remote_failures_are_not_bad_input(error):
     assert not issubclass(error, ValueError)
 
 
-def test_transaction_timeout_is_web3s_time_exhausted():
+def test_a_transaction_timeout_is_an_unknown_outcome():
     tx_hash = parse_tx_hash("0x" + "ab" * 32)
     error = TransactionTimeout("timed out", tx_hash, Nonce(7))
-    assert isinstance(error, TimeExhausted)
     assert isinstance(error, TransactionOutcomeUnknown)
     assert not isinstance(error, TransactionError)
     assert error.tx_hash == tx_hash
@@ -162,47 +161,35 @@ def test_an_unknown_outcome_survives_pickling(error):
 
 
 def _rejected() -> TransactionRejected:
-    error = {"code": -32000, "message": "nonce too low"}
     return TransactionRejected(
-        repr(error),
+        "nonce too low",
+        -32000,
+        {"next": 6},
         parse_tx_hash("0x" + "ef" * 32),
         Nonce(5),
-        {"jsonrpc": "2.0", "id": 1, "error": error},
-        "node said no",
     )
 
 
-def test_a_rejection_is_web3s_rpc_error():
+def test_a_rejection_is_the_nodes_error():
     error = _rejected()
-    assert isinstance(error, Web3RPCError)
+    assert isinstance(error, RpcResponseError)
     assert not isinstance(error, TransactionOutcomeUnknown)
-    assert error.message == "{'code': -32000, 'message': 'nonce too low'}"
-    assert str(error) == f"{error.message}, tx_hash={error.tx_hash}, nonce=5"
+    assert (error.message, error.code, error.data) == (
+        "nonce too low",
+        -32000,
+        {"next": 6},
+    )
+    assert str(error) == (
+        f"nonce too low (code -32000), tx_hash={error.tx_hash}, nonce=5"
+    )
 
 
-@pytest.mark.parametrize(
-    "make",
-    [
-        _rejected,
-        lambda: TransactionRejected(
-            "refused", parse_tx_hash("0x" + "ef" * 32), Nonce(5)
-        ),
-    ],
-    ids=["node-answer", "defaults"],
-)
-def test_a_rejection_survives_pickling(make):
-    error = make()
+def test_a_rejection_survives_pickling():
+    error = _rejected()
     restored = pickle.loads(pickle.dumps(error))  # noqa: S301 -- our own bytes
     assert type(restored) is TransactionRejected
     assert vars(restored) == vars(error)
     assert str(restored) == str(error)
-
-
-def test_a_rejection_keeps_its_user_message_through_pickling():
-    error = _rejected()
-    assert error.user_message == "node said no"
-    restored = pickle.loads(pickle.dumps(error))  # noqa: S301 -- our own bytes
-    assert restored.user_message == "node said no"
 
 
 def test_empty_call_result_is_no_longer_an_abi_decoding_error():

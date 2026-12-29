@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
@@ -24,7 +23,7 @@ from ipor_fusion.crosschain.fuses.ccip import (
 from ipor_fusion.crosschain.lane import CrosschainLane, LaneFuses, LaneObservation
 from ipor_fusion.crosschain.messages import CommandStatus, CrosschainTransportKind
 from ipor_fusion.errors import CrosschainDiscoveryError
-from ipor_fusion.types import Amount, ChainId, Period, ProposalId
+from ipor_fusion.types import Amount, ChainId, Period, ProposalId, Timestamp
 
 
 class CcipLane(CrosschainLane):

@@ -12,9 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import assert_type
 
-from eth_typing import ChecksumAddress
-from web3 import Web3
-from web3.types import Nonce, Timestamp, TxReceipt
+from eth_typing import BlockNumber, ChecksumAddress
+from eth_utils import to_checksum_address
 
 from ipor_fusion import (
     ERC20,
@@ -56,6 +55,7 @@ from ipor_fusion import (
     RewardsManager,
     RoleId,
     Roles,
+    RpcTransaction,
     SimulatedCallResult,
     SimulationObservation,
     TransactionError,
@@ -65,6 +65,7 @@ from ipor_fusion import (
     VaultSimulator,
     Wad,
     Web3Context,
+    Wei,
     build_meta_morpho_json,
     build_morpho_blue_market_json,
     build_vault_info_json,
@@ -90,6 +91,8 @@ from ipor_fusion import (
     validate_vault,
     validate_vault_state,
 )
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.crosschain import (
     AssetId,
     CcipCrosschainDispatcher,
@@ -116,6 +119,7 @@ from ipor_fusion.hypercore import (
     HyperCoreTokenIndex,
     hypercore_events,
 )
+from ipor_fusion.types import Nonce, Timestamp
 
 ETHEREUM = ChainId(1)
 VAULT = parse_plasma_vault_address("0x43ee0243ea8cf02f7087d8b16c8d2007cc9c7ca2")
@@ -163,10 +167,34 @@ def vault_reads(ctx: Web3Context, vault: PlasmaVault) -> None:
     )
 
 
-def caches(web3: Web3) -> None:
-    Web3Context(web3, ETHEREUM, cache=NullCache())
-    ctx = Web3Context(web3, ETHEREUM, cache=FileContractCache(Path("cache.json")))
+def caches(rpc: RpcClient) -> None:
+    Web3Context(rpc, ETHEREUM, cache=NullCache())
+    ctx = Web3Context(rpc, ETHEREUM, cache=FileContractCache(Path("cache.json")))
     get_contract_name(ETHEREUM, VAULT, cache=ctx.cache)
+
+
+def chain_reads_name_their_unit(rpc: RpcClient, account: ChecksumAddress) -> None:
+    Web3Context(rpc, rpc.chain_id())
+    assert_type(rpc.chain_id(), ChainId)
+    assert_type(rpc.gas_price(), Wei)
+    assert_type(rpc.get_transaction_count(account, "latest"), Nonce)
+    head = rpc.block_number()
+    assert_type(head, BlockNumber)
+    block = rpc.get_block(head)
+    assert_type(block["number"], BlockNumber)
+    assert_type(block["timestamp"], Timestamp)
+    # Parameters keep taking a plain int.
+    rpc.get_block(1)
+    rpc.call({"to": account, "value": 1}, 1)
+
+
+def mined_transaction(transaction: RpcTransaction, receipt: RpcReceipt) -> None:
+    assert_type(transaction["nonce"], Nonce)
+    assert_type(transaction["value"], Wei)
+    assert_type(transaction["blockNumber"], BlockNumber | None)
+    assert_type(receipt["blockNumber"], BlockNumber)
+    assert_type(receipt["effectiveGasPrice"], Wei)
+    assert_type(receipt["logs"][0]["blockNumber"], BlockNumber)
 
 
 def lookups() -> None:
@@ -274,7 +302,7 @@ def offline_wrappers_and_executors(
 
 
 def clone_receipt_with_factories(
-    receipt: TxReceipt, factories: FactoryAddresses
+    receipt: RpcReceipt, factories: FactoryAddresses
 ) -> None:
     instance = FusionFactory(VAULT).decode_clone_receipt(
         receipt, component_factories=factories
@@ -283,7 +311,7 @@ def clone_receipt_with_factories(
 
 
 def mixed_batches_keep_their_types(
-    ctx: Web3Context, web3: Web3, token: ChecksumAddress
+    ctx: Web3Context, rpc: RpcClient, token: ChecksumAddress
 ) -> None:
     vault = PlasmaVault(VAULT)
     batch: Multicall3Batch = Multicall3(ctx).batch()
@@ -296,7 +324,7 @@ def mixed_batches_keep_their_types(
     assert_type(fuses.value, list[FuseAddress])
     assert_type(name.value, str | None)
 
-    sim = VaultSimulator(web3, vault=VAULT)
+    sim = VaultSimulator(rpc, vault=VAULT)
     sim.with_state_override(token, balance=hex(10**18), stateDiff={"0x01": "0x02"})
     sim.with_block_override(gasLimit=30_000_000, feeRecipient=token)
     sim.with_state_override_provider(lambda n: {token: {"nonce": hex(n)}})
@@ -400,7 +428,7 @@ def meta_morpho_document(document: MetaMorphoV1Json | MetaMorphoV2Json) -> None:
         print([allocation["cap_room"] for allocation in document["allocations"]])
 
 
-def event_args(receipt: TxReceipt) -> None:
+def event_args(receipt: RpcReceipt) -> None:
     """An event is a union of one class per event: comparing ``name`` with a
     literal narrows the event, and its ``args``, to that event's class."""
     for event in external_state_events(receipt):
@@ -450,7 +478,7 @@ def hypercore_documents_of_the_previous_release(fuse: FuseAddress) -> None:
         "cached_value_wad": 0,
         "effect_kind": "NONE",
         "effect_token_index": HyperCoreTokenIndex(0),
-        "effect_evm_asset": Web3.to_checksum_address("0x" + "00" * 20),
+        "effect_evm_asset": to_checksum_address("0x" + "00" * 20),
         "expected_balance": 0,
         "timeout_at": Timestamp(0),
         "last_order_l1_block": 0,

@@ -88,6 +88,9 @@ def _decode_plain_address(hex_str: str) -> SubstrateInfo:
 
 
 def _noncanonical(hex_str: str) -> SubstrateInfo:
+    """A word the contracts do not read as the grant it resembles. It carries
+    no address, yet a balance fuse that walks the list and drops the extra bits
+    may still value the address in it."""
     return SubstrateInfo(
         raw_hex=f"0x{hex_str}", type_label="noncanonical", is_error=True
     )
@@ -107,6 +110,55 @@ def _decode_strict_type_lshift160(hex_str: str, types: dict[int, str]) -> Substr
     if hex_str[:22] != "0" * 22 or int(hex_str[22:24], 16) not in types:
         return _noncanonical(hex_str)
     return _decode_type_lshift160(hex_str, types)
+
+
+_SWAPPER_TYPES = {0: "Unknown", 1: "Token", 2: "Target", 3: "Slippage"}
+
+
+def _decode_odos(hex_str: str) -> SubstrateInfo:
+    """OdosSubstrateLib.sol: type<<248 | payload. OdosSwapperFuse grants a token
+    with ``isMarketSubstrateGranted`` on the exact Token word, so bits 247..160
+    are zero; a Slippage payload takes all 248 bits."""
+    info = _decode_type_lshift248(hex_str, {0: "Unknown", 1: "Token", 2: "Slippage"})
+    if info.address is not None and hex_str[2:24] != "0" * 22:
+        return _noncanonical(hex_str)
+    return info
+
+
+def _decode_universal_token_swapper(hex_str: str) -> SubstrateInfo:
+    """Two layouts share these markets, and the deployed fuse decides which one
+    applies: UniversalTokenSwapperSubstrateLib.sol packs type<<248 | payload,
+    UniversalTokenSwapperWithVerificationFuse.toBytes32 packs
+    selector<<224 | target. The second leaves bytes 4..11 zero.
+
+    A selector may start with a type byte (``0x022c0d9f``), so a non-zero byte
+    1..3 selects the second layout too: no word the first library encodes has
+    one there, slippages up to 100% included. The word alone cannot prove it: a
+    typed fuse handed such a word takes the first byte as the type and ignores
+    the rest, so there a Token or Target is granted without a selector. A
+    selector of zero grants an address (a token, or a target called without a
+    selector) and stays a plain address, with no label: the fuses that compare
+    the whole word read it, the typed ones ignore its type byte of zero. A zero
+    first byte with non-zero bytes 4..11 is read by neither layout."""
+    if hex_str[:24] == "0" * 24:
+        return _decode_plain_address(hex_str)
+    if hex_str[:2] == "00" and hex_str[8:24] != "0" * 16:
+        return _noncanonical(hex_str)
+    is_type = int(hex_str[0:2], 16) in _SWAPPER_TYPES and hex_str[2:8] == "0" * 6
+    if hex_str[8:24] == "0" * 16 and not is_type:
+        return SubstrateInfo(
+            address=_address(hex_str[24:]),
+            type_label="Target",
+            extra={"selector": f"0x{hex_str[:8]}"},
+        )
+    return _decode_type_lshift248(hex_str, _SWAPPER_TYPES)
+
+
+def _decode_tac_validator(hex_str: str) -> SubstrateInfo:
+    """TacValidatorAddressConverter.sol: a validator address is text split over
+    two words (length byte + 31 characters, then the rest), each granted on its
+    own. One word names no validator and never holds an EVM address."""
+    return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="TAC_VALIDATOR_WORD")
 
 
 def _decode_term_finance(hex_str: str) -> SubstrateInfo:
@@ -149,7 +201,10 @@ def _decode_uniswap_v4(hex_str: str) -> SubstrateInfo:
 
 
 def _decode_enso(hex_str: str) -> SubstrateInfo:
-    """Decode address<<96 | selector<<64 (Enso)."""
+    """Decode address<<96 | selector<<64 (Enso). EnsoFuse matches the whole
+    word (``EnsoSubstrateLib.encode``), so the low 64 bits are zero."""
+    if hex_str[48:] != "0" * 16:
+        return _noncanonical(hex_str)
     addr = _address(hex_str[0:40])
     selector = f"0x{hex_str[40:48]}"
     return SubstrateInfo(
@@ -158,10 +213,16 @@ def _decode_enso(hex_str: str) -> SubstrateInfo:
 
 
 def _decode_dolomite(hex_str: str) -> SubstrateInfo:
-    """Decode asset<<96 | subAccountId<<88 | canBorrow<<80 (Dolomite)."""
+    """Decode asset<<96 | subAccountId<<88 | canBorrow<<80 (Dolomite).
+
+    DolomiteFuseLib.canSupply / canBorrow compare the whole word, built with a
+    canBorrow byte of 0 or 1 and 80 zero bits below it."""
+    flag = int(hex_str[42:44], 16)
+    if flag > 1 or hex_str[44:] != "0" * 20:
+        return _noncanonical(hex_str)
     addr = _address(hex_str[0:40])
     sub_account_id = int(hex_str[40:42], 16)
-    can_borrow = (int(hex_str[42:44], 16) & 0x01) == 1
+    can_borrow = flag == 1
     return SubstrateInfo(
         address=addr,
         type_label="DOLOMITE_ASSET",
@@ -263,6 +324,10 @@ def _decode_async_action(hex_str: str) -> SubstrateInfo:
 
 
 _EXTERNAL_STATE_ADDRESS_TYPES = {1: "ASSET", 3: "CUSTODIAN", 4: "BALANCE_ACCOUNT"}
+# Zero bits the fuses' whole-word grant checks require, as hex spans of the
+# word. CUSTODIAN has none: only ExternalStateExecutor reads it, and it takes
+# the low 160 bits of whatever was granted.
+_EXTERNAL_STATE_PADDING = {1: (2, 24), 2: (2, 16), 4: (2, 24)}
 # Scalar guards carry their unit in the extra key, since the four types share
 # one payload shape but not one unit.
 _EXTERNAL_STATE_SCALAR_TYPES = {
@@ -289,8 +354,16 @@ def _decode_external_state(hex_str: str) -> SubstrateInfo:
       the unit -- ``seconds``, ``bps`` or ``percent`` (of one token) -- since
       the four types share a payload shape but not a unit.
     - UNDEFINED (0), the enum's invalid member, and any tag above 8 stay raw.
+
+    An ASSET, TARGET or BALANCE_ACCOUNT word with non-zero padding is
+    ``noncanonical``: the fuses check them with ``isMarketSubstrateGranted`` on
+    the encoded word (ExternalStateExecutor still reads the low 160 bits of an
+    ASSET or BALANCE_ACCOUNT).
     """
     type_byte = int(hex_str[0:2], 16)
+    start, end = _EXTERNAL_STATE_PADDING.get(type_byte, (0, 0))
+    if hex_str[start:end].strip("0"):
+        return _noncanonical(hex_str)
     if type_byte == 0:
         return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="UNDEFINED")
     if label := _EXTERNAL_STATE_ADDRESS_TYPES.get(type_byte):
@@ -357,6 +430,8 @@ _HYPERCORE_TYPES = {
     5: "CONFIG",
     6: "SEND_CAP",
     7: "PERP_POSITION_CAP",
+    8: "SPOT_MARKET",
+    9: "SPOT_BALANCE_CAP",
 }
 # HyperCoreSubstrateLib.ConfigKey member names, by enum value.
 _HYPERCORE_CONFIG_KEYS = {
@@ -400,8 +475,14 @@ def _decode_hypercore(hex_str: str) -> SubstrateInfo:
     - SendCap (6): ``tokenIndex << 128 | maxWei`` (Core wei).
     - PerpPositionCap (7): ``asset << 216 | maxPositionNotionalUsd6 << 128``,
       the low 128 bits zero.
-    Words the library's decoders revert on come back raw with ``is_error``
-    (a tag outside 1..7, an unknown config key, reserved bits set, a
+    HyperCoreSpotSubstrateLib.sol adds two types that only the spot order fuse
+    reads:
+    - SpotMarket (8): ``spotIndex << 216 | maxNotionalUsd6 << 128 |
+      maxDeviationBps << 112 | windowSeconds << 80``, the low 80 bits zero. Any
+      deviation decodes; the fuse refuses 0 and values above 500 bps.
+    - SpotBalanceCap (9): ``tokenIndex << 128 | capUsd6``, bits 247..192 zero.
+    Words the libraries' decoders revert on come back raw with ``is_error``
+    (a tag outside 1..9, an unknown config key, reserved bits set, a
     reduce-only flag other than 0/1): the fuses would reject them, so no
     field of theirs may look granted.
     """
@@ -477,7 +558,31 @@ def _hypercore_perp_position_cap(hex_str: str, label: str) -> SubstrateInfo:
     )
 
 
-# Reserved bits the library requires to be zero, as hex spans of the word.
+def _hypercore_spot_market(hex_str: str, label: str) -> SubstrateInfo:
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}",
+        type_label=label,
+        extra={
+            "spot_index": str(int(hex_str[2:10], 16)),
+            "max_notional_usd6": str(int(hex_str[10:32], 16)),
+            "max_deviation_bps": str(int(hex_str[32:36], 16)),
+            "window_seconds": str(int(hex_str[36:44], 16)),
+        },
+    )
+
+
+def _hypercore_spot_balance_cap(hex_str: str, label: str) -> SubstrateInfo:
+    return SubstrateInfo(
+        raw_hex=f"0x{hex_str}",
+        type_label=label,
+        extra={
+            "token_index": str(int(hex_str[16:32], 16)),
+            "cap_usd6": str(int(hex_str[32:], 16)),
+        },
+    )
+
+
+# Reserved bits the libraries require to be zero, as hex spans of the word.
 _HYPERCORE_RESERVED_SPANS = {
     1: (2, 8),
     2: (34, 64),
@@ -485,6 +590,8 @@ _HYPERCORE_RESERVED_SPANS = {
     4: (2, 8),
     6: (2, 16),
     7: (32, 64),
+    8: (44, 64),
+    9: (2, 16),
 }
 _HYPERCORE_FIELD_DECODERS: dict[int, Callable[[str, str], SubstrateInfo]] = {
     1: _hypercore_spot_token,
@@ -493,6 +600,8 @@ _HYPERCORE_FIELD_DECODERS: dict[int, Callable[[str, str], SubstrateInfo]] = {
     4: _hypercore_builder,
     6: _hypercore_send_cap,
     7: _hypercore_perp_position_cap,
+    8: _hypercore_spot_market,
+    9: _hypercore_spot_balance_cap,
 }
 
 
@@ -509,13 +618,29 @@ def _decode_hypercore_config(hex_str: str) -> SubstrateInfo:
 
 
 def _hypercore_invalid(hex_str: str, label: str) -> SubstrateInfo:
-    """A word HyperCoreSubstrateLib would revert on: raw, flagged, no fields."""
+    """A word the HyperCore libraries revert on: raw, flagged, no fields."""
     return SubstrateInfo(
         raw_hex=f"0x{hex_str}",
         type_label=label,
         is_error=True,
         extra={"error": "invalid HyperCore substrate"},
     )
+
+
+def _decode_lista_lending(hex_str: str) -> SubstrateInfo:
+    """ListaLendingSubstrateLib.sol: tag 0x01 (collateral token) or 0x02
+    (collateral provider) over 88 zero bits and an address; every other word,
+    including one with a tag and dirty bits, is a raw Lista market id."""
+    label = _LISTA_LENDING_PREFIXES.get(hex_str[:24])
+    if label is None:
+        return SubstrateInfo(raw_hex=f"0x{hex_str}", type_label="LISTA_MARKET_ID")
+    return SubstrateInfo(address=_address(hex_str[24:]), type_label=label)
+
+
+_LISTA_LENDING_PREFIXES = {
+    "01" + "0" * 22: "COLLATERAL",
+    "02" + "0" * 22: "PROVIDER",
+}
 
 
 def _decode_hyperlend(hex_str: str) -> SubstrateInfo:
@@ -569,7 +694,24 @@ def _register_markets(
         _SUBSTRATE_DECODERS[MarketId(mid)] = decoder
 
 
-# plain address (zero-padded) — most markets
+# Address lists read with bytes32ToAddress, which drops the upper bits:
+# Erc20BalanceFuse (ERC20_VAULT_BALANCE; only StEthWrapperFuse compares whole
+# words there, for stETH and wstETH), the Moonwell fuses (MOONWELL and
+# VENUS_CORE) and the settled reserve vaults (ReserveVaultSettlementLib).
+# SPARK stays with them: SparkSupplyFuse and SparkBalanceFuse read no substrate,
+# so the contracts settle nothing about its padding.
+_register_markets(
+    [
+        IporFusionMarkets.ERC20_VAULT_BALANCE,
+        IporFusionMarkets.SPARK,
+        IporFusionMarkets.MOONWELL,
+        IporFusionMarkets.RESERVE_VAULT_BOOST,
+        IporFusionMarkets.VENUS_CORE,
+    ],
+    _decode_plain_address,
+)
+# Address lists behind isSubstrateAsAssetGranted, which grants only the
+# zero-padded word (a word with dirty upper bits grants no action)
 _register_markets(
     [
         1,
@@ -578,47 +720,42 @@ _register_markets(
         4,
         5,
         6,
-        7,
         8,
         9,
         10,
         13,
-        15,
         16,
         17,
         18,
-        19,  # MORPHO_FLASH_LOAN — flash-loanable tokens (isSubstrateAsAssetGranted)
+        19,  # MORPHO_FLASH_LOAN — flash-loanable tokens
         20,
-        21,
         23,
-        24,
+        24,  # FLUID_REWARDS — FluidProofClaimFuse (the distributor)
         25,
         26,
         27,
-        28,
-        29,
-        30,
-        33,
         34,
         35,
         37,
-        44,  # SPARK_LEND — reuses AaveV3SupplyFuse (isSubstrateAsAssetGranted)
-        46,  # NAPIER — isSubstrateAsAssetGranted, plain asset addresses
+        44,  # SPARK_LEND — reuses AaveV3SupplyFuse
+        46,  # NAPIER
         57,  # COMPOUND_V3_INSTITUTIONAL_USDC — same Compound V3 fuses as market 2
         *range(100_001, 100_021),  # ERC4626_0001 .. ERC4626_0020
-    ],
-    _decode_plain_address,
-)
-# Substrate-as-asset markets registered from their grant checks, decoded
-# strictly (a word with dirty upper bits grants nothing):
-# META_MORPHO_0001 is deployed as Erc4626SupplyFuse (the MetaMorpho vault),
-# MERKL as MerklClaimWrapperFuse (the reward tokens it forwards) and
-# ASSETS_BALANCE_VALIDATION as PlasmaVaultBalanceAssetsValidationFuse.
-_register_markets(
-    [
+        # META_MORPHO_0001 is deployed as Erc4626SupplyFuse (the vault)
         200_001,
+        # MerklClaimWrapperFuse (the reward tokens it forwards)
         IporFusionMarkets.MERKL,
+        # PlasmaVaultBalanceAssetsValidationFuse
         IporFusionMarkets.ASSETS_BALANCE_VALIDATION,
+        # MorphoClaimFuse (the UniversalRewardsDistributor)
+        IporFusionMarkets.MORPHO_REWARDS,
+        # ReserveVaultSupplyFuse, ListaLendingFlashLoanFuse, ValdoraSupplyFuse
+        # and, for the two Lotus ERC4626 markets, Erc4626SupplyFuse
+        IporFusionMarkets.RESERVE_VAULT,
+        IporFusionMarkets.LISTA_LENDING_FLASH_LOAN,
+        IporFusionMarkets.VALDORA,
+        IporFusionMarkets.LOTUS_ERC4626_WRAP,
+        IporFusionMarkets.LOTUS_ERC4626_YIELD,
     ],
     _decode_strict_plain_address,
 )
@@ -626,7 +763,16 @@ _register_markets(
 # MorphoFlashLoanFuse gates the loan token via isSubstrateAsAssetGranted, and
 # every live market-19 substrate is the zero-padded address form (registry
 # census 2026-09-03: 111 of 111 rows on Ethereum, Base and Arbitrum)
-_register_markets([14, 22, 41], _decode_morpho)
+_register_markets([14, 41], _decode_morpho)
+# Liquity V2: LiquityBalanceFuse and LiquityStabilityPoolFuse read a plain
+# registry address, but Ebisu fuses are deployed with this market id as well
+# (Ethereum) and grant type<<160 words; a type byte of zero is the plain address
+_register_markets(
+    [29],
+    lambda h: _decode_strict_type_lshift160(h, {0: "", 1: "ZAPPER", 2: "REGISTRY"}),
+)
+# TAC staking
+_register_markets([28], _decode_tac_validator)
 # Ebisu
 _register_markets(
     [39],
@@ -667,6 +813,12 @@ _register_markets(
     [31],
     lambda h: _decode_strict_type_lshift160(h, {0: "UNDEFINED", 1: "Gauge", 2: "Pool"}),
 )
+# Aerodrome (AreodromeLib.sol) and Aerodrome Slipstream
+# (AreodromeSlipstreamLib.sol): the same type<<160 Gauge / Pool layout
+_register_markets(
+    [30, 33],
+    lambda h: _decode_strict_type_lshift160(h, {0: "UNDEFINED", 1: "Gauge", 2: "Pool"}),
+)
 # Agua Global Carry (AguaSubstrateLib.sol): type<<160 | address
 _register_markets(
     [51],
@@ -681,25 +833,16 @@ _register_markets([52], _decode_term_finance)
 # low bytes) shipped here and decoded live substrates to garbage addresses
 _register_markets([49], _decode_aave_v4)
 # Odos
-_register_markets(
-    [42],
-    lambda h: _decode_type_lshift248(h, {0: "Unknown", 1: "Token", 2: "Slippage"}),
-)
-# Velora
+_register_markets([42], _decode_odos)
+# Velora: VeloraSwapperFuse decodes the token from the low 160 bits of any
+# Token word, so its padding is not checked
 _register_markets(
     [43],
     lambda h: _decode_type_lshift248(h, {0: "Unknown", 1: "Token", 2: "Slippage"}),
 )
-# Universal Token Swapper — UniversalTokenSwapperSubstrateLib.sol, shared by
-# UNIVERSAL_TOKEN_SWAPPER (12) and UNIVERSAL_TOKEN_SWAPPER_V2 (1202): the V2
-# market granted exactly this layout live (weETH Enhanced Yield, Ethereum
-# 0x2775e695…, 10 rows) and decoded as no_decoder while only 12 was registered
-_register_markets(
-    [12, 1202],
-    lambda h: _decode_type_lshift248(
-        h, {0: "Unknown", 1: "Token", 2: "Target", 3: "Slippage"}
-    ),
-)
+# Universal Token Swapper: UNIVERSAL_TOKEN_SWAPPER (12) and
+# UNIVERSAL_TOKEN_SWAPPER_V2 (1202) carry the same two layouts
+_register_markets([12, 1202], _decode_universal_token_swapper)
 # Enso
 _register_markets([38], _decode_enso)
 # Dolomite (id 47 per IporFusionMarkets.sol)
@@ -718,11 +861,13 @@ _register_markets([53], _decode_uniswap_v4)
 # CrosschainSubstrateLib.sol.
 _register_markets([54], _decode_crosschain)
 # HyperCore (55): typed substrates per HyperCoreSubstrateLib.sol at the
-# release the official deployment was built from.
+# release the official deployment was built from, and HyperCoreSpotSubstrateLib.sol.
 _register_markets([55], _decode_hypercore)
 # Hyperlend (63): Asset and MaxLtv substrates per HyperlendSubstrateLib.sol
 # (contracts/fuses/hyperlend/lib/).
 _register_markets([IporFusionMarkets.HYPERLEND], _decode_hyperlend)
+# Lista Lending (65): market ids and typed words per ListaLendingSubstrateLib.sol.
+_register_markets([IporFusionMarkets.LISTA_LENDING], _decode_lista_lending)
 
 
 # Markets left without a decoder on purpose, each with the reason; they decode
@@ -733,6 +878,9 @@ _UNREGISTERED_ON_PURPOSE: dict[MarketId, str] = {
     "(a ZeroBalanceFuse market)",
     IporFusionMarkets.SPOL_UNSTAKE: "SPOLUnstakeFuse is not in the public contracts "
     "repository, so its grant check cannot be verified",
+    IporFusionMarkets.LOTUS: "live grants differ from the two-word layout "
+    "IporFusionMarkets.sol describes, and the Lotus fuses are not in the public "
+    "contracts repository",
     **{
         MarketId(mid): "no deployment or layout verified in the address registry; "
         "META_MORPHO_0001 is an Erc4626SupplyFuse, but a later one is not assumed"

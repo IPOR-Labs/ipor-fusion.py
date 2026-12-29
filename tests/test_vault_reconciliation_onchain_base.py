@@ -13,14 +13,14 @@ Skipped unless an archive BASE RPC is configured via ``BASE_PROVIDER_URL``.
 from __future__ import annotations
 
 from _live import archive_context
-from web3 import Web3
+from eth_utils import to_checksum_address
 
 from ipor_fusion import validate_vault
 from ipor_fusion.vault_data import fetch_vault_data
 
 BLOCK = 52945233
-NETTING_VAULT = Web3.to_checksum_address("0x7872893e528fe2c0829e405960db5b742112aa97")
-GROSS_VAULT = Web3.to_checksum_address("0x17d0f109ee895bad0b68aa104aa72bd0b003ad8e")
+NETTING_VAULT = to_checksum_address("0x7872893e528fe2c0829e405960db5b742112aa97")
+GROSS_VAULT = to_checksum_address("0x17d0f109ee895bad0b68aa104aa72bd0b003ad8e")
 
 
 def _fetch(vault):

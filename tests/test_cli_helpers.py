@@ -13,9 +13,7 @@ from _validation import holding, validate
 from click.testing import CliRunner
 from eth_abi import decode, encode
 from eth_abi.exceptions import DecodingError
-from eth_utils import function_signature_to_4byte_selector
-from web3 import Web3
-from web3.exceptions import ContractLogicError, Web3RPCError
+from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion import vault_data, vault_erc20
 from ipor_fusion.cache import FileContractCache, NullCache, cache_key
@@ -58,7 +56,11 @@ from ipor_fusion.core.fee_manager import HighWaterMarkPerformanceFee, RecipientF
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware
 from ipor_fusion.core.plasma_vault import BalanceFuse
-from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    EmptyCallResultError,
+    RpcResponseError,
+)
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.readers.aave_v3 import AaveV3PositionBreakdown
 from ipor_fusion.readers.lending_health import (
@@ -100,7 +102,7 @@ from ipor_fusion.vault_reads import _safe_call
 
 VALID_ADDR_LOWER = "0x" + "ab" * 20
 VALID_ADDR_UPPER = "0x" + "AB" * 20
-VALID_CHECKSUM = Web3.to_checksum_address("0x" + "ab" * 20)
+VALID_CHECKSUM = to_checksum_address("0x" + "ab" * 20)
 
 
 def _convert_via_cli(raw_value: str) -> str:
@@ -130,7 +132,7 @@ class TestAddressType:
         assert ADDRESS.convert("ab" * 20, None, None) == VALID_CHECKSUM
 
     def test_valid_checksum_address(self):
-        checksum = Web3.to_checksum_address("0x" + "1a2b3c4d5e" * 4)
+        checksum = to_checksum_address("0x" + "1a2b3c4d5e" * 4)
         assert ADDRESS.convert(checksum, None, None) == checksum
 
     @pytest.mark.parametrize(
@@ -145,7 +147,7 @@ class TestAddressType:
         assert _convert_via_cli(raw) == VALID_CHECKSUM
 
     def test_bad_checksum_mixed_case(self):
-        good = str(Web3.to_checksum_address("0x" + "1a2b3c4d5e" * 4))
+        good = str(to_checksum_address("0x" + "1a2b3c4d5e" * 4))
         bad = miscased(good)
         runner = CliRunner()
 
@@ -223,6 +225,25 @@ class TestFormatAmount:
         raw = 1_234_567
         result = _format_amount(raw, 6)
         assert result == "1.234567"
+
+    @pytest.mark.parametrize(
+        ("raw", "decimals", "text"),
+        [
+            (-1, 0, "-1"),
+            (-123456, 0, "-123,456"),
+            (-1, 6, "-0.000001"),
+            (-500_000, 6, "-0.5"),
+            (-999_999, 6, "-0.999999"),
+            (-1_000_000, 6, "-1.0"),
+            (-1_000_001, 6, "-1.000001"),
+            (-5_500_000, 6, "-5.5"),
+            (-1_234_567_890_000_000_000_000, 18, "-1,234.56789"),
+            (-(2**256 - 1), 76, "-11.579208"),
+            (-1, 18, "-0.0"),
+        ],
+    )
+    def test_a_negative_amount(self, raw, decimals, text):
+        assert _format_amount(raw, decimals) == text
 
 
 class TestFormatUsd:
@@ -687,7 +708,7 @@ class TestSafeCall:
 
     def test_returns_none_on_exception(self):
         def explode():
-            raise ContractLogicError("boom")
+            raise ContractRevertError("boom")
 
         assert _safe_call(explode) is None
 
@@ -704,18 +725,18 @@ class TestResolveTokenSymbol:
         ctx = MagicMock(chain_id=ChainId(1), cache=FileContractCache(tmp_path / "c"))
         ctx.cache.put({cache_key(ChainId(1), "0x" + "ab" * 20, "symbol"): "USDC"})
         assert resolve_token_symbol(ctx, "0x" + "AB" * 20) == "USDC"
-        ctx.web3.eth.get_code.assert_not_called()
+        ctx.rpc.get_code.assert_not_called()
 
     def test_returns_no_contract_for_eoa(self):
         ctx = MagicMock(chain_id=ChainId(1), cache=NullCache())
-        ctx.web3.eth.get_code.return_value = b""
+        ctx.rpc.get_code.return_value = b""
         result = resolve_token_symbol(ctx, "0x" + "ab" * 20)
         assert result == "no contract"
 
     @patch("ipor_fusion.vault_data.ERC20")
     def test_fetches_symbol_from_chain(self, mock_erc20_cls):
         ctx = MagicMock(chain_id=ChainId(1), cache=NullCache())
-        ctx.web3.eth.get_code.return_value = b"\x01"
+        ctx.rpc.get_code.return_value = b"\x01"
         mock_erc20_cls.return_value.symbol.return_value.call.return_value = "WETH"
         result = resolve_token_symbol(ctx, "0x" + "ab" * 20)
         assert result == "WETH"
@@ -723,7 +744,7 @@ class TestResolveTokenSymbol:
     @patch("ipor_fusion.vault_data.ERC20")
     def test_returns_empty_on_symbol_error(self, mock_erc20_cls):
         ctx = MagicMock(chain_id=ChainId(1), cache=NullCache())
-        ctx.web3.eth.get_code.return_value = b"\x01"
+        ctx.rpc.get_code.return_value = b"\x01"
         mock_erc20_cls.return_value.symbol.side_effect = RuntimeError("revert")
         result = resolve_token_symbol(ctx, "0x" + "ab" * 20)
         assert result == ""
@@ -896,11 +917,13 @@ class TestPrintErc20Balances:
         addr_bytes = bytes.fromhex("00" * 12 + "ab" * 20)
 
         mock_erc20 = MagicMock()
-        mock_erc20.decimals.return_value.call.side_effect = ContractLogicError("fail")
-        mock_erc20.balance_of.return_value.call.side_effect = ContractLogicError("fail")
+        mock_erc20.decimals.return_value.call.side_effect = ContractRevertError("fail")
+        mock_erc20.balance_of.return_value.call.side_effect = ContractRevertError(
+            "fail"
+        )
         mock_erc20_cls.return_value = mock_erc20
         mock_oracle_cls.return_value.get_asset_price.return_value.call.side_effect = (
-            ContractLogicError("fail")
+            ContractRevertError("fail")
         )
 
         data = VaultData(
@@ -1662,9 +1685,9 @@ class TestHealthCheckLendingIntegration:
 # ── Lending Position Breakdown ─────────────────────────────────────────
 
 
-_VAULT_ADDR = Web3.to_checksum_address("0x" + "11" * 20)
-_TOKEN_USDC = Web3.to_checksum_address("0x" + "22" * 20)
-_TOKEN_WETH = Web3.to_checksum_address("0x" + "33" * 20)
+_VAULT_ADDR = to_checksum_address("0x" + "11" * 20)
+_TOKEN_USDC = to_checksum_address("0x" + "22" * 20)
+_TOKEN_WETH = to_checksum_address("0x" + "33" * 20)
 
 
 def _morpho_breakdown(market_id: str = "ab" * 32):
@@ -1681,9 +1704,9 @@ def _morpho_breakdown(market_id: str = "ab" * 32):
 def _aave_breakdown(asset=_TOKEN_USDC, supply=0, variable_debt=0, stable_debt=0):
     return AaveV3PositionBreakdown(
         asset=asset,
-        a_token=Web3.to_checksum_address("0x" + "44" * 20),
-        variable_debt_token=Web3.to_checksum_address("0x" + "55" * 20),
-        stable_debt_token=Web3.to_checksum_address("0x" + "66" * 20),
+        a_token=to_checksum_address("0x" + "44" * 20),
+        variable_debt_token=to_checksum_address("0x" + "55" * 20),
+        stable_debt_token=to_checksum_address("0x" + "66" * 20),
         supply=Amount(supply),
         variable_debt=Amount(variable_debt),
         stable_debt=Amount(stable_debt),
@@ -1885,7 +1908,7 @@ class TestFetcherCollectors:
         addr_bytes = bytes(12) + bytes.fromhex("22" * 20)
         out = _collect_aave_substrate_assets({1: [addr_bytes]})
         assert 1 in out
-        assert out[1] == [Web3.to_checksum_address("0x" + "22" * 20)]
+        assert out[1] == [to_checksum_address("0x" + "22" * 20)]
 
     def test_collect_aave_substrate_assets_filters_non_aave(self):
         addr_bytes = bytes(12) + bytes.fromhex("22" * 20)
@@ -1894,18 +1917,18 @@ class TestFetcherCollectors:
 
 
 _AAVE_POOLS = {
-    IporFusionMarkets.AAVE_V3: Web3.to_checksum_address("0x" + "a1" * 20),
-    IporFusionMarkets.AAVE_V3_LIDO: Web3.to_checksum_address("0x" + "a2" * 20),
-    IporFusionMarkets.SPARK_LEND: Web3.to_checksum_address("0x" + "a3" * 20),
+    IporFusionMarkets.AAVE_V3: to_checksum_address("0x" + "a1" * 20),
+    IporFusionMarkets.AAVE_V3_LIDO: to_checksum_address("0x" + "a2" * 20),
+    IporFusionMarkets.SPARK_LEND: to_checksum_address("0x" + "a3" * 20),
 }
 
 
 class TestFetchAavePools:
     _FUSES = {
-        IporFusionMarkets.AAVE_V3: Web3.to_checksum_address("0x" + "f1" * 20),
-        IporFusionMarkets.AAVE_V3_LIDO: Web3.to_checksum_address("0x" + "f2" * 20),
-        IporFusionMarkets.SPARK_LEND: Web3.to_checksum_address("0x" + "f3" * 20),
-        IporFusionMarkets.MORPHO: Web3.to_checksum_address("0x" + "f4" * 20),
+        IporFusionMarkets.AAVE_V3: to_checksum_address("0x" + "f1" * 20),
+        IporFusionMarkets.AAVE_V3_LIDO: to_checksum_address("0x" + "f2" * 20),
+        IporFusionMarkets.SPARK_LEND: to_checksum_address("0x" + "f3" * 20),
+        IporFusionMarkets.MORPHO: to_checksum_address("0x" + "f4" * 20),
     }
 
     def _balance_fuses(self) -> list[BalanceFuse]:
@@ -1923,7 +1946,7 @@ class TestFetchAavePools:
         """Each Aave fuse names its own provider; each provider answers with
         its market's pool. `bad_fuses` overrides a fuse's getter response."""
         provider_of = {
-            fuse: Web3.to_checksum_address("0x" + "e" * 39 + str(i))
+            fuse: to_checksum_address("0x" + "e" * 39 + str(i))
             for i, fuse in enumerate(self._FUSES.values())
         }
         pool_of = {
@@ -1962,7 +1985,7 @@ class TestFetchAavePools:
         # Aave V3 Prime's fuse reverts; SparkLend's answers with no data.
         ctx = self._ctx(
             {
-                self._FUSES[IporFusionMarkets.AAVE_V3_LIDO]: ContractLogicError("x"),
+                self._FUSES[IporFusionMarkets.AAVE_V3_LIDO]: ContractRevertError("x"),
                 self._FUSES[IporFusionMarkets.SPARK_LEND]: b"",
             }
         )
@@ -1993,7 +2016,7 @@ class TestFetchAavePositions:
     def test_returns_none_when_no_pool_resolved(self, mock_reader_cls):
         with ThreadPoolExecutor() as pool:
             result = _fetch_aave_positions(
-                MagicMock(), pool, _VAULT_ADDR, {}, {1: [self._ASSET_SUBSTRATE]}
+                MagicMock(), pool, _VAULT_ADDR, {}, {1: [self._ASSET_SUBSTRATE]}, []
             )
         assert result is None
         mock_reader_cls.assert_not_called()
@@ -2002,7 +2025,7 @@ class TestFetchAavePositions:
     def test_returns_none_when_no_aave_substrates(self, _mock_reader_cls):
         with ThreadPoolExecutor() as pool:
             result = _fetch_aave_positions(
-                MagicMock(), pool, _VAULT_ADDR, _AAVE_POOLS, {}
+                MagicMock(), pool, _VAULT_ADDR, _AAVE_POOLS, {}, []
             )
         assert result is None
 
@@ -2021,6 +2044,7 @@ class TestFetchAavePositions:
                 _VAULT_ADDR,
                 _AAVE_POOLS,
                 {1: [self._ASSET_SUBSTRATE]},
+                [],
             )
         assert result is None
 
@@ -2037,8 +2061,39 @@ class TestFetchAavePositions:
                 _VAULT_ADDR,
                 _AAVE_POOLS,
                 {1: [self._ASSET_SUBSTRATE]},
+                [],
             )
         assert result == {1: [_aave_breakdown(supply=42)]}
+
+    @patch("ipor_fusion.vault_positions.AaveV3Reader")
+    def test_a_market_the_node_refuses_is_reported(self, mock_reader_cls):
+        """Its positions are unknown, which an absent market would hide."""
+
+        def reader(aave_pool):
+            refused = aave_pool == _AAVE_POOLS[1]
+            return MagicMock(
+                read_position_breakdowns=MagicMock(
+                    side_effect=RpcResponseError("rate limited", -32005)
+                    if refused
+                    else None,
+                    return_value=[_aave_breakdown(supply=42)],
+                )
+            )
+
+        mock_reader_cls.side_effect = reader
+        other = next(mid for mid in _AAVE_POOLS if mid != 1)
+        failed: list[str] = []
+        with ThreadPoolExecutor() as pool:
+            result = _fetch_aave_positions(
+                MagicMock(),
+                pool,
+                _VAULT_ADDR,
+                _AAVE_POOLS,
+                {mid: [self._ASSET_SUBSTRATE] for mid in (1, other)},
+                failed,
+            )
+        assert result == {other: [_aave_breakdown(supply=42)]}
+        assert failed == ["aave_positions: market 1"]
 
     @patch("ipor_fusion.vault_positions.AaveV3Reader")
     def test_reads_each_market_from_its_own_pool(self, mock_reader_cls):
@@ -2058,6 +2113,7 @@ class TestFetchAavePositions:
                 _VAULT_ADDR,
                 _AAVE_POOLS,
                 {mid: [self._ASSET_SUBSTRATE] for mid in _AAVE_POOLS},
+                [],
             )
 
         assert result == {
@@ -2113,7 +2169,7 @@ class TestFetchMorphoPositions:
     @patch("ipor_fusion.vault_positions.MorphoReader")
     def test_a_transport_error_leaves_every_substrate_unread(self, mock_reader_cls):
         mock_reader_cls.return_value.read_position_breakdowns.side_effect = (
-            Web3RPCError("rate limited")
+            RpcResponseError("rate limited", -32000)
         )
         ctx = MagicMock()
         ctx.chain_id = 42161
@@ -2142,12 +2198,12 @@ class TestBreakdownTokenPrices:
         ctx.call.assert_not_called()
 
     def test_fetch_prices_keys_lowercase_and_skips_unknown(self):
-        oracle_addr = Web3.to_checksum_address("0x" + "0c" * 20)
+        oracle_addr = to_checksum_address("0x" + "0c" * 20)
 
         def handler(_to: str, data: bytes) -> bytes:
             (asset,) = decode(["address"], data[4:])
-            if Web3.to_checksum_address(asset) == _TOKEN_WETH:
-                raise ContractLogicError("no source")
+            if to_checksum_address(asset) == _TOKEN_WETH:
+                raise ContractRevertError("no source")
             return encode(["uint256", "uint256"], [123456, 2])
 
         ctx = MagicMock()
@@ -2326,7 +2382,7 @@ class TestFuseMarketIdCall:
         assert self._read(encode(["uint256"], [14])) == 14
 
     def test_returns_none_on_revert(self):
-        assert self._read(ContractLogicError("execution reverted")) is None
+        assert self._read(ContractRevertError("execution reverted")) is None
 
     def test_returns_none_on_empty_response(self):
         assert self._read(b"") is None
@@ -2537,6 +2593,44 @@ class TestPrintFees:
         )
         assert "(never updated)" in capsys.readouterr().out
 
+    @pytest.mark.parametrize(
+        ("asset_decimals", "scale", "assets", "rate"),
+        [
+            (6, 1, 1_020_000, "1.02"),
+            (6, 10**12, 1_020_000, "1.02"),
+            (18, 1, 1_020_000 * 10**12, "1.02"),
+            (18, 10**12, 1_020_000 * 10**12, "1.02"),
+            (8, 10**12, 100_158_078, "1.00158"),
+            (0, 1, 3, "3.0"),
+            (0, 10**12, 3, "3.5"),
+            (2, 10**12, 102, "1.025"),
+        ],
+    )
+    def test_high_water_mark_reads_in_assets_whatever_the_scale(
+        self, capsys, asset_decimals, scale, assets, rate
+    ):
+        # The scaled mark carries digits below one asset unit: they show when the
+        # asset has fewer than six decimals.
+        stored = assets * scale + scale // 2
+        data = _fee_vault_data(
+            asset_decimals=asset_decimals,
+            fee_data=FeeData(
+                high_water_mark=HighWaterMarkPerformanceFee(
+                    high_water_mark=stored, last_update=0, update_interval=86400
+                ),
+                high_water_mark_scale=scale,
+            ),
+        )
+        _print_fees(data)
+        out = capsys.readouterr().out
+        assert f"high-water mark: {rate} {data.asset_symbol} per share" in out
+        fees = _build_fees_json(data)
+        assert fees is not None
+        assert fees["high_water_mark"] is not None
+        assert fees["high_water_mark"]["high_water_mark"] == stored
+        assert fees["high_water_mark"]["high_water_mark_scale"] == scale
+        assert fees["high_water_mark"]["assets_per_share"] == rate
+
     def test_flags_vault_feemanager_drift(self, capsys):
         # The vault charges what its own fee data says; a FeeManager total
         # that disagrees is a misconfiguration and must be visible.
@@ -2586,7 +2680,7 @@ class TestFetchFeeData:
         vault.get_performance_fee_data.return_value.call.return_value = None
         vault.get_management_fee_data.return_value.call.return_value = None
         vault.get_unrealized_management_fee.return_value.call.return_value = 7
-        result = _fetch_fee_data(MagicMock(), vault)
+        result = _fetch_fee_data(MagicMock(), vault, [])
         assert result.fee_manager is None
         assert result.deposit_fee_wad is None
         assert result.unrealized_management_fee == 7
@@ -2616,7 +2710,7 @@ class TestFetchFeeData:
             patch("ipor_fusion.vault_managers.FeeAccount") as account_cls,
         ):
             account_cls.return_value.fee_manager.return_value.call = empty_return
-            result = _fetch_fee_data(MagicMock(), vault)
+            result = _fetch_fee_data(MagicMock(), vault, [])
 
         assert result.fee_manager is None
         assert result.performance_fee_vault_bps == 1000
@@ -2629,7 +2723,7 @@ class TestFetchFeeData:
         vault.get_unrealized_management_fee.return_value.call.return_value = 0
 
         def revert(_ctx):
-            raise ContractLogicError("execution reverted")
+            raise ContractRevertError("execution reverted")
 
         with (
             patch("ipor_fusion.vault_managers.FeeAccount") as account_cls,
@@ -2640,15 +2734,17 @@ class TestFetchFeeData:
             manager.get_deposit_fee.return_value.call = revert
             hwm_getter = manager.get_plasma_vault_high_water_mark_performance_fee
             hwm_getter.return_value.call = revert
+            manager.high_water_mark_scale.return_value.call = revert
             manager.get_total_performance_fee.return_value.call.return_value = 1000
             manager.get_total_management_fee.return_value.call.return_value = 100
             manager.get_performance_fee_recipients.return_value.call.return_value = []
             manager.get_management_fee_recipients.return_value.call.return_value = []
             dao_getter = manager.get_ipor_dao_fee_recipient_address
             dao_getter.return_value.call.return_value = ADDR_1
-            result = _fetch_fee_data(MagicMock(), vault)
+            result = _fetch_fee_data(MagicMock(), vault, [])
 
         assert result.fee_manager == ADDR_2
         assert result.deposit_fee_wad is None
         assert result.high_water_mark is None
+        assert result.high_water_mark_scale == 1
         assert result.performance_fee_manager_bps == 1000

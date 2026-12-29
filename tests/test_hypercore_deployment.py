@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from _live import archive_context
-from web3 import Web3
+from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.readers.hypercore import HYPERCORE_PENDING_READERS
@@ -32,19 +32,19 @@ def ctx() -> Web3Context:
 
 
 def _read(ctx: Web3Context, address: str, signature: str) -> bytes:
-    return ctx.web3.eth.call(
-        {"to": address, "data": Web3.keccak(text=signature)[:4]},
-        block_identifier=PINNED_BLOCK,
+    return ctx.rpc.call(
+        {"to": address, "data": keccak(text=signature)[:4]},
+        block=PINNED_BLOCK,
     )
 
 
 @pytest.mark.parametrize("name", list(CONTRACTS))
 def test_official_contract_identity(ctx: Web3Context, name: str) -> None:
-    address = Web3.to_checksum_address(CONTRACTS[name])
-    assert ctx.web3.eth.get_code(address, block_identifier=PINNED_BLOCK)
+    address = to_checksum_address(CONTRACTS[name])
+    assert ctx.rpc.get_code(address, block=PINNED_BLOCK)
     # the pre-hooks and the reader have neither getter
     if not name.endswith("Fuse"):
         return
     assert int.from_bytes(_read(ctx, address, "MARKET_ID()")) == 55
     version = _read(ctx, address, "VERSION()")
-    assert Web3.to_checksum_address(version[-20:]) == address
+    assert to_checksum_address(version[-20:]) == address

@@ -8,19 +8,19 @@ from unittest.mock import MagicMock
 import pytest
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector as selector
-from web3 import Web3
-from web3.exceptions import ContractLogicError
+from eth_utils import to_checksum_address
 
 from ipor_fusion import UnsupportedContractVersionError
 from ipor_fusion.crosschain import CcipTokenLane, ccip_token_lane
 from ipor_fusion.crosschain.ccip.chainlink import CcipRouter
+from ipor_fusion.errors import ContractRevertError
 
-ROUTER = Web3.to_checksum_address("0x80226fc0Ee2b096224EeAc085Bb9a8cba1146f7D")
-ON_RAMP = Web3.to_checksum_address("0xc3423f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f")
-REGISTRY = Web3.to_checksum_address("0xb22764f98dd05c789929716d677382df22c05cb6")
-POOL = Web3.to_checksum_address("0xf70b4b6ec7adb8822b23119c844729e9b1b1683d")
-RMN = Web3.to_checksum_address("0x411de17f12d1a34ecc7f45f49844626267c75e81")
-USDC = Web3.to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+ROUTER = to_checksum_address("0x80226fc0Ee2b096224EeAc085Bb9a8cba1146f7D")
+ON_RAMP = to_checksum_address("0xc3423f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f")
+REGISTRY = to_checksum_address("0xb22764f98dd05c789929716d677382df22c05cb6")
+POOL = to_checksum_address("0xf70b4b6ec7adb8822b23119c844729e9b1b1683d")
+RMN = to_checksum_address("0x411de17f12d1a34ecc7f45f49844626267c75e81")
+USDC = to_checksum_address("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
 HYPEREVM = 2442541497099098535
 
 
@@ -31,7 +31,7 @@ def _ctx(answers: dict[tuple[str, bytes], bytes]) -> MagicMock:
         key = (to, bytes(data)[:4])
         if key in answers:
             return answers[key]
-        raise ContractLogicError("execution reverted")
+        raise ContractRevertError("execution reverted")
 
     ctx.call.side_effect = call
     return ctx
@@ -131,9 +131,9 @@ def test_unsupported_on_ramp_version_stops_before_static_config(version):
 
 # --- OffRamp 2.0.0, the verifier resolver and the committee verifier ----------
 
-OFF_RAMP = Web3.to_checksum_address("0x99bf17a320a981710f9b53c0c0b27219c1121d8d")
-RESOLVER = Web3.to_checksum_address("0x2CaAfd3B4Cf606220580c885Bd2B448FB93dC03b")
-COMMITTEE = Web3.to_checksum_address("0x35d59e7bd6e607f28a62bf93524663f504b04a3c")
+OFF_RAMP = to_checksum_address("0x99bf17a320a981710f9b53c0c0b27219c1121d8d")
+RESOLVER = to_checksum_address("0x2CaAfd3B4Cf606220580c885Bd2B448FB93dC03b")
+COMMITTEE = to_checksum_address("0x35d59e7bd6e607f28a62bf93524663f504b04a3c")
 MESSAGE_ID = bytes.fromhex(
     "0bb7cd4dd3b756d8d7d97590db208df08435ca50c8a14dce248671002cca10bc"
 )
@@ -241,8 +241,8 @@ def test_resolver_and_committee_verifier_reads():
 
 def test_router_lists_its_off_ramps_per_source():
     old, new = (
-        Web3.to_checksum_address("0x70003d849a20e33997fea69bbc8a366d6ab0e131"),
-        Web3.to_checksum_address("0x99bf17a320a981710f9b53c0c0b27219c1121d8d"),
+        to_checksum_address("0x70003d849a20e33997fea69bbc8a366d6ab0e131"),
+        to_checksum_address("0x99bf17a320a981710f9b53c0c0b27219c1121d8d"),
     )
     ctx = _ctx(
         {

@@ -13,8 +13,8 @@ staleness).
 Example -- bridge from a source vault and let the dispatcher settle::
 
     sim = CrosschainSimulator(transport)
-    src = sim.add_chain(1, web3_eth, block=ETH_BLOCK, vault=VAULT, alpha=ALPHA)
-    sim.add_chain(8453, web3_base, block=BASE_BLOCK)
+    src = sim.add_chain(1, ethereum.rpc, block=ETH_BLOCK, vault=VAULT, alpha=ALPHA)
+    sim.add_chain(8453, base.rpc, block=BASE_BLOCK)
     sim.fund_native(8453, DISPATCHER, 10**17)   # the dispatcher pays its receipts
     src.execute([supply_fuse.enter(...)])
     settled = sim.observe(1, executor.settled_remote_balance(8453))
@@ -28,9 +28,9 @@ from collections.abc import Mapping
 from typing import TypeVar
 
 from eth_typing import ChecksumAddress
-from web3 import Web3
 
 from ipor_fusion.core.contract import Call
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.core.simulation import (
     SimulationObservation,
     SimulationResult,
@@ -77,7 +77,7 @@ class CrosschainSimulator:
     def add_chain(
         self,
         chain_id: ChainId,
-        web3: Web3,
+        rpc: RpcClient,
         *,
         block: int,
         vault: PlasmaVaultAddress | None = None,
@@ -93,11 +93,11 @@ class CrosschainSimulator:
             raise ValueError(f"chain {chain_id} is not configured on the transport")
         if chain_id in self._chains:
             raise ValueError(f"chain {chain_id} already added")
-        sim = VaultSimulator(web3, vault=vault, alpha=alpha, block=block)
+        sim = VaultSimulator(rpc, vault=vault, alpha=alpha, block=block)
         # A chain without a real token holder to impersonate gets a synthetic
         # one, funded once by a storage override; deliveries transfer from it.
         for token in self._transport.synthetic_credit_tokens(chain_id):
-            slot = erc20_balance_slot(web3, token, block=block)
+            slot = erc20_balance_slot(rpc, token, block=block)
             sim.with_erc20_balance(
                 token, SYNTHETIC_TOKEN_SOURCE, SYNTHETIC_BALANCE, slot=slot
             )
