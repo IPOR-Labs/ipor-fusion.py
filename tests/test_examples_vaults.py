@@ -683,7 +683,13 @@ class TestTimelockedBootstrapBase(_ExampleOfflineChecks):
         replay(self.mod.delay_regrants(), self.mod.floors())
 
     def test_floors_equal_the_final_delays(self) -> None:
-        self._assert_final_delays_match(self.mod.floors())
+        floors = self.mod.floors()
+        assert set(floors) == {
+            Roles.OWNER_ROLE,
+            Roles.ATOMIST_ROLE,
+            Roles.FUSE_MANAGER_ROLE,
+        }
+        self._assert_final_delays_match(floors)
 
     def test_floors_call_sets_every_floor(self) -> None:
         vault = PlasmaVault(self.mod.OWNER)  # any address: offline encoding
@@ -706,6 +712,9 @@ class TestTimelockedBootstrapBase(_ExampleOfflineChecks):
 
     def test_final_delays_follow_the_docs(self) -> None:
         self._assert_final_delays_match(self.mod.DOCS_RECOMMENDED_DELAYS)
+        # The docs give no delay for this role; ALPHA must act on it directly.
+        balances = (Roles.UPDATE_MARKETS_BALANCES_ROLE, self.mod.ALPHA)
+        assert self.mod.final_delays()[balances] == 0
 
     def test_each_role_goes_to_its_actor(self) -> None:
         mod = self.mod
