@@ -134,16 +134,26 @@ class SimulationResult:
 
 
 def parse_simulate_response(
-    sources: Sequence[QueuedCall], result: object
+    blocks: Sequence[Sequence[QueuedCall]], result: object
 ) -> SimulationResult:
     """The run's result, one call result per queued call in queue order, or
     ``SimulationRunError`` when the response does not have that shape."""
+    sources = [source for block in blocks for source in block]
     try:
-        raw_calls = _response_calls(result)
+        raw_blocks = _response_blocks(result)
+        raw_calls = [call for block in raw_blocks for call in block]
         if len(raw_calls) != len(sources):
             raise SimulationRunError(
                 "eth_simulateV1 returned "
                 f"{len(raw_calls)} call results for {len(sources)} queued calls"
+            )
+        # An empty block is not sent, and a node returns one of its own for each
+        # number skipped between two sent blocks.
+        returned, queued = _call_counts(raw_blocks), _call_counts(blocks)
+        if returned != queued:
+            raise SimulationRunError(
+                f"eth_simulateV1 returned blocks of {returned} call results for "
+                f"queued blocks of {queued} calls"
             )
         parsed = [
             _parse_call(source, raw)
@@ -183,15 +193,19 @@ def parse_simulate_response(
     )
 
 
-def _response_calls(result: object) -> list[Mapping[str, object]]:
-    """The per-call results of every block, flattened into queue order."""
-    calls: list[Mapping[str, object]] = []
-    for block in _array(result, "result"):
-        block_calls = _object(block, "block result").get("calls", [])
-        calls.extend(
-            _object(call, "call result") for call in _array(block_calls, "calls")
-        )
-    return calls
+def _call_counts(blocks: Sequence[Sequence[object]]) -> list[int]:
+    return [len(block) for block in blocks if block]
+
+
+def _response_blocks(result: object) -> list[list[Mapping[str, object]]]:
+    """The per-call results of every block."""
+    return [
+        [
+            _object(call, "call result")
+            for call in _array(_object(block, "block result").get("calls", []), "calls")
+        ]
+        for block in _array(result, "result")
+    ]
 
 
 def _parse_call(source: QueuedCall, raw: Mapping[str, object]) -> SimulatedCallResult:
@@ -201,15 +215,17 @@ def _parse_call(source: QueuedCall, raw: Mapping[str, object]) -> SimulatedCallR
     success = status == 1
     # A failed call may come without logs; a present value must be a list.
     logs = raw.get("logs")
-    message, return_data = _normalize_call_error(
-        raw.get("error"), HexBytes(_text(raw.get("returnData", "0x"), "returnData"))
-    )
+    message: str | None = None
+    return_data = HexBytes(_text(raw.get("returnData", "0x"), "returnData"))
+    # The data of an error is never what a successful call returned.
+    if not success:
+        message, return_data = _normalize_call_error(raw.get("error"), return_data)
     return SimulatedCallResult(
         label=source.label,
         success=success,
         return_data=return_data,
         gas_used=_quantity(raw.get("gasUsed", "0x0"), "gasUsed"),
-        error=None if success else message,
+        error=message,
         logs=[] if logs is None else [_parse_log(log) for log in _array(logs, "logs")],
         predicted_address=source.predicted_address if success else None,
     )
