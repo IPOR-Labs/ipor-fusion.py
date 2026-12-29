@@ -39,6 +39,7 @@ from ipor_fusion.readers.morpho_vault_contracts import (
     MorphoVaultContract,
     VaultV2CapId,
     checked_decimals,
+    checked_length,
     checksum,
     confirmed,
     logged_accounts,
@@ -371,7 +372,8 @@ def read_vault_v2(ctx: Web3Context, vault: ChecksumAddress) -> VaultV2Info:
     the event scan cannot finish, allocators and sentinels are left empty,
     caps are those of the adapters, and ``event_scan_error`` says why. ``max_apy``
     is ``maxRate`` compounded continuously over a year, ``management_fee``
-    the per-second fee as a yearly fraction.
+    the per-second fee as a yearly fraction. Raises ``ValueError`` for more
+    than 1,000 adapters.
     """
     return snapshot(ctx, lambda c, now: read_pinned_vault_v2(c, checksum(vault), now))
 
@@ -382,11 +384,13 @@ def read_pinned_vault_v2(
     """`read_vault_v2` inside a `snapshot` at the block of ``now``."""
     contract = MorphoVaultContract(vault)
     head = _read_head(ctx, contract)
+    adapters_length = checked_length(
+        contract.address, "adaptersLength", head.adapters_length.value
+    )
 
     listing = Multicall3(ctx).batch()
     listed = [
-        listing.add(contract.address_at("adapters", i))
-        for i in range(head.adapters_length.value)
+        listing.add(contract.address_at("adapters", i)) for i in range(adapters_length)
     ]
     listing.run()
     liquidity_address = head.liquidity_adapter.value

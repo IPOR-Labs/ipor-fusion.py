@@ -179,6 +179,21 @@ def checked_decimals(token: ChecksumAddress, decimals: int) -> Decimals:
     return Decimals(decimals)
 
 
+# More than any vault holds: a bogus list length must not turn into millions
+# of reads.
+_MAX_LISTED = 1_000
+
+
+def checked_length(vault: ChecksumAddress, getter: str, length: int) -> int:
+    """The ``length`` a vault claims for a list, refused past `_MAX_LISTED`."""
+    if length > _MAX_LISTED:
+        raise ValueError(
+            f"{vault} answers {getter}() = {length}, more than the "
+            f"{_MAX_LISTED} entries this reader lists"
+        )
+    return length
+
+
 def _decimals(token: ChecksumAddress, decimals: int | None, required: bool) -> Decimals:
     if decimals is not None and (required or decimals <= MAX_DECIMALS):
         return checked_decimals(token, decimals)
