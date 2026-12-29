@@ -18,9 +18,9 @@ from typing import Literal, TypeAlias, TypedDict
 
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
-from web3.types import Timestamp, TxReceipt
 
 from ipor_fusion.core.logs import RawLog
+from ipor_fusion.core.rpc_types import RpcReceipt
 from ipor_fusion.errors import HyperCoreEventDecodeError
 from ipor_fusion.fuses.events import decode_event_log, event_name
 from ipor_fusion.types import (
@@ -32,6 +32,7 @@ from ipor_fusion.types import (
     HyperCoreOrderId,
     HyperCoreTokenIndex,
     PayloadHash,
+    Timestamp,
     TxHash,
 )
 
@@ -358,7 +359,7 @@ def hypercore_event_name(topic: bytes | str) -> str | None:
 
 
 def decode_hypercore_event(log: RawLog) -> HyperCoreEvent | None:
-    """Decode one log — a web3 receipt log or the raw JSON-RPC / indexer
+    """Decode one log — an `RpcReceipt` log or the raw JSON-RPC / indexer
     mapping (hex text topics, data, hashes and quantities). None when its
     topic is not a HyperCore event; once the topic is recognized, any
     malformed part (data, topic count, identity) raises
@@ -368,7 +369,7 @@ def decode_hypercore_event(log: RawLog) -> HyperCoreEvent | None:
     )
 
 
-def hypercore_events(receipt: TxReceipt) -> list[HyperCoreEvent]:
+def hypercore_events(receipt: RpcReceipt) -> list[HyperCoreEvent]:
     """Every HyperCore event in ``receipt``, in log order."""
     return [
         event
@@ -377,7 +378,7 @@ def hypercore_events(receipt: TxReceipt) -> list[HyperCoreEvent]:
     ]
 
 
-def find_hypercore_events(receipt: TxReceipt, name: str) -> list[HyperCoreEvent]:
+def find_hypercore_events(receipt: RpcReceipt, name: str) -> list[HyperCoreEvent]:
     """The HyperCore events named ``name`` in ``receipt``, in log order."""
     if name not in {spec.name for spec in HYPERCORE_EVENT_SPECS}:
         raise ValueError(f"unknown HyperCore event {name!r}")

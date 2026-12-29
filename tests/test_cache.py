@@ -201,8 +201,8 @@ class TestDefaultAndInjection:
 
     def test_from_url_passes_the_cache(self):
         null = NullCache()
-        with patch("ipor_fusion.core.context.Web3") as web3_cls:
-            web3_cls.return_value.eth.chain_id = 1
+        with patch("ipor_fusion.core.context.RpcClient") as rpc_cls:
+            rpc_cls.return_value.chain_id.return_value = 1
             ctx = Web3Context.from_url("http://localhost:0", cache=null)
         assert ctx.cache is null
 
@@ -215,7 +215,7 @@ class TestDefaultAndInjection:
 
 def _ctx(cache, chain_id=ETHEREUM, code=b"\x01") -> MagicMock:
     ctx = MagicMock(chain_id=chain_id, cache=cache, default_block="latest")
-    ctx.web3.eth.get_code.return_value = code
+    ctx.rpc.get_code.return_value = code
     return ctx
 
 
@@ -251,7 +251,7 @@ class TestTokenResolvers:
         assert resolve_token_decimals(_ctx(cache), CHECKSUM) == 6
         ctx = _ctx(cache)
         assert resolve_token_decimals(ctx, CHECKSUM) == 6
-        ctx.web3.eth.get_code.assert_not_called()
+        ctx.rpc.get_code.assert_not_called()
         assert _on_disk(path) == {f"1:{LOWER}:decimals": "6"}
 
     @pytest.mark.parametrize("value", ["\u00b2", "9" * 5000, "-1", " 6"])
@@ -293,8 +293,8 @@ TX = parse_tx_hash("0x" + "11" * 32)
 
 def _deployment_ctx(cache) -> MagicMock:
     ctx = _ctx(cache)
-    ctx.web3.eth.get_transaction.return_value = {"blockNumber": 100}
-    ctx.web3.eth.get_block.return_value = {"timestamp": 1_700_000_000}
+    ctx.rpc.get_transaction.return_value = {"blockNumber": 100}
+    ctx.rpc.get_block.return_value = {"timestamp": 1_700_000_000}
     return ctx
 
 
@@ -321,7 +321,7 @@ class TestFetchDeploymentInfo:
     @patch("ipor_fusion.vault_data.get_deployment_tx", return_value=(TX, None))
     def test_an_rpc_failure_is_rpc_fetch_failed(self, _get_tx):
         ctx = _deployment_ctx(NullCache())
-        ctx.web3.eth.get_block.side_effect = OSError("connection reset")
+        ctx.rpc.get_block.side_effect = OSError("connection reset")
         assert fetch_deployment_info(ctx, VAULT) == (None, None, "rpc-fetch-failed")
 
     @patch("ipor_fusion.vault_data.get_deployment_tx", return_value=(TX, None))

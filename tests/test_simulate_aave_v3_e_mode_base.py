@@ -28,10 +28,10 @@ DEPOSIT = Amount(10**18)
 PINNED_BLOCK = 30431901
 
 
-def test_simulate_default_supply_keeps_the_vault_e_mode(web3_base):
-    ctx = Web3Context(
-        web3=web3_base, chain_id=ChainId(web3_base.eth.chain_id)
-    ).at_block(PINNED_BLOCK)
+def test_simulate_default_supply_keeps_the_vault_e_mode(rpc_base):
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(rpc_base.chain_id())).at_block(
+        PINNED_BLOCK
+    )
     vault = PlasmaVault(VAULT_ADDRESS)
     manager = AccessManager(vault.get_access_manager_address().call(ctx))
     fuse = AaveV3SupplyFuse(BASE_AAVE_V3_SUPPLY_FUSE)
@@ -44,7 +44,7 @@ def test_simulate_default_supply_keeps_the_vault_e_mode(web3_base):
     )
 
     sim = VaultSimulator(
-        web3=web3_base,
+        rpc=rpc_base,
         vault=VAULT_ADDRESS,
         alpha=ANVIL_WALLET,
         block=hex(PINNED_BLOCK),

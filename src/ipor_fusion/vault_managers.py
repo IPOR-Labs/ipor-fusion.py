@@ -3,13 +3,12 @@ WithdrawManager snapshot."""
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from functools import partial
 
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.fee_manager import (
@@ -21,9 +20,12 @@ from ipor_fusion.core.fee_manager import (
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.core.withdraw_manager import AccountRequest, WithdrawManager
-from ipor_fusion.errors import EmptyCallResultError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, Fee, Period, Shares
-from ipor_fusion.vault_reads import _reported_call, _scan_or_none
+from ipor_fusion.errors import ContractRevertError, EmptyCallResultError
+from ipor_fusion.redaction import redact_provider_urls
+from ipor_fusion.types import ZERO_ADDRESS, Amount, Fee, Period, Shares, Timestamp
+from ipor_fusion.vault_reads import _ROLE_SCAN_ERRORS, _reported_call, _scan_or_none
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -88,8 +90,19 @@ def _fetch_withdraw_manager(
     ctx: Web3Context, plasma_vault: PlasmaVault, failed: list[str]
 ) -> tuple[ChecksumAddress | None, WithdrawManagerData | None]:
     """Resolve the vault's WithdrawManager and snapshot its state. A value kept
-    as 0 because its getter failed is added to ``failed``."""
-    address = plasma_vault.read_withdraw_manager_address(ctx)
+    as 0 because its getter failed is added to ``failed``, and so is
+    ``withdraw_manager`` when the address itself could not be read: None then
+    does not mean that the vault has none."""
+    try:
+        address = plasma_vault.read_withdraw_manager_address(ctx)
+    except _ROLE_SCAN_ERRORS as exc:
+        _logger.debug(
+            "WithdrawManager unavailable: %s: %s",
+            type(exc).__name__,
+            redact_provider_urls(str(exc)),
+        )
+        failed.append("withdraw_manager")
+        return None, None
     if not address:
         return None, None
     wm = WithdrawManager(address)
@@ -147,7 +160,7 @@ def _fetch_fee_manager_address(
     def read() -> ChecksumAddress | None:
         try:
             return FeeAccount(fee_account).fee_manager().call(ctx)
-        except (ContractLogicError, EmptyCallResultError, DecodingError):
+        except (ContractRevertError, EmptyCallResultError, DecodingError):
             return ZERO_ADDRESS
 
     return _reported_call(read, "fee_manager", failed)

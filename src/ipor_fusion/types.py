@@ -15,6 +15,13 @@ Tick = NewType("Tick", int)
 Liquidity = NewType("Liquidity", int)
 RoleId = NewType("RoleId", int)
 ChainId = NewType("ChainId", int)
+# Seconds since the Unix epoch, as a block or a contract reports them.
+Timestamp = NewType("Timestamp", int)
+# An account's transaction count, which orders its transactions.
+Nonce = NewType("Nonce", int)
+# An amount of the chain's native currency in its smallest unit: a transaction's
+# value, or a price per unit of gas. HyperCore's Core wei is another unit.
+Wei = NewType("Wei", int)
 # An AccessManager operation id: keccak256(abi.encode(caller, target, calldata)).
 ScheduleId = NewType("ScheduleId", bytes)
 # An 18-decimal fixed-point fraction: 10**18 is 1, i.e. 100% (a market limit).
@@ -67,7 +74,7 @@ PayloadHash = NewType("PayloadHash", bytes)
 PlasmaVaultAddress = NewType("PlasmaVaultAddress", ChecksumAddress)
 FuseAddress = NewType("FuseAddress", ChecksumAddress)
 AccessManagerAddress = NewType("AccessManagerAddress", ChecksumAddress)
-# A transaction hash as 0x and 64 hex digits (a HexStr, so web3 takes it).
+# A transaction hash as 0x and 64 hex digits.
 TxHash = NewType("TxHash", HexStr)
 # ExternalStateExecutor's bytes32 balance proposal hash.
 ProposalHash = NewType("ProposalHash", bytes)

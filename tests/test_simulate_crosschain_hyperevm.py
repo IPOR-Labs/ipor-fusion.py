@@ -271,12 +271,12 @@ class _CctpFeeTransport(CcipTransport):
         return adjusted
 
 
-def test_simulate_contract_creation(web3_arb):
+def test_simulate_contract_creation(rpc_arb):
     # Creation code returning a runtime contract whose fallback returns uint256(42).
     runtime = bytes.fromhex("602a60005260206000f3")
     init_code = bytes.fromhex("600a600c600039600a6000f3") + runtime
     simulator = VaultSimulator(
-        web3_arb,
+        rpc_arb,
         alpha=SIMULATED_DEPLOYER,
         block=ARBITRUM_BLOCK,
     )
@@ -299,11 +299,11 @@ def test_simulate_contract_creation(web3_arb):
     assert constant.value == 42
 
 
-def test_compile_and_deploy_crosschain_fuses(web3_arb):
+def test_compile_and_deploy_crosschain_fuses(rpc_arb):
     artifacts = _compile_crosschain_contracts()
     market_id = int.from_bytes(keccak(text="IPOR_FUSION_CROSSCHAIN_HTEST_V1"), "big")
     simulator = VaultSimulator(
-        web3_arb,
+        rpc_arb,
         alpha=SIMULATED_DEPLOYER,
         block=ARBITRUM_BLOCK,
     )
@@ -357,8 +357,8 @@ def _ccip_message(message: OutboundMessage) -> MessageV1:
     return message.raw
 
 
-def _ctx(web3, chain_id: ChainId, block: int) -> Web3Context:
-    return Web3Context(web3, chain_id=chain_id).at_block(block)
+def _ctx(rpc, chain_id: ChainId, block: int) -> Web3Context:
+    return Web3Context(rpc, chain_id=chain_id).at_block(block)
 
 
 def _compile_crosschain_contracts() -> dict[FoundryContract, SolidityArtifact]:
@@ -615,16 +615,16 @@ def _asset_transport(asset: RehearsalAsset) -> CcipTransport:
     )
 
 
-def _require_token_lanes(web3_arb, web3_hyperevm, asset: RehearsalAsset) -> None:
+def _require_token_lanes(rpc_arb, rpc_hyperevm, asset: RehearsalAsset) -> None:
     unavailable = []
-    for index, (web3, chain, router, peer) in enumerate(
+    for index, (rpc, chain, router, peer) in enumerate(
         (
-            (web3_arb, ARBITRUM, ARBITRUM_ROUTER, HYPEREVM_SELECTOR),
-            (web3_hyperevm, HYPEREVM, HYPEREVM_ROUTER, ARBITRUM_SELECTOR),
+            (rpc_arb, ARBITRUM, ARBITRUM_ROUTER, HYPEREVM_SELECTOR),
+            (rpc_hyperevm, HYPEREVM, HYPEREVM_ROUTER, ARBITRUM_SELECTOR),
         )
     ):
         lane = ccip_token_lane(
-            _ctx(web3, chain, asset.blocks[index]), router, asset.tokens[index], peer
+            _ctx(rpc, chain, asset.blocks[index]), router, asset.tokens[index], peer
         )
         assert lane.message_lane, f"CCIP message lane missing on chain {chain}"
         assert lane.pool is not None, (
@@ -705,17 +705,17 @@ def _safety_config() -> SafetyConfig:
 
 
 @pytest.mark.parametrize(
-    ("web3_fixture", "chain_id", "block", "factory_address", "token"),
+    ("rpc_fixture", "chain_id", "block", "factory_address", "token"),
     (
         (
-            "web3_arb",
+            "rpc_arb",
             ARBITRUM,
             ARBITRUM_BLOCK,
             ARBITRUM_FUSION_FACTORY,
             ASSETS["HTEST"][0],
         ),
         (
-            "web3_hyperevm",
+            "rpc_hyperevm",
             HYPEREVM,
             HYPEREVM_BLOCK,
             HYPEREVM_FUSION_FACTORY,
@@ -724,10 +724,10 @@ def _safety_config() -> SafetyConfig:
     ),
 )
 def test_simulate_clone_htest_vault(
-    request, web3_fixture, chain_id, block, factory_address, token
+    request, rpc_fixture, chain_id, block, factory_address, token
 ):
-    web3 = request.getfixturevalue(web3_fixture)
-    ctx = _ctx(web3, chain_id, block)
+    rpc = request.getfixturevalue(rpc_fixture)
+    ctx = _ctx(rpc, chain_id, block)
     factory = FusionFactory(factory_address)
     clone = factory.clone(
         "Crosschain HTEST Rehearsal",
@@ -737,7 +737,7 @@ def test_simulate_clone_htest_vault(
         OWNER,
     )
     preview = clone.call(ctx)
-    simulator = VaultSimulator(web3, alpha=OWNER, block=block)
+    simulator = VaultSimulator(rpc, alpha=OWNER, block=block)
     simulator.with_block_override(gasLimit=30_000_000)
     simulator.add_call(clone, from_=OWNER, label="clone_vault")
     vault = PlasmaVault(preview.plasma_vault)
@@ -754,23 +754,23 @@ def test_simulate_clone_htest_vault(
 
 
 @pytest.mark.parametrize("asset", REHEARSAL_ASSETS, ids=lambda asset: asset.symbol)
-def test_simulate_configured_asset_lane(web3_arb, web3_hyperevm, asset):
-    _require_token_lanes(web3_arb, web3_hyperevm, asset)
-    run = _prepare_asset_run(web3_arb, web3_hyperevm, asset)
+def test_simulate_configured_asset_lane(rpc_arb, rpc_hyperevm, asset):
+    _require_token_lanes(rpc_arb, rpc_hyperevm, asset)
+    run = _prepare_asset_run(rpc_arb, rpc_hyperevm, asset)
     run_lifecycle(run)
     _assert_token_deliveries_within_gas_limit(run)
 
 
-def test_simulate_source_factory_pair(web3_arb, web3_hyperevm):
+def test_simulate_source_factory_pair(rpc_arb, rpc_hyperevm):
     """The deployment the operator would send, as labeled calls: libraries,
     factory, creation codes, asset, route and dispatcher deployment gas limit
     on both chains."""
     artifacts = _compile_crosschain_contracts()
-    arb_ctx = _ctx(web3_arb, ARBITRUM, USDC.blocks[0])
-    hyper_ctx = _ctx(web3_hyperevm, HYPEREVM, USDC.blocks[1])
+    arb_ctx = _ctx(rpc_arb, ARBITRUM, USDC.blocks[0])
+    hyper_ctx = _ctx(rpc_hyperevm, HYPEREVM, USDC.blocks[1])
     simulator = CrosschainSimulator(_asset_transport(USDC))
-    hub = simulator.add_chain(ARBITRUM, web3_arb, block=USDC.blocks[0])
-    spoke = simulator.add_chain(HYPEREVM, web3_hyperevm, block=USDC.blocks[1])
+    hub = simulator.add_chain(ARBITRUM, rpc_arb, block=USDC.blocks[0])
+    spoke = simulator.add_chain(HYPEREVM, rpc_hyperevm, block=USDC.blocks[1])
     hub.with_block_override(gasLimit=30_000_000)
     spoke.with_block_override(gasLimit=30_000_000)
 
@@ -838,31 +838,29 @@ def _assert_token_deliveries_within_gas_limit(run: Run) -> None:
 
 @pytest.mark.parametrize("cancel", (False, True), ids=("retry", "cancel"))
 @pytest.mark.parametrize("asset", REHEARSAL_ASSETS, ids=lambda asset: asset.symbol)
-def test_simulate_failed_asset_deposit_recovery(web3_arb, web3_hyperevm, asset, cancel):
-    _require_token_lanes(web3_arb, web3_hyperevm, asset)
-    run = _prepare_asset_run(
-        web3_arb, web3_hyperevm, asset, whitelist_dispatcher=cancel
-    )
+def test_simulate_failed_asset_deposit_recovery(rpc_arb, rpc_hyperevm, asset, cancel):
+    _require_token_lanes(rpc_arb, rpc_hyperevm, asset)
+    run = _prepare_asset_run(rpc_arb, rpc_hyperevm, asset, whitelist_dispatcher=cancel)
     run_failed_deposit_recovery(run, cancel=cancel)
 
 
 @pytest.mark.parametrize("asset", REHEARSAL_ASSETS, ids=lambda asset: asset.symbol)
-def test_simulate_unfunded_asset_return_recovery(web3_arb, web3_hyperevm, asset):
-    _require_token_lanes(web3_arb, web3_hyperevm, asset)
-    run_unfunded_return_recovery(_prepare_asset_run(web3_arb, web3_hyperevm, asset))
+def test_simulate_unfunded_asset_return_recovery(rpc_arb, rpc_hyperevm, asset):
+    _require_token_lanes(rpc_arb, rpc_hyperevm, asset)
+    run_unfunded_return_recovery(_prepare_asset_run(rpc_arb, rpc_hyperevm, asset))
 
 
-def test_simulate_usdc_configuration_and_rounding(web3_arb, web3_hyperevm):
+def test_simulate_usdc_configuration_and_rounding(rpc_arb, rpc_hyperevm):
     """USDC deployment/pricing and local rounding, not CCIP acceptance."""
     usdc = USDC
-    run = _prepare_asset_run(web3_arb, web3_hyperevm, usdc)
+    run = _prepare_asset_run(rpc_arb, rpc_hyperevm, usdc)
     _check_hub_usdc_roundtrip(run, usdc)
-    _check_spoke_usdc_rounding(run, web3_hyperevm, usdc)
+    _check_spoke_usdc_rounding(run, rpc_hyperevm, usdc)
 
 
 @pytest.mark.parametrize("fee_raw_units", (0, 24), ids=("no-fee-control", "cctp-fee"))
 def test_simulate_usdc_cctp_fee_in_both_directions(
-    web3_arb, web3_hyperevm, fee_raw_units
+    rpc_arb, rpc_hyperevm, fee_raw_units
 ):
     """A full recall after the management fee has been re-attested leaves
     nothing in ``settled``: the recall debits the sent amount, so a CCTP fee is
@@ -873,7 +871,7 @@ def test_simulate_usdc_cctp_fee_in_both_directions(
         (base.chain(chain) for chain in (ARBITRUM, HYPEREVM)),
         fee_raw_units=fee_raw_units,
     )
-    run = _prepare_asset_run(web3_arb, web3_hyperevm, asset, transport=transport)
+    run = _prepare_asset_run(rpc_arb, rpc_hyperevm, asset, transport=transport)
     run.recall_min_return_bps = 10_000
 
     run_lifecycle(run)
@@ -945,7 +943,7 @@ def _assert_return_finalized(hub, *, sent: int, received: int) -> None:
     assert values["debitedSD"] == sent
 
 
-def test_simulate_usdc_cctp_fee_alone(web3_arb, web3_hyperevm):
+def test_simulate_usdc_cctp_fee_alone(rpc_arb, rpc_hyperevm):
     """Without a spoke vault deposit only the return token-pool fee is lost:
     a realized loss in the idle, never settled value the attesters must clear."""
     asset = replace(USDC, blocks=(510_124_921, 47_228_089))
@@ -953,7 +951,7 @@ def test_simulate_usdc_cctp_fee_alone(web3_arb, web3_hyperevm):
     transport = _CctpFeeTransport(
         (base.chain(chain) for chain in (ARBITRUM, HYPEREVM)), fee_raw_units=24
     )
-    run = _prepare_asset_run(web3_arb, web3_hyperevm, asset, transport=transport)
+    run = _prepare_asset_run(rpc_arb, rpc_hyperevm, asset, transport=transport)
     credited = supply(run)
     attest(run, tag="initial", observed=required(run.observation_after_settle))
 
@@ -1003,7 +1001,7 @@ def _check_hub_usdc_roundtrip(run: Run, usdc: RehearsalAsset):
     assert hub_usdc_remaining.value == 0
 
 
-def _check_spoke_usdc_rounding(run: Run, web3, usdc: RehearsalAsset):
+def _check_spoke_usdc_rounding(run: Run, rpc, usdc: RehearsalAsset):
     token = ERC20(usdc.tokens[1])
     vault = run.remote_vault
     holder = run.lane.executor_address
@@ -1011,7 +1009,7 @@ def _check_spoke_usdc_rounding(run: Run, web3, usdc: RehearsalAsset):
         token.address,
         holder,
         USDC.deposit_amount,
-        slot=erc20_balance_slot(web3, token.address, block=usdc.blocks[1]),
+        slot=erc20_balance_slot(rpc, token.address, block=usdc.blocks[1]),
     )
     run.spoke_sim.add_call(
         token.approve(vault.address, USDC.deposit_amount), from_=holder
@@ -1043,16 +1041,16 @@ def _check_spoke_usdc_rounding(run: Run, web3, usdc: RehearsalAsset):
 
 
 def _prepare_asset_run(
-    web3_arb,
-    web3_hyperevm,
+    rpc_arb,
+    rpc_hyperevm,
     asset: RehearsalAsset,
     *,
     whitelist_dispatcher=True,
     transport: CcipTransport | None = None,
 ) -> Run:
     artifacts = _compile_crosschain_contracts()
-    arb_ctx = _ctx(web3_arb, ARBITRUM, asset.blocks[0])
-    hyper_ctx = _ctx(web3_hyperevm, HYPEREVM, asset.blocks[1])
+    arb_ctx = _ctx(rpc_arb, ARBITRUM, asset.blocks[0])
+    hyper_ctx = _ctx(rpc_hyperevm, HYPEREVM, asset.blocks[1])
     arb_fusion_factory = FusionFactory(ARBITRUM_FUSION_FACTORY)
     hyper_fusion_factory = FusionFactory(HYPEREVM_FUSION_FACTORY)
     hub_clone = arb_fusion_factory.clone(
@@ -1076,12 +1074,12 @@ def _prepare_asset_run(
     simulator = CrosschainSimulator(transport or _asset_transport(asset))
     hub = simulator.add_chain(
         ARBITRUM,
-        web3_arb,
+        rpc_arb,
         block=asset.blocks[0],
         vault=hub_instance.plasma_vault,
         alpha=OWNER,
     )
-    spoke = simulator.add_chain(HYPEREVM, web3_hyperevm, block=asset.blocks[1])
+    spoke = simulator.add_chain(HYPEREVM, rpc_hyperevm, block=asset.blocks[1])
     hub.with_block_time_shift(60).with_block_override(gasLimit=30_000_000)
     spoke.with_block_override(gasLimit=30_000_000)
     creator = OWNER
@@ -1220,7 +1218,7 @@ def _prepare_asset_run(
         asset.tokens[0],
         OWNER,
         asset.deposit_amount,
-        slot=erc20_balance_slot(web3_arb, asset.tokens[0], block=asset.blocks[0]),
+        slot=erc20_balance_slot(rpc_arb, asset.tokens[0], block=asset.blocks[0]),
     )
     hub.add_call(
         token.approve(hub_instance.plasma_vault, asset.deposit_amount),
@@ -1350,8 +1348,8 @@ def _prepare_asset_run(
     )
 
 
-def test_hyperevm_one_value_feed_is_ready(web3_hyperevm):
-    ctx = _ctx(web3_hyperevm, HYPEREVM, HYPEREVM_BLOCK)
+def test_hyperevm_one_value_feed_is_ready(rpc_hyperevm):
+    ctx = _ctx(rpc_hyperevm, HYPEREVM, HYPEREVM_BLOCK)
     decimals = Call(
         to=HYPEREVM_ONE_VALUE_FEED,
         data=bytes(keccak(text="decimals()")[:4]),
@@ -1363,30 +1361,23 @@ def test_hyperevm_one_value_feed_is_ready(web3_hyperevm):
         output_types=["uint80", "int256", "uint256", "uint256", "uint80"],
     )
 
-    assert (
-        len(
-            web3_hyperevm.eth.get_code(
-                HYPEREVM_ONE_VALUE_FEED, block_identifier=HYPEREVM_BLOCK
-            )
-        )
-        > 0
-    )
+    assert len(rpc_hyperevm.get_code(HYPEREVM_ONE_VALUE_FEED, block=HYPEREVM_BLOCK)) > 0
     assert decimals.call(ctx) == 8
     assert latest_round_data.call(ctx) == (0, 1, 0, 0, 0)
 
 
 @pytest.mark.parametrize(("symbol", "tokens"), ASSETS.items())
-def test_ccip_assets_travel_both_ways(web3_arb, web3_hyperevm, symbol, tokens):
+def test_ccip_assets_travel_both_ways(rpc_arb, rpc_hyperevm, symbol, tokens):
     """Every test asset has an open CCIP token lane both ways at its pins."""
     specs = (
         (
-            _ctx(web3_arb, ARBITRUM, ARBITRUM_BLOCK),
+            _ctx(rpc_arb, ARBITRUM, ARBITRUM_BLOCK),
             ARBITRUM_ROUTER,
             tokens[0],
             HYPEREVM_SELECTOR,
         ),
         (
-            _ctx(web3_hyperevm, HYPEREVM, HYPEREVM_BLOCK),
+            _ctx(rpc_hyperevm, HYPEREVM, HYPEREVM_BLOCK),
             HYPEREVM_ROUTER,
             tokens[1],
             ARBITRUM_SELECTOR,

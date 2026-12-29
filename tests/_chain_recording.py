@@ -22,15 +22,16 @@ from typing import Any
 
 from eth_utils import to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
-from web3.types import LogReceipt
+
+from ipor_fusion.core.rpc_types import RpcLog
+from ipor_fusion.errors import ContractRevertError
 
 
 def _key(to: str, data: bytes) -> str:
     return f"{to_checksum_address(to)}:{bytes(data).hex()}"
 
 
-def _log(raw: dict[str, Any]) -> LogReceipt:
+def _log(raw: dict[str, Any]) -> RpcLog:
     return {
         "address": to_checksum_address(raw["address"]),
         "topics": [HexBytes(t) for t in raw["topics"]],
@@ -63,12 +64,12 @@ class Replay:
     def call(self, to: str, data: bytes) -> bytes:
         answer = self._calls[_key(to, data)]
         if answer is None:
-            raise ContractLogicError("execution reverted (recorded)")
+            raise ContractRevertError("execution reverted (recorded)")
         return bytes.fromhex(answer)
 
     def get_logs(
         self, contract_address: str, topics: Sequence[str | Sequence[str]], **_: Any
-    ) -> list[LogReceipt]:
+    ) -> list[RpcLog]:
         first = topics[0]
         wanted = {HexBytes(t) for t in ([first] if isinstance(first, str) else first)}
         address = to_checksum_address(contract_address)
@@ -96,13 +97,13 @@ def _record(rpc: str, chain_id: int, block: int, out: Path, vault: str) -> None:
     def call(to: str, data: bytes, block_id: Any = None) -> HexBytes:
         try:
             answer = live_call(to, data, block_id)
-        except ContractLogicError:
+        except ContractRevertError:
             calls[_key(to, data)] = None
             raise
         calls[_key(to, data)] = bytes(answer).hex()
         return answer
 
-    def get_logs(*args: Any, **kwargs: Any) -> list[LogReceipt]:
+    def get_logs(*args: Any, **kwargs: Any) -> list[RpcLog]:
         found = live_logs(*args, **kwargs)
         logs.extend(
             {

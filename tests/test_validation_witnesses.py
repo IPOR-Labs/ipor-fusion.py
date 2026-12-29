@@ -220,7 +220,7 @@ class TestLendingHealthLines:
             protocol="morpho",
             market_id=MarketId(MORPHO),
             market_name="MKT",
-            reason="oracle price read failed: Web3RPCError",
+            reason="oracle price read failed: RpcResponseError",
             substrate_id=substrate_id,
         )
         (message,) = _lending_messages(_lending(unreadable=[unreadable]))

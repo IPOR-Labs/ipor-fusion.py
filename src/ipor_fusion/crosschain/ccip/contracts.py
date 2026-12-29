@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
-from web3.types import Timestamp
 
 from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.contract import Call
@@ -37,6 +36,7 @@ from ipor_fusion.types import (
     PlasmaVaultAddress,
     PositionSetHash,
     ProposalId,
+    Timestamp,
 )
 
 

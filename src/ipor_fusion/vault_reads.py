@@ -7,11 +7,14 @@ from collections.abc import Callable
 from typing import TypeVar
 
 import requests
-from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
-from ipor_fusion.errors import EmptyCallResultError, LogScanError
+from ipor_fusion.errors import (
+    EmptyCallResultError,
+    LogScanError,
+    RpcError,
+)
 from ipor_fusion.redaction import redact_provider_urls
 
 T = TypeVar("T")
@@ -22,12 +25,14 @@ _logger = logging.getLogger(__name__)
 # Failure modes of the event scans behind optional data (role holders, pending
 # withdraw requests): a log scan the provider would not let complete
 # (LogScanError), plus JSON-RPC and transport errors from the reads that follow.
+# A node that rejects a read (RpcError) or does not answer it (requests').
+_READ_ERRORS = (
+    RpcError,
+    requests.RequestException,
+)
 _ROLE_SCAN_ERRORS = (
     LogScanError,
-    ContractLogicError,
-    Web3RPCError,
-    TimeExhausted,
-    requests.RequestException,
+    *_READ_ERRORS,
 )
 
 
@@ -46,12 +51,17 @@ def _scan_or_none(func: Callable[[], T]) -> T | None:
 
 
 def _safe_call(func: Callable[[], T]) -> T | None:
-    """``None`` when the read fails, for whatever reason: the caller must report
-    it (`_reported_call`), or a failed read passes for an absent value."""
+    """``None`` when the node rejects the read or does not answer it: the caller
+    must report it (`_reported_call`), or a failed read passes for an absent
+    value."""
     try:
         return func()
-    except (ContractLogicError, Web3RPCError, TimeExhausted) as exc:
-        _logger.debug("_safe_call suppressed %s: %s", type(exc).__name__, exc)
+    except _READ_ERRORS as exc:
+        _logger.debug(
+            "_safe_call suppressed %s: %s",
+            type(exc).__name__,
+            redact_provider_urls(str(exc)),
+        )
         return None
 
 

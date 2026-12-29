@@ -23,7 +23,6 @@ import pytest
 from _live import hypercore_context
 from click.testing import CliRunner
 from eth_utils import to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import ERC20, PlasmaVault, UnsupportedContractVersionError
 from ipor_fusion.cli import vault_cmd
@@ -32,6 +31,7 @@ from ipor_fusion.cli.main import cli
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.fuses.hypercore import (
     NATIVE_PERP_DEX,
     SPOT_DEX,
@@ -84,7 +84,7 @@ cancel_fuse = HyperCoreCancelFuse(CONTRACTS["HyperCoreCancelFuse"])
 @pytest.fixture(scope="module")
 def ctx() -> Web3Context:
     pinned = hypercore_context("HYPEREVM_PROVIDER_URL")
-    return Web3Context(pinned.web3, 999, signer=SIGNER).at_block(pinned.default_block)
+    return Web3Context(pinned.rpc, 999, signer=SIGNER).at_block(pinned.default_block)
 
 
 @pytest.fixture(scope="module")
@@ -255,8 +255,8 @@ def _dry_run(ctx: Web3Context, call: Call) -> int:
     """``eth_call`` then ``eth_estimateGas`` from the signer at the pinned
     block. A CoreWriter action can still be dropped after both succeed."""
     tx = {"from": SIGNER, "to": call.to, "data": call.calldata}
-    ctx.web3.eth.call(tx, block_identifier=ctx.default_block)
-    return ctx.web3.eth.estimate_gas(tx, block_identifier=ctx.default_block)
+    ctx.rpc.call(tx, block=ctx.default_block)
+    return ctx.rpc.estimate_gas(tx, block=ctx.default_block)
 
 
 def _skip_if_pending(ctx: Web3Context, pending: HyperCorePendingReader) -> None:
@@ -364,5 +364,5 @@ def test_redeem_pays_only_from_evm_usdc(ctx: Web3Context, vault: PlasmaVault):
     idle = ERC20(USDC).balance_of(VAULT).call(ctx)
     if shares == 0 or vault.convert_to_assets(shares).call(ctx) <= idle:
         pytest.skip("the signer's position is covered by the vault's EVM USDC")
-    with pytest.raises(ContractLogicError, match="exceeds balance"):
+    with pytest.raises(ContractRevertError, match="exceeds balance"):
         _dry_run(ctx, vault.redeem(shares, SIGNER, SIGNER))

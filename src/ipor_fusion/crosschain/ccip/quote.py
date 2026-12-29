@@ -13,10 +13,10 @@ from __future__ import annotations
 from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak
-from web3 import Web3
-from web3.types import BlockIdentifier
 
 from ipor_fusion.core.contract import Call
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.core.rpc_types import BlockId
 from ipor_fusion.core.simulation import VaultSimulator
 from ipor_fusion.errors import SimulationError
 
@@ -27,12 +27,12 @@ INSUFFICIENT_NATIVE_FEE_SELECTOR: bytes = keccak(
 
 
 def quote_ccip_native_fee(
-    web3: Web3,
+    rpc: RpcClient,
     call: Call[object],
     *,
     payer: ChecksumAddress,
     from_: ChecksumAddress,
-    block: BlockIdentifier = "latest",
+    block: BlockId = "latest",
     gas: int | None = None,
 ) -> int:
     """The native fee ``call`` would pay for its CCIP message, in wei of the
@@ -44,7 +44,7 @@ def quote_ccip_native_fee(
     valid at ``block`` up to the fee check: a revert before it raises
     ``SimulationError`` and a call that sends no message ``ValueError``.
     """
-    simulator = VaultSimulator(web3, alpha=from_, block=block)
+    simulator = VaultSimulator(rpc, alpha=from_, block=block)
     simulator.with_state_override(payer, balance=hex(0))
     simulator.add_call(call, from_=from_, label="quote", gas=gas)
     (result,) = simulator.run().calls

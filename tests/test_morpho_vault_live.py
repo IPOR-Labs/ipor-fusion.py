@@ -32,10 +32,9 @@ import pytest
 from _live import provider_url
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion import MULTICALL3_ADDRESS, Web3Context, read_morpho_vault
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.morpho_api import VaultV1Info, VaultV2Info
 from ipor_fusion.readers.morpho import (
     MorphoMarketParams,
@@ -44,7 +43,7 @@ from ipor_fusion.readers.morpho import (
     irm_borrow_rate_call,
 )
 from ipor_fusion.readers.morpho_vault_contracts import MorphoVaultContract
-from ipor_fusion.types import MorphoBlueMarketId
+from ipor_fusion.types import MorphoBlueMarketId, Timestamp
 
 ETHEREUM = ("ETHEREUM_PROVIDER_URL", 1)
 BASE = ("BASE_PROVIDER_URL", 8453)
@@ -152,7 +151,7 @@ def _ctx(chain: tuple[str, int]) -> Web3Context:
     env, chain_id = chain
     ctx = Web3Context.from_url(provider_url(env))
     assert ctx.chain_id == chain_id
-    return ctx.at_block(ctx.web3.eth.get_block("finalized")["number"])
+    return ctx.at_block(ctx.rpc.get_block("finalized")["number"])
 
 
 def _confirms(ctx: Web3Context, vault: str, getter: str, account: str) -> bool:
@@ -167,7 +166,7 @@ def _lost_assets(ctx: Web3Context, vault: MorphoVaultContract) -> int:
     """A v1.1 vault's ``lostAssets``; 0 for a v1.0 one, which has none."""
     try:
         return vault.uint("lostAssets").call(ctx)
-    except ContractLogicError:
+    except ContractRevertError:
         return 0
 
 
@@ -188,7 +187,7 @@ def _accrued_by_morpho(
         ),
         (morpho, False, selector("market(bytes32)") + bytes.fromhex(market_id[2:])),
     ]
-    out = ctx.web3.eth.call(
+    out = ctx.rpc.call(
         {
             "to": MULTICALL3_ADDRESS,
             "data": selector("aggregate3((address,bool,bytes)[])")

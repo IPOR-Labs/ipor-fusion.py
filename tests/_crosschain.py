@@ -3,7 +3,7 @@ infrastructure of one chain (LayerZero endpoint and eid, Stargate
 TokenMessaging and USDC pool, CCIP router and selector) with the conftest
 fixture that connects to it and the block the tests pin; the transports the
 offline transport tests relay over; and the relay assertion the simulations
-share. Adding a chain is one ``Chain`` entry plus a ``web3_<name>`` fixture in
+share. Adding a chain is one ``Chain`` entry plus a ``rpc_<name>`` fixture in
 ``conftest.py``.
 """
 
@@ -73,7 +73,7 @@ class Chain:
 
     name: str
     chain_id: ChainId
-    web3_fixture: str
+    rpc_fixture: str
     block: int
     usdc: str
     usdc_decimals: int
@@ -97,7 +97,7 @@ CHAINS: dict[str, Chain] = {
     "ethereum": Chain(
         name="ethereum",
         chain_id=ETHEREUM,
-        web3_fixture="web3_eth",
+        rpc_fixture="rpc_eth",
         block=26_045_913,
         usdc=ETHEREUM_USDC,
         usdc_decimals=6,
@@ -113,7 +113,7 @@ CHAINS: dict[str, Chain] = {
     "base": Chain(
         name="base",
         chain_id=BASE,
-        web3_fixture="web3_base",
+        rpc_fixture="rpc_base",
         block=51_723_200,
         usdc=BASE_USDC,
         usdc_decimals=6,
@@ -129,7 +129,7 @@ CHAINS: dict[str, Chain] = {
     "arbitrum": Chain(
         name="arbitrum",
         chain_id=ARBITRUM,
-        web3_fixture="web3_arb",
+        rpc_fixture="rpc_arb",
         block=508_376_600,
         usdc=ARBITRUM_USDC,
         usdc_decimals=6,
@@ -154,7 +154,7 @@ CHAINS: dict[str, Chain] = {
     "hyperevm": Chain(
         name="hyperevm",
         chain_id=HYPEREVM,
-        web3_fixture="web3_hyperevm",
+        rpc_fixture="rpc_hyperevm",
         block=46_745_610,
         usdc=to_checksum_address("0xb88339CB7199b77E23DB6E890353E22632Ba630f"),
         usdc_decimals=6,

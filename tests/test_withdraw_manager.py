@@ -7,14 +7,16 @@ from _multicall import decode_aggregate3, multicall_aware
 from eth_abi import encode
 from eth_typing import BlockNumber, ChecksumAddress
 from eth_utils import keccak, to_checksum_address
-from web3.exceptions import ContractLogicError, ContractPanicError
-from web3.types import Timestamp
 
 from ipor_fusion.core import PendingRequestsInfo
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.withdraw_manager import WithdrawManager, WithdrawRequestInfo
-from ipor_fusion.errors import decode_custom_error
-from ipor_fusion.types import Amount, ChainId, Fee, Period, Shares
+from ipor_fusion.errors import (
+    ContractRevertError,
+    PanicRevertError,
+    decode_custom_error,
+)
+from ipor_fusion.types import Amount, ChainId, Fee, Period, Shares, Timestamp
 
 FAKE_ADDRESS: ChecksumAddress = to_checksum_address(
     "0x0000000000000000000000000000000000000001"
@@ -230,7 +232,7 @@ def _requests(ctx, requests: list[tuple[int, int, int]]) -> None:
 
     def answer(_to: str, data: bytes) -> bytes:
         if data[:4] == KEEPS_CAPS:  # a manager without request caps
-            raise ContractLogicError("execution reverted")
+            raise ContractRevertError("execution reverted")
         account = to_checksum_address(data[-20:])
         shares, start, window = accounts[account]
         return encode(
@@ -309,7 +311,7 @@ def _request_caps(ctx, *, keeps: bool | None, caps: list[int]) -> None:
     def answer(to: str, data: bytes) -> bytes:
         if data[:4] == KEEPS_CAPS:
             if keeps is None:
-                raise ContractLogicError("execution reverted")
+                raise ContractRevertError("execution reverted")
             return encode(["bool"], [keeps])
         if data[:4] == VAULT_OF_MANAGER:
             return encode(["address"], [VAULT])
@@ -430,7 +432,7 @@ def test_pending_requests_handles_contract_panic(wm, ctx):
     current_ts = 5000
     ctx.get_block.return_value = {"timestamp": current_ts, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, current_ts + 1000)]
-    ctx.call.side_effect = multicall_aware(_raise(ContractPanicError("overflow")))
+    ctx.call.side_effect = multicall_aware(_raise(PanicRevertError("overflow")))
 
     pending = wm.read_pending_requests_info(ctx)
     assert pending.shares == Shares(0)
@@ -488,21 +490,21 @@ def test_pending_requests_reads_every_account_in_one_batch(wm, ctx):
 def test_pending_requests_non_panic_revert_propagates(wm, ctx):
     ctx.get_block.return_value = {"timestamp": 5000, "number": 7}
     ctx.get_logs.return_value = [_event(FAKE_ACCOUNT, 100, 6000)]
-    ctx.call.side_effect = multicall_aware(_raise(ContractLogicError("boom")))
+    ctx.call.side_effect = multicall_aware(_raise(ContractRevertError("boom")))
 
-    with pytest.raises(ContractLogicError, match="boom"):
+    with pytest.raises(ContractRevertError, match="boom"):
         wm.read_pending_requests(ctx)
 
 
 def test_pending_requests_filter_by_the_pinned_block_time():
     """A request open at the pinned block but expired now is still pending in
     that historical read: the filter uses the pinned block's time."""
-    web3 = MagicMock()
-    web3.eth.get_block.side_effect = lambda block: {
+    rpc = MagicMock()
+    rpc.get_block.side_effect = lambda block: {
         "timestamp": 100 if block == 123 else 200,
         "number": block,
     }
-    pinned = Web3Context(web3, ChainId(1)).at_block(123)
+    pinned = Web3Context(rpc, ChainId(1)).at_block(123)
     answer = encode(["uint256", "uint256", "bool", "uint256"], [7, 150, False, 3600])
     with (
         patch.object(

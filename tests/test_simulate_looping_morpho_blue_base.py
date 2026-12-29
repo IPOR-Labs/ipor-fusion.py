@@ -96,13 +96,13 @@ def _aerodrome_swap(
     )
 
 
-def test_simulate_looping_morpho_blue(web3_base):
+def test_simulate_looping_morpho_blue(rpc_base):
     # Historical block from the original anvil-based test — vault state, oracle
     # prices, and wsteth_holder's WStETH balance are deterministic on this block.
     block_hex = hex(PINNED_BLOCK)
-    ctx = Web3Context(
-        web3=web3_base, chain_id=ChainId(web3_base.eth.chain_id)
-    ).at_block(PINNED_BLOCK)
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(rpc_base.chain_id())).at_block(
+        PINNED_BLOCK
+    )
     plasma_vault = PlasmaVault(VAULT_ADDRESS)
     access_manager = AccessManager(plasma_vault.get_access_manager_address().call(ctx))
     oracle = PriceOracleMiddleware(
@@ -113,7 +113,7 @@ def test_simulate_looping_morpho_blue(web3_base):
     pre_balance = wsteth.balance_of(VAULT_ADDRESS).call(ctx)
     wsteth_price = oracle.get_asset_price(BASE_WSTETH).call(ctx).readable()
     weth_price = oracle.get_asset_price(BASE_WETH).call(ctx).readable()
-    deadline = int(web3_base.eth.get_block(PINNED_BLOCK)["timestamp"]) + 1000
+    deadline = int(rpc_base.get_block(PINNED_BLOCK)["timestamp"]) + 1000
 
     # Strategy maths — fully resolved before any simulated call is sent.
     # Deposit credits underlying 1:1 (no entry fee), so post_balance is exact.
@@ -165,7 +165,7 @@ def test_simulate_looping_morpho_blue(web3_base):
 
     # One eth_simulateV1 payload — setup + leveraged loop + observations.
     sim = VaultSimulator(
-        web3=web3_base, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
+        rpc=rpc_base, vault=VAULT_ADDRESS, alpha=ANVIL_WALLET, block=block_hex
     )
 
     # 1. atomist grants ALPHA_ROLE to ANVIL_WALLET (alpha used by sim.execute)

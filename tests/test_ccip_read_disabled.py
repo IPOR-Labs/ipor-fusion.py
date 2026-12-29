@@ -1,28 +1,28 @@
 """A contract must not be able to make the SDK send an HTTP request.
 
-EIP-3668 lets a contract revert with `OffchainLookup(urls, ...)`, which web3
-follows by default from inside `eth.call`. Any address a caller passes is
-therefore a request to a URL chosen by whoever deployed the contract.
+EIP-3668 lets a contract revert with `OffchainLookup(urls, ...)`, asking the
+client to fetch one of the URLs. Any address a caller passes would therefore be
+a request to a URL chosen by whoever deployed the contract.
 """
 
-from typing import Any
 from unittest.mock import patch
 
 import pytest
+import requests
+from _wire import URL, answering, error, result
 from eth_abi import encode
-from eth_typing import URI
 from eth_utils import to_checksum_address
-from web3 import Web3
-from web3.providers.base import BaseProvider
-from web3.types import RPCEndpoint, RPCResponse
 
-from ipor_fusion import NotPlasmaVaultError, Web3Context
+from ipor_fusion import ChainId, NotPlasmaVaultError, Web3Context, parse_tx_hash
+from ipor_fusion.core import rpc_codec
 from ipor_fusion.core.access import resolve_access_manager
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.errors import get_revert_reason
 
 ADDRESS = to_checksum_address("0x" + "11" * 20)
 OFFCHAIN_LOOKUP_SELECTOR = bytes.fromhex("556f1830")
 LOOKUP_URL = "https://192.0.2.1/lookup"
+TX_HASH = parse_tx_hash("0x" + "33" * 32)
 
 
 def _offchain_lookup_revert() -> str:
@@ -33,65 +33,70 @@ def _offchain_lookup_revert() -> str:
     return "0x" + (OFFCHAIN_LOOKUP_SELECTOR + args).hex()
 
 
-class _LookupProvider(BaseProvider):
+_TRANSACTION = {
+    "blockHash": "0x" + "22" * 32,
+    "blockNumber": "0x1",
+    "from": ADDRESS,
+    "gas": "0x5208",
+    "gasPrice": "0x1",
+    "hash": TX_HASH,
+    "input": "0x",
+    "nonce": "0x0",
+    "to": ADDRESS,
+    "transactionIndex": "0x0",
+    "value": "0x0",
+    "type": "0x0",
+    "v": "0x1b",
+    "r": "0x1",
+    "s": "0x1",
+}
+
+
+def _lookup_node(request: dict[str, object]) -> object:
     """A chain where `ADDRESS` has code and reverts every call with a lookup."""
+    if request["method"] == "eth_call":
+        revert = {"code": 3, "message": "execution reverted"}
+        return error(revert | {"data": _offchain_lookup_revert()})(request)
+    answers = {"eth_getCode": "0x6000", "eth_getTransactionByHash": _TRANSACTION}
+    return result(answers[str(request["method"])])(request)
 
-    def make_request(self, method: RPCEndpoint, params: Any) -> RPCResponse:
-        if method == "eth_call":
-            return {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "error": {
-                    "code": 3,
-                    "message": "execution reverted",
-                    "data": _offchain_lookup_revert(),
-                },
-            }
-        results: dict[str, Any] = {
-            "eth_chainId": "0x1",
-            "eth_getCode": "0x6000",
-            "eth_getTransactionByHash": {
-                "blockHash": "0x" + "22" * 32,
-                "blockNumber": "0x1",
-                "from": ADDRESS,
-                "gas": "0x5208",
-                "gasPrice": "0x1",
-                "hash": "0x" + "33" * 32,
-                "input": "0x",
-                "nonce": "0x0",
-                "to": ADDRESS,
-                "transactionIndex": "0x0",
-                "value": "0x0",
-                "type": "0x0",
-                "v": "0x1b",
-                "r": "0x1",
-                "s": "0x1",
-            },
+
+@pytest.fixture
+def posted_urls():
+    """The URL of every HTTP request a session sends, whatever its method."""
+    urls: list[str] = []
+    send = requests.Session.request
+
+    def recording(session, method, url, *args, **kwargs):
+        urls.append(url)
+        return send(session, method, url, *args, **kwargs)
+
+    with (
+        patch.object(requests.Session, "request", autospec=True, side_effect=recording),
+        answering(_lookup_node),
+    ):
+        yield urls
+
+
+def test_a_read_does_not_follow_a_lookup(posted_urls) -> None:
+    ctx = Web3Context(RpcClient(URL), ChainId(1))
+
+    with pytest.raises(NotPlasmaVaultError):
+        resolve_access_manager(ctx, ADDRESS)
+
+    assert set(posted_urls) == {URL}
+
+
+def test_revert_replay_does_not_follow_a_lookup(posted_urls) -> None:
+    receipt = rpc_codec.decode_receipt(
+        {
+            "transactionHash": TX_HASH,
+            "blockNumber": "0x1",
+            "status": "0x0",
+            "logs": [],
         }
-        return {"jsonrpc": "2.0", "id": 1, "result": results[method]}
+    )
 
-    def endpoint_uri(self) -> URI:
-        return URI("test://lookup")
+    get_revert_reason(RpcClient(URL), TX_HASH, receipt)
 
-
-def _web3() -> Web3:
-    return Web3(_LookupProvider())
-
-
-def test_context_built_on_any_web3_does_not_follow_a_lookup() -> None:
-    ctx = Web3Context(web3=_web3(), chain_id=1)
-
-    with patch("requests.Session.request") as request:
-        with pytest.raises(NotPlasmaVaultError):
-            resolve_access_manager(ctx, ADDRESS)
-
-    request.assert_not_called()
-
-
-def test_revert_replay_does_not_follow_a_lookup() -> None:
-    receipt: Any = {"blockNumber": 1}
-
-    with patch("requests.Session.request") as request:
-        get_revert_reason(_web3(), bytes.fromhex("33" * 32), receipt)
-
-    request.assert_not_called()
+    assert posted_urls == [URL, URL]

@@ -49,9 +49,9 @@ log = logging.getLogger(__name__)
 BORROW_AMOUNT = Amount(1 * 10**18)  # 1 WETH against ~10 cbETH collateral (92% LTV)
 
 
-def test_simulate_euler_v2_credit_market_base(web3_base):
+def test_simulate_euler_v2_credit_market_base(rpc_base):
     block = PINNED_BLOCK
-    ctx = Web3Context(web3=web3_base, chain_id=ChainId(8453), signer=OWNER).at_block(
+    ctx = Web3Context(rpc=rpc_base, chain_id=ChainId(8453), signer=OWNER).at_block(
         block
     )
     factory = FusionFactory(BASE_FUSION_FACTORY)
@@ -62,10 +62,10 @@ def test_simulate_euler_v2_credit_market_base(web3_base):
     access_manager_address = preview.access_manager
 
     sim = VaultSimulator(
-        web3=web3_base, vault=vault_address, alpha=ANVIL_WALLET, block=hex(block)
+        rpc=rpc_base, vault=vault_address, alpha=ANVIL_WALLET, block=hex(block)
     )
     plan = queue_setup(
-        sim, ctx, factory, vault_address, access_manager_address, web3_base, block
+        sim, ctx, factory, vault_address, access_manager_address, rpc_base, block
     )
 
     collateral_fuse = EulerV2CollateralFuse(EULER_COLLATERAL_FUSE)

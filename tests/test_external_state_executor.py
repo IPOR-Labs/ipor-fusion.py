@@ -12,8 +12,6 @@ from eth_abi.exceptions import DecodingError, ValueOutOfBounds
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address, to_hex
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion.core.external_state_executor import (
     BalanceProposal,
@@ -21,8 +19,8 @@ from ipor_fusion.core.external_state_executor import (
 )
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.simulation import VaultSimulator
-from ipor_fusion.errors import ExternalStateError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId
+from ipor_fusion.errors import ContractRevertError, ExternalStateError
+from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId, Timestamp
 
 VAULT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
 EXECUTOR_ADDR = to_checksum_address("0x2222222222222222222222222222222222222222")
@@ -1179,13 +1177,13 @@ class TestReadExternalState:
     def _ctx(self, words, default_block="latest", head=4_805_000, confirm_count=None):
         ctx = MagicMock()
         if confirm_count is None:
-            ctx.call.side_effect = ContractLogicError("execution reverted")
+            ctx.call.side_effect = ContractRevertError("execution reverted")
         else:
             ctx.call.return_value = HexBytes(confirm_count.to_bytes(32, "big"))
         ctx.default_block = default_block
         blocks = dict(self.BLOCKS, latest=head)
         blocks[self.HASH] = 4_700_123
-        ctx.web3.eth.get_block.side_effect = lambda ident: {"number": blocks[ident]}
+        ctx.rpc.get_block.side_effect = lambda ident: {"number": blocks[ident]}
         by_slot = {
             self.BASE + i: HexBytes(w.to_bytes(32, "big")) for i, w in enumerate(words)
         }
@@ -1241,7 +1239,7 @@ class TestReadExternalState:
         state = read_external_state(ctx, VAULT_ADDR)
 
         assert state.block == self.BLOCKS[tag]
-        ctx.web3.eth.get_block.assert_called_once_with(tag)
+        ctx.rpc.get_block.assert_called_once_with(tag)
         assert all(
             c.args[2] == self.BLOCKS[tag] for c in ctx.get_storage_at.call_args_list
         )

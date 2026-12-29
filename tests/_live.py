@@ -15,9 +15,9 @@ from typing import NoReturn
 import pytest
 from _rpc_cache import TRANSPORT_ERRORS, with_cache
 from eth_utils import to_checksum_address
-from web3 import Web3
 
-from ipor_fusion import Web3Context
+from ipor_fusion import ChainId, Web3Context
+from ipor_fusion.core.rpc import RpcClient
 
 
 def required() -> frozenset[str]:
@@ -44,15 +44,15 @@ def provider_url(env_var: str) -> str:
 
 def hypercore_context(env_var: str) -> Web3Context:
     """Pin the head and independently probe Core state there, without caching."""
-    w3 = Web3(Web3.HTTPProvider(provider_url(env_var), request_kwargs={"timeout": 30}))
+    rpc = RpcClient(provider_url(env_var), timeout_s=30)
     failure: str | None = None
     block = 0
     try:
-        if w3.eth.chain_id != 999:
+        if rpc.chain_id() != 999:
             failure = "not a HyperEVM node"
         else:
-            block = w3.eth.block_number
-            response = w3.provider.make_request(
+            block = rpc.block_number()
+            word = rpc.request(
                 "eth_call",
                 [
                     {
@@ -63,7 +63,7 @@ def hypercore_context(env_var: str) -> Web3Context:
                     hex(block),
                 ],
             )
-            if "error" in response or not _l1_block_result(response.get("result")):
+            if not _l1_block_result(word):
                 failure = "invalid L1 block precompile response"
     except TRANSPORT_ERRORS as exc:
         failure = type(exc).__name__
@@ -72,7 +72,7 @@ def hypercore_context(env_var: str) -> Web3Context:
             env_var,
             f"{env_var} cannot serve L1 block precompile at {block}: {failure}",
         )
-    return Web3Context(w3, 999).at_block(block)
+    return Web3Context(rpc, ChainId(999)).at_block(block)
 
 
 def _l1_block_result(result: object) -> bool:
@@ -98,13 +98,11 @@ def archive_context(env_var: str, block: int, contract: str) -> Web3Context:
     failure: str | None = None
     try:
         ctx = Web3Context.from_url(url)
-        code = ctx.web3.eth.get_code(to_checksum_address(contract), block)
+        code = ctx.rpc.get_code(to_checksum_address(contract), block)
     except TRANSPORT_ERRORS as exc:
         failure = type(exc).__name__
     if failure is not None:
         unavailable(env_var, f"{env_var} cannot serve state at {block}: {failure}")
     if not code:
         unavailable(env_var, f"{env_var} returned no code for {contract} at {block}")
-    # `from_url`'s middleware lives on the `Web3`, so swapping the provider keeps it.
-    ctx.web3.provider = with_cache(ctx.web3.provider)
-    return ctx.at_block(block)
+    return Web3Context(with_cache(ctx.rpc, url), ctx.chain_id).at_block(block)

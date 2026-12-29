@@ -9,7 +9,6 @@ from _simulate import run_with_response, simulate_response
 from eth_abi import encode
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.multicall import Multicall3
@@ -21,6 +20,7 @@ from ipor_fusion.core.oracle import (
     price_oracle_middleware,
 )
 from ipor_fusion.core.simulation import VaultSimulator
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.types import ChainId, Price
 
 CONTRACT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
@@ -141,7 +141,7 @@ class TestPriceOracleMiddlewareFactory:
 
     def test_reverting_probe_means_current_oracle(self):
         ctx = MagicMock()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
 
         oracle = price_oracle_middleware(ctx, CONTRACT_ADDR)
 
@@ -307,15 +307,15 @@ class TestLegacyOracleIsContextFree:
     decoding is the same on every execution path."""
 
     def test_probe_runs_at_the_pinned_block_and_decoding_needs_no_context(self):
-        web3 = MagicMock()
-        web3.eth.call.return_value = HexBytes(encode(["uint256"], [8]))
-        pinned = Web3Context(web3, ChainId(1)).at_block(77)
+        rpc = MagicMock()
+        rpc.call.return_value = HexBytes(encode(["uint256"], [8]))
+        pinned = Web3Context(rpc, ChainId(1)).at_block(77)
 
         oracle = price_oracle_middleware(pinned, CONTRACT_ADDR)
 
         assert isinstance(oracle, LegacyPriceOracleMiddleware)
         assert not hasattr(oracle, "_ctx")
-        assert web3.eth.call.call_args.kwargs["block_identifier"] == 77
+        assert rpc.call.call_args.args[1] == 77
         raw = encode(["uint256"], [99_990_543])
         expected = Price(asset=ASSET_ADDR, amount=99_990_543, decimals=8)
         call = oracle.get_asset_price(ASSET_ADDR)

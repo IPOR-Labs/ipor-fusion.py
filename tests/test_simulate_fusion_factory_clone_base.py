@@ -7,7 +7,7 @@ Two test paths:
     asserts the selector + length layout matches the deployed BASE impl
     signature (0x8697b10a).
 
-  * `test_simulate_clone_*_base` — uses the `web3_base` session fixture
+  * `test_simulate_clone_*_base` — uses the `rpc_base` session fixture
     (set via `BASE_PROVIDER_URL`) to run `factory.clone(...).call(ctx)`,
     decoding the 17-field `FusionInstance` tuple. eth_call is read-only
     so the state-dependent CREATE addresses returned for the current factory
@@ -377,10 +377,10 @@ def test_get_factory_addresses_decodes_every_field_in_struct_order():
 # --- live eth_call preview (no gas, no state change) ------------------------
 
 
-def test_simulate_clone_preview_base(web3_base):
+def test_simulate_clone_preview_base(rpc_base):
     """eth_call against IporFusionFactoryProxy on BASE — decodes FusionInstance
     and verifies the returned CREATE address layout."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453, signer=SAMPLE_OWNER)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453, signer=SAMPLE_OWNER)
     factory = FusionFactory(BASE_FUSION_FACTORY)
     instance = factory.clone(
         asset_name="IPOR USDC Vault",
@@ -424,11 +424,11 @@ def test_simulate_clone_preview_base(web3_base):
     )
 
 
-def test_simulate_clone_two_calls_same_index(web3_base):
+def test_simulate_clone_two_calls_same_index(rpc_base):
     """eth_call is read-only — calling clone() twice without intervening
     state changes returns the same FusionInstance.index (factory storage
     not mutated)."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453, signer=SAMPLE_OWNER)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453, signer=SAMPLE_OWNER)
     factory = FusionFactory(BASE_FUSION_FACTORY)
     first = factory.clone(
         asset_name="a",
@@ -450,22 +450,23 @@ def test_simulate_clone_two_calls_same_index(web3_base):
     )
 
 
-def test_simulate_get_factory_addresses_base(web3_base):
+def test_simulate_get_factory_addresses_base(rpc_base):
     """The Base proxy names seven distinct component factories, each with code."""
-    ctx = Web3Context(web3=web3_base, chain_id=8453)
+    ctx = Web3Context(rpc=rpc_base, chain_id=8453)
     factories = FusionFactory(BASE_FUSION_FACTORY).get_factory_addresses().call(ctx)
 
     addresses = astuple(factories)
     assert len(set(addresses)) == 7
     for address in addresses:
-        assert web3_base.eth.get_code(address), f"no code at {address}"
+        assert rpc_base.get_code(address, "latest"), f"no code at {address}"
 
 
 def test_decode_clone_receipt_binds_factories_base():
     """A mined Base clone: each component log comes from the factory the proxy
     named at the receipt's block."""
     ctx = archive_context("BASE_PROVIDER_URL", LIVE_CLONE_BLOCK, BASE_FUSION_FACTORY)
-    receipt = ctx.web3.eth.get_transaction_receipt(LIVE_CLONE_TX)
+    receipt = ctx.rpc.get_transaction_receipt(LIVE_CLONE_TX)
+    assert receipt is not None
     assert receipt["blockNumber"] == LIVE_CLONE_BLOCK
     factory = FusionFactory(BASE_FUSION_FACTORY)
     factories = factory.get_factory_addresses().call(ctx, block=receipt["blockHash"])

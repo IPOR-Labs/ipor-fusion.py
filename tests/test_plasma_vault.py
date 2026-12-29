@@ -10,8 +10,6 @@ from eth_utils import (
     to_checksum_address,
     to_hex,
 )
-from web3.exceptions import ContractLogicError
-from web3.types import Timestamp
 
 from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.core.plasma_vault import (
@@ -19,8 +17,16 @@ from ipor_fusion.core.plasma_vault import (
     PerformanceFeeData,
     PlasmaVault,
 )
-from ipor_fusion.errors import UnsupportedVaultVersionError
-from ipor_fusion.types import ZERO_ADDRESS, Amount, Decimals, Fee, MarketId, Shares
+from ipor_fusion.errors import ContractRevertError, UnsupportedVaultVersionError
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Amount,
+    Decimals,
+    Fee,
+    MarketId,
+    Shares,
+    Timestamp,
+)
 
 VAULT_ADDR = to_checksum_address("0x1111111111111111111111111111111111111111")
 USER_ADDR = to_checksum_address("0xaAaAaAaaAaAaAaaAaAAAAAAAAaaaAaAaAaaAaaAa")
@@ -310,9 +316,9 @@ class TestPlasmaVaultCallMethods:
 
     def test_price_oracle_address_revert_propagates(self):
         vault, ctx = _make_vault()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
 
-        with pytest.raises(ContractLogicError):
+        with pytest.raises(ContractRevertError):
             vault.read_price_oracle_address(ctx)
 
     def test_get_fuses(self):
@@ -616,13 +622,31 @@ class TestPlasmaVaultEventDecoding:
         event1_data = encode(["address"], [old_addr])
         event2_data = encode(["address"], [WITHDRAW_MANAGER])
         ctx.get_logs.return_value = [
-            {"data": event1_data, "blockNumber": 100},
-            {"data": event2_data, "blockNumber": 200},
+            {"data": event1_data, "blockNumber": 100, "logIndex": 0},
+            {"data": event2_data, "blockNumber": 200, "logIndex": 0},
         ]
 
         result = vault.read_withdraw_manager_address(ctx)
 
         assert result == WITHDRAW_MANAGER
+
+    @pytest.mark.parametrize("delivery_order", (1, -1), ids=("as_logged", "reversed"))
+    @pytest.mark.parametrize(
+        "later, expected",
+        ((WITHDRAW_MANAGER, WITHDRAW_MANAGER), (ZERO_ADDRESS, None)),
+        ids=("replaced", "unset"),
+    )
+    def test_withdraw_manager_address_takes_the_later_log_of_a_block(
+        self, later, expected, delivery_order
+    ):
+        vault, ctx = _make_legacy_vault()
+        earlier = to_checksum_address("0x7777777777777777777777777777777777777777")
+        ctx.get_logs.return_value = [
+            {"data": encode(["address"], [address]), "blockNumber": 100, "logIndex": i}
+            for i, address in enumerate((earlier, later))
+        ][::delivery_order]
+
+        assert vault.read_withdraw_manager_address(ctx) == expected
 
     def test_withdraw_manager_address_no_events(self):
         vault, ctx = _make_legacy_vault()
@@ -636,7 +660,7 @@ class TestPlasmaVaultEventDecoding:
         vault, ctx = _make_legacy_vault()
         event_data = encode(["address"], [WITHDRAW_MANAGER])
         ctx.get_logs.return_value = [
-            {"data": event_data, "blockNumber": 50},
+            {"data": event_data, "blockNumber": 50, "logIndex": 0},
         ]
 
         result = vault.read_withdraw_manager_address(ctx)
@@ -649,7 +673,7 @@ class TestPlasmaVaultEventDecoding:
         vault, ctx = _make_legacy_vault()
         event_data = encode(["address"], [ZERO_ADDRESS])
         ctx.get_logs.return_value = [
-            {"data": event_data, "blockNumber": 50},
+            {"data": event_data, "blockNumber": 50, "logIndex": 0},
         ]
 
         result = vault.read_withdraw_manager_address(ctx)
@@ -689,7 +713,7 @@ class TestPlasmaVaultStorageReads:
 
     def test_balance_fuses_view_revert_falls_back_to_events(self):
         vault, ctx = _make_vault()
-        ctx.call.side_effect = ContractLogicError("execution reverted")
+        ctx.call.side_effect = ContractRevertError("execution reverted")
         ctx.get_logs.return_value = []
 
         assert vault.read_balance_fuses(ctx) == []
@@ -744,7 +768,7 @@ class TestWithdrawManagerLegacySlot:
         vault, ctx = _legacy_slot_vault(VAULT_ADDR)
         ctx.call.return_value = b""
         ctx.get_logs.return_value = [
-            {"data": _word(FEE_ACCOUNT), "blockNumber": 1},
+            {"data": _word(FEE_ACCOUNT), "blockNumber": 1, "logIndex": 0},
         ]
 
         assert vault.read_withdraw_manager_address(ctx) == FEE_ACCOUNT

@@ -9,13 +9,12 @@ snapshot (the ``fusion vault info`` command) passes it to
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol, TypeVar, runtime_checkable
 
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
-from web3.types import Timestamp
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.plasma_vault import BalanceFuse
@@ -50,6 +49,7 @@ from ipor_fusion.types import (
     MarketId,
     PlasmaVaultAddress,
     Shares,
+    Timestamp,
 )
 from ipor_fusion.types import Check as Check
 from ipor_fusion.types import Severity as Severity
@@ -651,9 +651,11 @@ def _fuse_whitelist_findings(
     unread = _unread_fuse_market_findings(state)
     if check is None:
         return unread
+    fuses = _vault_fuses(state)
     issues = fuse_whitelist_issues(
-        check, _vault_fuses(state), (bf.fuse for bf in state.balance_fuses)
+        check, fuses, (bf.fuse for bf in state.balance_fuses)
     )
+    unread = [*_uncovered_fuse_findings(check, fuses), *unread]
     if not issues and not unread:
         return [
             Finding(
@@ -665,6 +667,24 @@ def _fuse_whitelist_findings(
         for issue in issues
     ]
     return [*findings, *unread]
+
+
+def _uncovered_fuse_findings(
+    check: FuseWhitelistCheck, fuses: Iterable[FuseAddress]
+) -> list[Finding]:
+    """Fuses of the vault that ``check`` was not made for, as when it was read
+    for an older snapshot."""
+    uncovered = [fuse for fuse in fuses if fuse not in check.entries]
+    if not uncovered:
+        return []
+    return [
+        Finding(
+            "incomplete_read",
+            "warning",
+            f"WARNING — the Fuse Whitelist check has no entry for {', '.join(uncovered)}:"
+            " not checked against the Fuse Whitelist",
+        )
+    ]
 
 
 def _unread_fuse_market_findings(state: VaultState) -> list[Finding]:
@@ -1012,6 +1032,9 @@ _FAILED_READ_IMPACT = {
     "stored_markets_total": "whether totalAssets leaves out the unrealized "
     "management fee is unknown, so the reconciliation does not net it",
     "fee_manager": "the FeeManager's fees and recipients are missing",
+    "withdraw_manager": "whether the vault has a WithdrawManager is unknown: its "
+    "window, fees and pending requests are missing, and any pending withdrawals "
+    "count as 0 in the reconciliation",
     "withdraw_window": "the WithdrawManager's window is shown as 0",
     "shares_to_release": "pending withdrawals count as 0 in the reconciliation",
     "last_release_funds_timestamp": "the WithdrawManager's last release is shown "

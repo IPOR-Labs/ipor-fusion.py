@@ -6,17 +6,18 @@ from dataclasses import dataclass, replace
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from _validation import validate
 from eth_utils import to_checksum_address
 from test_mcp_hypercore import BOUND, FUSE, PENDING, REWARDS_MANAGER, _state
 from test_validation import State
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion.cli.vault_info_view import (
     _perp_leg_line,
     _print_hypercore,
 )
 from ipor_fusion.core.plasma_vault import BalanceFuse
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.hypercore import (
     HyperCoreActionClass,
     HyperCoreNav,
@@ -159,9 +160,11 @@ def test_fetch_only_on_hyperevm_with_a_hypercore_balance_fuse(read_state):
     "error",
     [
         ValueError("unsupported HIP-3 perp dex bitmap 0x4"),
-        ContractLogicError("HyperCorePrecompileFailed(0x809)"),
+        ContractRevertError("HyperCorePrecompileFailed(0x809)"),
+        requests.Timeout("no answer"),
+        requests.ConnectionError("no answer"),
     ],
-    ids=["value-error", "precompile-revert"],
+    ids=["value-error", "precompile-revert", "timeout", "connection-error"],
 )
 @patch("ipor_fusion.vault_data.read_hypercore_vault_state", autospec=True)
 def test_an_unreadable_state_is_a_failed_read(read_state, error):
@@ -201,8 +204,8 @@ def test_each_unread_part_of_the_state_is_a_failed_read(
     ("read", "impact"),
     [
         (
-            "hypercore: ContractLogicError",
-            "hypercore (ContractLogicError) could not be read: the HyperCore NAV "
+            "hypercore: ContractRevertError",
+            "hypercore (ContractRevertError) could not be read: the HyperCore NAV "
             "was not valued or compared with its balance fuse",
         ),
         (

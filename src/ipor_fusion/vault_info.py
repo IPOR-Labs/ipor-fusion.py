@@ -11,7 +11,6 @@ from enum import IntEnum
 from typing import NotRequired, TypeAlias, TypedDict
 
 from eth_typing import ChecksumAddress, HexAddress
-from web3.types import Timestamp
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.core.access import RoleAccountJson
@@ -44,6 +43,7 @@ from ipor_fusion.types import (
     Period,
     PlasmaVaultAddress,
     Severity,
+    Timestamp,
     Verdict,
     parse_hex_address,
 )
@@ -669,8 +669,9 @@ def _build_fees_json(data: VaultData) -> FeesJson | None:
 
     Exit fees live here rather than in `withdraw_manager_details` so that a
     single object answers "what does this vault cost?". Keys are always
-    present, and `null` uniformly means "not known": either the vault has no
-    withdraw manager, or the getter is unsupported on this deployment (the
+    present, and `null` uniformly means "not known": the vault has no
+    withdraw manager, it could not be read (the health check names
+    ``withdraw_manager``), or the getter is unsupported on this deployment (the
     deposit fee and high-water mark postdate some FeeManagers). A fee that is
     genuinely not charged reads 0, never null.
     """

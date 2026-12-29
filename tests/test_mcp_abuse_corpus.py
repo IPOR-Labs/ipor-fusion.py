@@ -266,7 +266,7 @@ ABUSE: dict[str, dict[str, Inject | str]] = {
         "enumeration": DERIVED,
     },
     # With chain_id given, the URL is written to the local config and nothing
-    # ever connects to it during the call: the Web3 chain-id probe is the
+    # ever connects to it during the call: the RpcClient chain-id probe is the
     # documented behaviour of omitting chain_id, not of setting a URL.
     "config_set_provider": {
         "ssrf": inert("url", "save_config", stores=("save_config",)),
@@ -418,7 +418,7 @@ def _outbound(monkeypatch: pytest.MonkeyPatch) -> Outbound:
     monkeypatch.setattr(
         mcp_server, "save_config", recorder.fake("save_config", result=None)
     )
-    for name in ("_build_ctx", "Web3", "Web3Context"):
+    for name in ("_build_ctx", "RpcClient", "Web3Context"):
         monkeypatch.setattr(
             mcp_server,
             name,

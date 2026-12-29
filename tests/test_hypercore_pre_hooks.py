@@ -9,10 +9,10 @@ from unittest.mock import MagicMock
 import pytest
 from _multicall import multicall_aware
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError
 
 from ipor_fusion import HyperCorePreHookWiringError
 from ipor_fusion.core.plasma_vault import PlasmaVault
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.fuses.hypercore_pre_hooks import (
     HYPERCORE_CAPITAL_FLOW_PRE_HOOK_ID,
     HYPERCORE_CAPITAL_FLOW_SELECTORS,
@@ -84,7 +84,7 @@ class TestHyperCorePreHookWiring:
 MARKER_SELECTOR = function_signature_to_4byte_selector(
     "HYPERCORE_CAPITAL_FLOW_PRE_HOOK_ID()"
 )
-REVERT = ContractLogicError("execution reverted")
+REVERT = ContractRevertError("execution reverted")
 
 
 MARKER = HYPERCORE_CAPITAL_FLOW_PRE_HOOK_ID
@@ -107,7 +107,7 @@ def _ctx(
     ctx = MagicMock()
     ctx.default_block = "latest"
     ctx.call.side_effect = multicall_aware(handler)
-    ctx.web3.eth.get_code.return_value = pending_code
+    ctx.rpc.get_code.return_value = pending_code
     return ctx
 
 
@@ -138,9 +138,7 @@ class TestPreHookCheck:
         ctx = _ctx({TOKEN_A: MARKER, TOKEN_B: pending_action})
         read_hypercore_pre_hook_check(ctx, self.wiring)
         assert ctx.call.call_count == 1
-        ctx.web3.eth.get_code.assert_called_once_with(
-            TOKEN_B, block_identifier="latest"
-        )
+        ctx.rpc.get_code.assert_called_once_with(TOKEN_B, block="latest")
 
     @pytest.mark.parametrize(
         ("capital_flow", "pending_action", "problem"),
@@ -173,7 +171,7 @@ class TestPreHookCheck:
             read_hypercore_pre_hook_check(ctx, self.wiring)
         assert TOKEN_A in str(info.value) and TOKEN_B in str(info.value)
         # The code is read only for a pair whose markers are right.
-        ctx.web3.eth.get_code.assert_not_called()
+        ctx.rpc.get_code.assert_not_called()
 
     def test_a_pending_action_hook_without_code_raises(self):
         ctx = _ctx({TOKEN_A: MARKER, TOKEN_B: b""}, pending_code=b"")

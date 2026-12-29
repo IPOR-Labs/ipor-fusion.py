@@ -9,12 +9,6 @@ from _multicall import decode_aggregate3, is_aggregate3, multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 from hexbytes import HexBytes
-from web3.exceptions import (
-    BadResponseFormat,
-    ContractLogicError,
-    ProviderConnectionError,
-    Web3RPCError,
-)
 
 import ipor_fusion.preflight as preflight_module
 from ipor_fusion import (
@@ -27,6 +21,14 @@ from ipor_fusion import (
     build_execute_preflight_json,
     parse_execute_actions,
     preflight_execute,
+)
+from ipor_fusion.errors import (
+    ContractRevertError,
+    MalformedRpcResponseError,
+    RpcMethodUnavailableError,
+    RpcResponseError,
+    RpcTimeoutError,
+    SimulationError,
 )
 from ipor_fusion.readers.hypercore import (
     CORE_USER_EXISTS_PRECOMPILE,
@@ -85,7 +87,7 @@ def _ctx(
             return encode(["address[]"], [list(fuses)])
         if selector == _sel("MARKET_ID()"):
             if to not in markets:
-                raise ContractLogicError("execution reverted")
+                raise ContractRevertError("execution reverted")
             return encode(["uint256"], [markets[to]])
         if selector == _sel("canCall(address,address,bytes4)"):
             return encode(["bool", "uint32"], [immediate, delay])
@@ -105,7 +107,7 @@ def _ctx(
     ctx.chain_id = chain_id
     ctx.at_block.return_value = ctx
     ctx.call.side_effect = multicall_aware(handler)
-    ctx.web3.eth.get_block.return_value = {"number": BLOCK, "timestamp": NOW}
+    ctx.rpc.get_block.return_value = {"number": BLOCK, "timestamp": NOW}
     return ctx
 
 
@@ -248,15 +250,20 @@ def test_an_unregistered_fuse_without_market_or_balance_fuse_is_critical():
 
 class _FakeObservation:
     def __init__(self, value):
-        self.value = value
-        self.result = MagicMock(success=value is not None)
+        self._value = value
+
+    @property
+    def value(self):
+        if self._value is None:
+            raise SimulationError("observation failed: reverted", label=None)
+        return self._value
 
 
 class _FakeSimulator:
     outcome = MagicMock(success=True, revert_reason=None, gas_used=210_000)
     values = [Amount(100), Amount(110)]
 
-    def __init__(self, web3, *, vault, alpha, block):
+    def __init__(self, rpc, *, vault, alpha, block):
         assert (vault, alpha, block) == (VAULT, SENDER, BLOCK)
         self._values = list(self.values)
 
@@ -275,14 +282,14 @@ class _FakeSimulator:
 
 @pytest.mark.parametrize("named", ["finalized", "safe", "0x" + "ab" * 32, "latest"])
 def test_the_block_the_context_names_is_resolved_and_pinned(monkeypatch, named):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     ctx = _ctx()
     ctx.default_block = named
 
     result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
 
-    ctx.web3.eth.get_block.assert_called_once_with(named)
+    ctx.rpc.get_block.assert_called_once_with(named)
     ctx.at_block.assert_called_once_with(BLOCK)
     # _FakeSimulator asserts it was built with block=BLOCK: the simulation
     # runs on top of the resolved block, not the latest.
@@ -290,7 +297,7 @@ def test_the_block_the_context_names_is_resolved_and_pinned(monkeypatch, named):
 
 
 def test_the_simulation_reports_total_assets_and_a_revert(monkeypatch):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
 
     passed = preflight_execute(_ctx(), VAULT, [_supply()], sender=SENDER)
@@ -313,7 +320,7 @@ def test_the_simulation_reports_total_assets_and_a_revert(monkeypatch):
 
 
 def _run_with_total_assets(monkeypatch, before, after, actions=1, **kwargs):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(_FakeSimulator, "values", [before, after])
     batch = [_supply()] * actions
@@ -444,7 +451,7 @@ def test_an_invalid_drop_tolerance_raises_before_any_read(bps, error):
             ctx, VAULT, [_supply()], sender=SENDER, max_total_assets_drop_bps=bps
         )
     ctx.call.assert_not_called()
-    ctx.web3.eth.get_block.assert_not_called()
+    ctx.rpc.get_block.assert_not_called()
 
 
 def _reverted(
@@ -483,7 +490,7 @@ def _failed_run(
     execute's revert reason, and every failed call in queue order. ``ctx``
     defaults to a HyperEVM context; ``probe`` is what the precompile probe's
     eth_call answers or raises."""
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(
         _FakeSimulator,
@@ -498,9 +505,9 @@ def _failed_run(
     if ctx is None:
         ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
     if isinstance(probe, Exception):
-        ctx.web3.eth.call.side_effect = probe
+        ctx.rpc.call.side_effect = probe
     else:
-        ctx.web3.eth.call.return_value = probe
+        ctx.rpc.call.return_value = probe
     return preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
 
 
@@ -519,7 +526,7 @@ def test_another_revert_on_hyperevm_is_critical_without_a_probe(monkeypatch):
     ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
     result = _failed_run(monkeypatch, _reverted("UnsupportedFuse()"), ctx=ctx)
     assert _checks(result) == [("simulation_failed", "critical")]
-    ctx.web3.eth.call.assert_not_called()
+    ctx.rpc.call.assert_not_called()
 
 
 def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
@@ -527,11 +534,11 @@ def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
 ):
     ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
     _failed_run(monkeypatch, _PRECOMPILE_REVERT, ctx=ctx)
-    ctx.web3.eth.call.assert_called_once_with(
+    ctx.rpc.call.assert_called_once_with(
         # the intrinsic 21000, then HyperCoreLib.PRECOMPILE_GAS for the read
         {"to": L1_BLOCK_NUMBER_PRECOMPILE, "data": b"", "gas": 21_000 + 100_000},
         # at the head, not the base block: a node refuses older precompile reads
-        block_identifier="latest",
+        block="latest",
     )
 
 
@@ -539,14 +546,14 @@ def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
     "probe",
     [
         HexBytes(b""),
-        ContractLogicError("execution reverted"),
+        ContractRevertError("execution reverted"),
         # HyperEVM's answer to a probe its precompile ran out of gas in
-        Web3RPCError(
+        RpcResponseError(
             "{'code': -32003, 'message': 'out of gas: gas exhausted during"
-            " precompiled contract execution: 21500'}"
+            " precompiled contract execution: 21500'}",
+            -32000,
         ),
-        Web3RPCError("Out of gas"),
-        ContractLogicError("out of gas", data=None),
+        RpcResponseError("Out of gas", -32000),
         HexBytes(b"\x01" * 5),
         HexBytes(b"\xff" * 32),
         HexBytes(encode(["uint64"], [123]) + b"\x00" * 32),
@@ -556,7 +563,6 @@ def test_the_precompile_probe_reads_the_l1_block_number_under_the_read_gas(
         "reverted",
         "out-of-gas",
         "out-of-gas-capitalized",
-        "out-of-gas-as-a-revert",
         "short",
         "not-a-uint64",
         "trailing-bytes",
@@ -574,21 +580,15 @@ def test_a_precompile_revert_is_critical_when_the_probe_gets_no_answer(
 @pytest.mark.parametrize(
     ("probe", "error"),
     [
-        (Web3RPCError("rate limited, https://rpc.example/?key=secret"), "Web3RPCError"),
-        (ContractLogicError("rate limited", data=None), "Web3RPCError"),
+        (
+            RpcResponseError("rate limited, https://rpc.example/?key=secret", -32000),
+            "RpcResponseError",
+        ),
         (requests.ConnectionError("connection reset"), "ConnectionError"),
-        (ProviderConnectionError("provider down"), "ProviderConnectionError"),
-        (BadResponseFormat("not JSON-RPC"), "BadResponseFormat"),
+        (MalformedRpcResponseError("not JSON-RPC"), "MalformedRpcResponseError"),
         (OSError("socket closed"), "OSError"),
     ],
-    ids=[
-        "rpc-error",
-        "refusal-as-a-revert",
-        "transport",
-        "provider",
-        "bad-response",
-        "os-error",
-    ],
+    ids=["rpc-error", "transport", "bad-response", "os-error"],
 )
 def test_a_precompile_revert_is_critical_when_the_probe_cannot_run(
     monkeypatch, probe, error
@@ -606,7 +606,7 @@ def test_a_precompile_revert_is_critical_when_the_probe_cannot_run(
 def test_a_hypercore_precompile_revert_off_hyperevm_is_critical(monkeypatch):
     ctx = _ctx(chain_id=BASE)
     result = _failed_run(monkeypatch, _PRECOMPILE_REVERT, ctx=ctx)
-    ctx.web3.eth.call.assert_not_called()
+    ctx.rpc.call.assert_not_called()
     assert _checks(result) == [("simulation_failed", "critical")]
     assert _PRECOMPILE_REVERT_REASON in result.findings[0].message
     assert result.verdict == "critical"
@@ -637,7 +637,7 @@ def test_a_precompile_revert_of_a_read_alone_leaves_total_assets_unreadable(
         CORE_USER_EXISTS_PRECOMPILE,
         label="totalAssets after",
     )
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: True)
+    monkeypatch.setattr(preflight_module, "simulate_v1_probe_error", lambda rpc: None)
     monkeypatch.setattr(preflight_module, "VaultSimulator", _FakeSimulator)
     monkeypatch.setattr(_FakeSimulator, "values", [Amount(100), None])
     monkeypatch.setattr(
@@ -648,7 +648,7 @@ def test_a_precompile_revert_of_a_read_alone_leaves_total_assets_unreadable(
     ctx = _ctx(chain_id=HYPEREVM_CHAIN_ID)
     result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
     assert _checks(result) == [("total_assets_unreadable", "warning")]
-    ctx.web3.eth.call.assert_not_called()
+    ctx.rpc.call.assert_not_called()
 
 
 def test_another_custom_error_stays_a_critical_failure(monkeypatch):
@@ -660,13 +660,84 @@ def test_another_custom_error_stays_a_critical_failure(monkeypatch):
 
 
 def test_no_simulate_v1_is_a_warning_not_a_failure(monkeypatch):
-    monkeypatch.setattr(preflight_module, "is_simulate_v1_supported", lambda w3: False)
-    result = preflight_execute(_ctx(), VAULT, [_supply()], sender=SENDER)
+    ctx = _ctx()
+    ctx.rpc.request.side_effect = RpcMethodUnavailableError("no such method", -32601)
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
     assert result.simulation is None
     assert [(f.check, f.severity) for f in result.findings] == [
         ("simulation_unavailable", "warning")
     ]
     assert result.verdict == "warning"
+
+
+_KEYED_URL = "https://rpc.example/?key=secret"
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (
+            RpcMethodUnavailableError(f"no such method {_KEYED_URL}", -32601),
+            "the provider does not support eth_simulateV1",
+        ),
+        (
+            RpcResponseError(f"rate limited {_KEYED_URL}", -32005),
+            "probe failed (RpcResponseError, code -32005)",
+        ),
+        (
+            RpcTimeoutError(f"request timed out {_KEYED_URL}", -32603),
+            "probe failed (RpcTimeoutError, code -32603)",
+        ),
+        (
+            MalformedRpcResponseError(f"not JSON {_KEYED_URL}"),
+            "probe failed (MalformedRpcResponseError)",
+        ),
+    ],
+    ids=["method-not-found", "rate-limit", "timeout", "malformed"],
+)
+def test_the_unavailable_simulation_claims_only_what_the_node_said(error, said):
+    ctx = _ctx()
+    ctx.rpc.request.side_effect = error
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+
+    assert result.simulation is None
+    assert _checks(result) == [("simulation_unavailable", "warning")]
+    (finding,) = result.findings
+    assert said in finding.message
+    assert "the batch was not run" in finding.message
+    assert ("does not support" in finding.message) == (
+        error.__class__ is RpcMethodUnavailableError
+    )
+    assert "secret" not in finding.message
+
+
+def _simulated(return_data: bytes) -> dict[str, str]:
+    return {"status": "0x1", "gasUsed": "0x1", "returnData": "0x" + return_data.hex()}
+
+
+_TOTAL = encode(["uint256"], [1000])
+
+
+@pytest.mark.parametrize("bad", [b"", b"\x01" * 5], ids=["empty", "undecodable"])
+@pytest.mark.parametrize("broken", ["before", "after", "both"])
+def test_a_successful_total_assets_read_without_a_value_is_a_warning(broken, bad):
+    before = bad if broken != "after" else _TOTAL
+    after = bad if broken != "before" else _TOTAL
+    ctx = _ctx()
+    calls = [_simulated(before), _simulated(b""), _simulated(after)]
+    ctx.rpc.request.side_effect = [[], [{"calls": calls}]]
+
+    result = preflight_execute(ctx, VAULT, [_supply()], sender=SENDER)
+
+    assert _checks(result) == [("total_assets_unreadable", "warning")]
+    assert result.simulation is not None
+    assert result.simulation.success
+    assert result.simulation.total_assets_before == (
+        1000 if broken == "after" else None
+    )
+    assert result.simulation.total_assets_after == (
+        1000 if broken == "before" else None
+    )
 
 
 @pytest.mark.parametrize("empty", [list, lambda: iter([])], ids=["list", "iterator"])

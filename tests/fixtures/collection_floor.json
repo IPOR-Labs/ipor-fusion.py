@@ -273,12 +273,13 @@
     ]
   },
   "tests/test_sdk_layering.py": {
-    "min_items": 24,
+    "min_items": 30,
     "functions": [
       "test_core_imports_neither_fuses_nor_crosschain",
       "test_core_modules_import_without_the_cli_layer",
       "test_mcp_server_loads_only_the_cli_config",
-      "test_web3_is_only_the_transport"
+      "test_the_sdk_does_not_import_web3",
+      "test_the_web3_check_sees_every_form_of_import"
     ]
   },
   "tests/test_solidity_mirrors.py": {
@@ -357,6 +358,16 @@
       "test_cli_json_matches_golden",
       "test_fetched_document_matches_golden",
       "test_mcp_vault_info_matches_golden"
+    ]
+  },
+  "tests/test_workflow_pins.py": {
+    "min_items": 40,
+    "functions": [
+      "test_a_sha_pin_with_its_tag_passes",
+      "test_a_tag_pin_or_a_missing_tag_comment_fails",
+      "test_discovery_reads_both_extensions_and_composite_actions",
+      "test_every_action_is_pinned_by_sha_with_its_tag",
+      "test_the_workflows_are_found"
     ]
   }
 }

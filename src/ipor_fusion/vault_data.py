@@ -17,14 +17,12 @@ from typing import TypeVar
 
 from eth_typing import ChecksumAddress, HexAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.exceptions import ContractLogicError, TimeExhausted, Web3RPCError
-from web3.types import Timestamp
 
 from ipor_fusion.cache import CacheKey, cache_get, cache_key, cache_put
 from ipor_fusion.chains import ensure_supported_chain
 from ipor_fusion.core.access import AccessManager, RoleAccount, role_account_sort_key
 from ipor_fusion.core.context import Web3Context
-from ipor_fusion.core.contract import Call
+from ipor_fusion.core.contract import MAX_DECIMALS, Call
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import BatchValue, Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware, price_oracle_middleware
@@ -56,6 +54,7 @@ from ipor_fusion.readers.unpriceable import (
     MiddlewarePricedToken,
     fetch_unpriceable_priced_tokens,
 )
+from ipor_fusion.redaction import redact_provider_urls
 from ipor_fusion.substrates import decode_substrate
 from ipor_fusion.types import (
     AccessManagerAddress,
@@ -66,6 +65,7 @@ from ipor_fusion.types import (
     MarketId,
     PlasmaVaultAddress,
     Shares,
+    Timestamp,
     parse_hex_address,
 )
 from ipor_fusion.vault_erc20 import (
@@ -93,6 +93,7 @@ from ipor_fusion.vault_positions import (
     _fetch_morpho_positions,
 )
 from ipor_fusion.vault_reads import (
+    _READ_ERRORS,
     _ROLE_SCAN_ERRORS,
     _reported_call,
     _safe_call,
@@ -214,7 +215,7 @@ class VaultData:
     # "unpriceable_priced_tokens", or "unpriceable_priced_tokens: <what>" for one
     # substrate the check could not cover) and optional data the node did not
     # answer, so its None is not "absent" ("stored_markets_total", "fee_manager",
-    # "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
+    # "withdraw_manager", "aave_positions: market <id>") or its 0 is not a zero ("withdraw_window",
     # "shares_to_release", "last_release_funds_timestamp"); validation warns on each.
     failed_reads: list[str] = field(default_factory=list)
     # totalAssetsInMarket of every balance-fuse market, once per market, in
@@ -277,7 +278,7 @@ def resolve_token_symbol(ctx: Web3Context, address: HexAddress) -> str:
         return cached
 
     checksum = to_checksum_address(address)
-    code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
+    code = ctx.rpc.get_code(checksum, block=ctx.default_block)
     if not code:
         return _NO_CONTRACT
 
@@ -302,16 +303,24 @@ def _cached_int(cached: dict[CacheKey, str], key: CacheKey) -> int | None:
         return None
 
 
+def _cached_decimals(cached: dict[CacheKey, str], key: CacheKey) -> Decimals | None:
+    """A cached ``decimals``; one no uint8 holds is a miss."""
+    value = _cached_int(cached, key)
+    if value is None or value > MAX_DECIMALS:
+        return None
+    return Decimals(value)
+
+
 def resolve_token_decimals(ctx: Web3Context, address: HexAddress) -> Decimals | None:
     """ERC-20 decimals on ``ctx``'s chain, cached in ``ctx.cache``; ``None``
     (not cached) when ``address`` has no code at the context's block or does
     not answer."""
     key = cache_key(ctx.chain_id, address, "decimals")
-    if (cached := _cached_int(cache_get(ctx.cache, [key]), key)) is not None:
-        return Decimals(cached)
+    if (cached := _cached_decimals(cache_get(ctx.cache, [key]), key)) is not None:
+        return cached
 
     checksum = to_checksum_address(address)
-    code = ctx.web3.eth.get_code(checksum, block_identifier=ctx.default_block)
+    code = ctx.rpc.get_code(checksum, block=ctx.default_block)
     if not code:
         return None
 
@@ -329,7 +338,7 @@ def _latest_head(ctx: Web3Context) -> tuple[int, Timestamp]:
     Reading the head number first and the block by number second can reach a
     node behind a load balancer that has not seen that block yet.
     """
-    head = ctx.web3.eth.get_block("latest")
+    head = ctx.rpc.get_block("latest")
     return head["number"], head["timestamp"]
 
 
@@ -338,7 +347,7 @@ def _block_timestamp(
 ) -> Timestamp:
     if known is not None:
         return known
-    return ctx.web3.eth.get_block(block)["timestamp"]
+    return ctx.rpc.get_block(block)["timestamp"]
 
 
 def _resolve_price_oracle(
@@ -645,7 +654,7 @@ def _pinned_default_block(ctx: Web3Context) -> int | None:
         return default
     if default in ("latest", "pending"):
         return None
-    return ctx.web3.eth.get_block(default)["number"]
+    return ctx.rpc.get_block(default)["number"]
 
 
 def fetch_vault_data(
@@ -928,9 +937,9 @@ def _token_metadata(
         a: cached[k] for a, k in symbol_keys.items() if cached.get(k)
     }
     decimals: dict[HexAddress, Decimals | None] = {
-        a: Decimals(value)
+        a: value
         for a, k in decimals_keys.items()
-        if (value := _cached_int(cached, k)) is not None
+        if (value := _cached_decimals(cached, k)) is not None
     }
     missing_symbols = sorted((breakdown | substrate_addresses) - symbols.keys())
     missing_decimals = sorted(breakdown - decimals.keys())
@@ -982,13 +991,11 @@ def _fetch_hypercore_state(
     try:
         state = read_hypercore_vault_state(ctx, vault_addr, fuse)
     except (
-        ContractLogicError,
-        Web3RPCError,
-        TimeExhausted,
+        *_READ_ERRORS,
         ValueError,
         EmptyCallResultError,
     ) as exc:
-        _logger.debug("HyperCore state unavailable: %s", exc)
+        _logger.debug("HyperCore state unavailable: %s", redact_provider_urls(str(exc)))
         return None, [f"{_HYPERCORE}: {type(exc).__name__}"]
     failed = []
     if state.balance_fuse_value_wad is None:
@@ -1028,9 +1035,11 @@ def fetch_deployment_info(
         return None, None, error
 
     try:
-        tx = ctx.web3.eth.get_transaction(tx_hash)
-        block_number: int = tx["blockNumber"]
-        timestamp: Timestamp = ctx.web3.eth.get_block(block_number)["timestamp"]
+        tx = ctx.rpc.get_transaction(tx_hash)
+        block_number = tx["blockNumber"]
+        if block_number is None:  # reported by the explorer, pending on the node
+            return None, None, "rpc-fetch-failed"
+        timestamp = ctx.rpc.get_block(block_number)["timestamp"]
     except Exception:
         return None, None, "rpc-fetch-failed"
     cache_put(ctx.cache, {block_key: str(block_number), time_key: str(timestamp)})

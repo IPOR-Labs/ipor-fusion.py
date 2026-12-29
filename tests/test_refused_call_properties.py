@@ -4,16 +4,14 @@ it says so (in its text, its code or by carrying revert data), whatever else its
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
+from _wire import URL, answering, error
 from eth_utils import to_checksum_address
 from hypothesis import example, given
 from hypothesis import strategies as st
-from web3 import HTTPProvider, Web3
-from web3.exceptions import ContractLogicError, Web3RPCError
 
-from ipor_fusion import ChainId, Web3Context
+from ipor_fusion import ChainId, RpcClient, Web3Context
+from ipor_fusion.errors import ContractRevertError, RpcResponseError
 
 ADDRESS = to_checksum_address("0x" + "11" * 20)
 
@@ -32,7 +30,7 @@ _JUNK_DATA = st.one_of(
         _TEXT, st.one_of(st.none(), st.integers(), st.booleans(), _WORDS), max_size=3
     ),
 )
-# 3 is the code kept for reverts; -32601 and the rest get web3's own classes.
+# 3 is the code kept for reverts.
 _CODES = st.integers(-33_000, -1)
 _SELECTORS = st.binary(min_size=4, max_size=4).filter(
     # Panic and OffchainLookup decode their arguments.
@@ -40,18 +38,10 @@ _SELECTORS = st.binary(min_size=4, max_size=4).filter(
 )
 
 
-def _call_answered(error: dict[str, object]) -> None:
-    """An ``eth_call`` the node answers with ``error``, through web3's own
-    formatters."""
-
-    def make_request(
-        _provider: HTTPProvider, method: str, _params: object
-    ) -> dict[str, object]:
-        outcome = {"result": "0x1"} if method == "eth_chainId" else {"error": error}
-        return {"jsonrpc": "2.0", "id": 1, **outcome}
-
-    with patch.object(HTTPProvider, "make_request", make_request):
-        ctx = Web3Context(Web3(HTTPProvider("http://node.invalid")), ChainId(1))
+def _call_answered(answer: dict[str, object]) -> None:
+    """An ``eth_call`` the node answers with the error ``answer``."""
+    with answering(error(answer)):
+        ctx = Web3Context(RpcClient(URL), ChainId(1))
         ctx.call(ADDRESS, b"\x01\x02\x03\x04")
 
 
@@ -62,9 +52,9 @@ def _call_answered(error: dict[str, object]) -> None:
 def test_an_error_that_names_no_revert_is_a_refusal(
     code: int, message: str, data: object
 ) -> None:
-    with pytest.raises(Web3RPCError) as info:
+    with pytest.raises(RpcResponseError) as info:
         _call_answered({"code": code, "message": message, "data": data})
-    assert info.value.message == message or isinstance(data, str)
+    assert info.value.message == message
 
 
 @given(_CODES, _TEXT.filter(bool), _SELECTORS, st.binary(max_size=64), st.booleans())
@@ -72,7 +62,7 @@ def test_revert_data_is_a_revert_whatever_the_message(
     code: int, message: str, selector: bytes, arguments: bytes, nested: bool
 ) -> None:
     data = "0x" + (selector + arguments).hex()
-    with pytest.raises(ContractLogicError):
+    with pytest.raises(ContractRevertError):
         _call_answered(
             {
                 "code": code,
@@ -87,5 +77,5 @@ def test_a_message_that_names_a_revert_is_one(
     code: int, before: str, after: str, data: object
 ) -> None:
     message = f"{before}execution reverted{after}"
-    with pytest.raises(ContractLogicError):
+    with pytest.raises(ContractRevertError):
         _call_answered({"code": code, "message": message, "data": data})

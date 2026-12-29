@@ -8,12 +8,13 @@ from eth_abi import decode
 from eth_abi.exceptions import DecodingError
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
-from web3.types import BlockIdentifier, TxParams, TxReceipt
 
 from ipor_fusion.abi_encoding import encode
 from ipor_fusion.abi_signature import split_param_types
 from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.rpc_types import BlockId, RpcReceipt, TransactionParams
 from ipor_fusion.errors import EmptyCallResultError
+from ipor_fusion.types import Decimals
 
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
@@ -34,6 +35,22 @@ class _AbiDecodeFailure(DecodingError):
     """The cause `Call.decode` chains a ``decode_error`` translation from, so an
     optional batch read can tell an undecodable answer (``None``) apart from any
     other error a decoder raises."""
+
+
+MAX_DECIMALS = 255  # ERC-20 decimals() is a uint8
+
+
+class _DecimalsOutOfRange(DecodingError, ValueError):
+    """A ``decimals`` word past `MAX_DECIMALS`: an undecodable answer to an
+    optional batch read, and the `ValueError` a malformed token raises."""
+
+
+def decode_decimals(value: int) -> Decimals:
+    """Decoder of every ``decimals`` read from a uint256 word. Amounts are
+    scaled by ``10**decimals`` exactly, which never finishes for a huge word."""
+    if value > MAX_DECIMALS:
+        raise _DecimalsOutOfRange(f"decimals = {value}, more than a uint8 holds")
+    return Decimals(value)
 
 
 # No ``slots=True``: on early 3.11 and 3.12 patch releases (3.11.1, 3.12.0 and
@@ -58,7 +75,7 @@ class Call(Generic[T_co]):
     Example — read, send, and simulate share the same builder:
 
         balance = usdc.balance_of(addr).call(ctx)       # eth_call → Amount
-        usdc.transfer(addr, amount).send(ctx)           # tx → TxReceipt
+        usdc.transfer(addr, amount).send(ctx)           # tx → RpcReceipt
         after = sim.observe(usdc.balance_of(vault))      # eth_simulateV1
         sim.add_call(usdc.approve(spender, amount), from_=user)
 
@@ -105,7 +122,7 @@ class Call(Generic[T_co]):
             decode_error=self.decode_error,
         )
 
-    def call(self, ctx: Web3Context, *, block: BlockIdentifier | None = None) -> T_co:
+    def call(self, ctx: Web3Context, *, block: BlockId | None = None) -> T_co:
         """Execute as `eth_call` on ``ctx`` at ``block`` (the context's default
         block when ``None``); decode and convert per `output_types`/`decoder`."""
         if not self.output_types:
@@ -147,7 +164,7 @@ class Call(Generic[T_co]):
             return self.decoder(single)
         return cast(T_co, single)
 
-    def send(self, ctx: Web3Context, *, nonce: int | None = None) -> TxReceipt:
+    def send(self, ctx: Web3Context, *, nonce: int | None = None) -> RpcReceipt:
         """Submit as a transaction via ``ctx``'s signer; ``nonce`` as in
         `Web3Context.build_transaction`."""
         return ctx.send(self.to, self.data, nonce=nonce)
@@ -156,17 +173,15 @@ class Call(Generic[T_co]):
         self,
         ctx: Web3Context,
         *,
-        block: BlockIdentifier = "latest",
+        block: BlockId = "latest",
         nonce: int | None = None,
-    ) -> TxParams:
+    ) -> TransactionParams:
         """Build the transaction dict for this Call without signing or sending —
         mirrors `.send(ctx)`, delegating to `Web3Context.build_transaction`.
         Returns the dict a signer would submit; needs a signer address, no key."""
         return ctx.build_transaction(self.to, self.data, block=block, nonce=nonce)
 
-    def estimate_gas(
-        self, ctx: Web3Context, *, block: BlockIdentifier = "latest"
-    ) -> int:
+    def estimate_gas(self, ctx: Web3Context, *, block: BlockId = "latest") -> int:
         """Estimate gas for this Call without signing or sending — mirrors
         `.send(ctx)`, delegating to `Web3Context.estimate_gas`. A would-revert
         Call raises the underlying revert."""

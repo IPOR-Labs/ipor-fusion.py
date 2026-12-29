@@ -1,7 +1,4 @@
-"""The SDK's own JSON-RPC client: exactly the methods the SDK calls, over HTTP.
-
-Not used by `Web3Context` yet, which still reads through web3.
-"""
+"""The SDK's own JSON-RPC client: exactly the methods the SDK calls, over HTTP."""
 
 from __future__ import annotations
 
@@ -14,7 +11,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import cast
 
 import requests
-from eth_typing import ChecksumAddress
+from eth_typing import BlockNumber, ChecksumAddress
 from eth_utils import encode_hex
 from hexbytes import HexBytes
 
@@ -34,7 +31,7 @@ from ipor_fusion.errors import (
     RpcResponseError,
     TransactionNotFoundError,
 )
-from ipor_fusion.types import TxHash
+from ipor_fusion.types import ChainId, Nonce, TxHash, Wei
 
 DEFAULT_TIMEOUT_S = 30.0
 
@@ -73,6 +70,10 @@ class RpcClient:
     came, and an `RpcError` when the node answered. ``slots`` is entered around
     every request, retries included: a semaphore there bounds the requests in
     flight.
+
+    Every method goes through `request`: a subclass that overrides it changes
+    the transport (other headers, a cache, a recorded chain) and keeps the
+    decoding.
     """
 
     def __init__(
@@ -147,14 +148,14 @@ class RpcClient:
 
     # ── Chain ───────────────────────────────────────────────────────────
 
-    def chain_id(self) -> int:
-        return codec.decode_quantity(self.request("eth_chainId", []))
+    def chain_id(self) -> ChainId:
+        return ChainId(codec.decode_quantity(self.request("eth_chainId", [])))
 
-    def block_number(self) -> int:
-        return codec.decode_quantity(self.request("eth_blockNumber", []))
+    def block_number(self) -> BlockNumber:
+        return BlockNumber(codec.decode_quantity(self.request("eth_blockNumber", [])))
 
-    def gas_price(self) -> int:
-        return codec.decode_quantity(self.request("eth_gasPrice", []))
+    def gas_price(self) -> Wei:
+        return Wei(codec.decode_quantity(self.request("eth_gasPrice", [])))
 
     def get_block(self, block: BlockId) -> RpcBlock:
         """The block with its transactions' hashes, or `BlockNotFoundError`."""
@@ -195,9 +196,10 @@ class RpcClient:
         params = [address, codec.encode_quantity(slot), codec.encode_block(block)]
         return codec.decode_bytes(self.request("eth_getStorageAt", params))
 
-    def get_transaction_count(self, address: ChecksumAddress, block: BlockId) -> int:
+    def get_transaction_count(self, address: ChecksumAddress, block: BlockId) -> Nonce:
         params = [address, codec.encode_block(block)]
-        return codec.decode_quantity(self.request("eth_getTransactionCount", params))
+        count = self.request("eth_getTransactionCount", params)
+        return Nonce(codec.decode_quantity(count))
 
     # ── Transactions ────────────────────────────────────────────────────
 

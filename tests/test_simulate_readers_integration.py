@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from addresses import ARBITRUM_COMPOUND_V3_C_USDC, ETHEREUM_USDC
 from eth_utils import to_checksum_address
-from web3 import Web3
 
 from ipor_fusion import Web3Context
+from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.readers import (
     AaveV3Reader,
     CompoundV3Reader,
@@ -43,8 +43,8 @@ ETHEREUM_AAVE_VAULT = to_checksum_address("0x1fdf5dc3F915Cb40E0AD5690DE51E3cB464
 ZERO = to_checksum_address("0x" + "00" * 20)
 
 
-def _ctx(web3: Web3, block: int) -> Web3Context:
-    return Web3Context(web3=web3, chain_id=ChainId(web3.eth.chain_id)).at_block(block)
+def _ctx(rpc: RpcClient, block: int) -> Web3Context:
+    return Web3Context(rpc=rpc, chain_id=ChainId(rpc.chain_id())).at_block(block)
 
 
 # ── Ethereum ───────────────────────────────────────────────────────────
@@ -53,15 +53,15 @@ def _ctx(web3: Web3, block: int) -> Web3Context:
 class TestMorphoReaderIntegration:
     BLOCK = 22066578
 
-    def test_market_returns_nonzero_supply(self, web3_eth):
-        ctx = _ctx(web3_eth, self.BLOCK)
+    def test_market_returns_nonzero_supply(self, rpc_eth):
+        ctx = _ctx(rpc_eth, self.BLOCK)
         reader = MorphoReader(ETHEREUM_MORPHO_BLUE)
         market = reader.market(MORPHO_USDC_MARKET_ID).call(ctx)
         assert market.total_supply_assets > 0
         assert market.total_supply_shares > 0
 
-    def test_market_params_returns_valid_addresses(self, web3_eth):
-        ctx = _ctx(web3_eth, self.BLOCK)
+    def test_market_params_returns_valid_addresses(self, rpc_eth):
+        ctx = _ctx(rpc_eth, self.BLOCK)
         reader = MorphoReader(ETHEREUM_MORPHO_BLUE)
         params = reader.market_params(MORPHO_USDC_MARKET_ID).call(ctx)
         assert params.loan_token == ETHEREUM_USDC
@@ -70,8 +70,8 @@ class TestMorphoReaderIntegration:
         assert params.oracle != ZERO
         assert params.irm != ZERO
 
-    def test_position_returns_valid_dataclass(self, web3_eth):
-        ctx = _ctx(web3_eth, self.BLOCK)
+    def test_position_returns_valid_dataclass(self, rpc_eth):
+        ctx = _ctx(rpc_eth, self.BLOCK)
         reader = MorphoReader(ETHEREUM_MORPHO_BLUE)
         position = reader.position(MORPHO_USDC_MARKET_ID, ETHEREUM_MORPHO_VAULT).call(
             ctx
@@ -84,8 +84,8 @@ class TestMorphoReaderIntegration:
 class TestAaveV3ReaderIntegration:
     BLOCK = 22616438
 
-    def test_get_user_account_data(self, web3_eth):
-        ctx = _ctx(web3_eth, self.BLOCK)
+    def test_get_user_account_data(self, rpc_eth):
+        ctx = _ctx(rpc_eth, self.BLOCK)
         reader = AaveV3Reader(ETHEREUM_AAVE_V3_POOL)
         data = reader.get_user_account_data(ETHEREUM_AAVE_VAULT).call(ctx)
         assert data.health_factor > 0
@@ -99,14 +99,14 @@ class TestAaveV3ReaderIntegration:
 class TestCompoundV3ReaderIntegration:
     BLOCK = 250690377
 
-    def test_balance_of_comet(self, web3_arb):
-        ctx = _ctx(web3_arb, self.BLOCK)
+    def test_balance_of_comet(self, rpc_arb):
+        ctx = _ctx(rpc_arb, self.BLOCK)
         reader = CompoundV3Reader(ARBITRUM_COMPOUND_V3_C_USDC)
         balance = reader.balance_of(ARBITRUM_COMPOUND_V3_C_USDC).call(ctx)
         assert balance >= 0
 
-    def test_borrow_balance_of(self, web3_arb):
-        ctx = _ctx(web3_arb, self.BLOCK)
+    def test_borrow_balance_of(self, rpc_arb):
+        ctx = _ctx(rpc_arb, self.BLOCK)
         reader = CompoundV3Reader(ARBITRUM_COMPOUND_V3_C_USDC)
         borrow = reader.borrow_balance_of(ARBITRUM_COMPOUND_V3_C_USDC).call(ctx)
         assert borrow >= 0
@@ -115,8 +115,8 @@ class TestCompoundV3ReaderIntegration:
 class TestUniswapV3ReaderIntegration:
     BLOCK = 254084008
 
-    def test_positions_reads_existing_position(self, web3_arb):
-        ctx = _ctx(web3_arb, self.BLOCK)
+    def test_positions_reads_existing_position(self, rpc_arb):
+        ctx = _ctx(rpc_arb, self.BLOCK)
         reader = UniswapV3Reader(ARBITRUM_UNISWAP_V3_POSITION_MANAGER)
         position = reader.positions(1).call(ctx)
         assert position.token0 != ZERO
@@ -127,8 +127,8 @@ class TestUniswapV3ReaderIntegration:
 class TestRamsesV2ReaderIntegration:
     BLOCK = 261946538
 
-    def test_positions_reads_existing_position(self, web3_arb):
-        ctx = _ctx(web3_arb, self.BLOCK)
+    def test_positions_reads_existing_position(self, rpc_arb):
+        ctx = _ctx(rpc_arb, self.BLOCK)
         reader = RamsesV2Reader(ARBITRUM_RAMSES_V2_POSITION_MANAGER)
         position = reader.positions(1).call(ctx)
         assert position.token0 != ZERO
