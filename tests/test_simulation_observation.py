@@ -209,6 +209,70 @@ def test_a_malformed_result_shape_raises_a_run_error(result):
         sim.run()
 
 
+@pytest.mark.parametrize(
+    ("shape", "fault"),
+    [
+        ([2, 1], None),
+        # A node returns an empty block for each number the blocks skip.
+        ([0, 2, 0, 0, 1, 0], None),
+        ([1, 2], r"blocks of \[1, 2\] call results for queued blocks of \[2, 1\]"),
+        ([3], r"blocks of \[3\] call results for queued blocks of \[2, 1\]"),
+        ([1, 1, 1], r"blocks of \[1, 1, 1\] call results"),
+        ([2], "2 call results for 3 queued calls"),
+        ([2, 2], "4 call results for 3 queued calls"),
+    ],
+)
+def test_the_results_must_come_in_the_blocks_that_were_sent(shape, fault):
+    """The right total over the wrong blocks would give calls each other's results."""
+    sim, rpc = _simulator()
+    first, second = sim.observe(_read()), sim.observe(_read())
+    sim.next_block()
+    # Without calls it is not sent, so no result stands for it.
+    sim.next_block()
+    third = sim.observe(_read())
+    values = iter(range(1, 10))
+    rpc.request.return_value = [
+        {"calls": [_ok(next(values)) for _ in range(calls)]} for calls in shape
+    ]
+
+    if fault is None:
+        sim.run()
+        assert [o.value for o in (first, second, third)] == ["#1", "#2", "#3"]
+        return
+    with pytest.raises(SimulationRunError, match=fault):
+        sim.run()
+    _assert_unresolved(first, second, third)
+
+
+def test_a_call_queued_while_the_request_is_built_resolves_nothing():
+    """An override provider runs inside `run`; what it queues has no result."""
+    sim, _ = _simulator(_ok(1), _ok(2))
+    late: list[SimulationObservation[str]] = []
+
+    def provider(_block: int) -> dict:
+        late.append(sim.observe(_read()))
+        return {}
+
+    first = sim.observe(_read())
+    sim.with_state_override_provider(provider)
+
+    with pytest.raises(SimulationRunError, match="2 call results for 1 queued calls"):
+        sim.run()
+    _assert_unresolved(first, *late)
+
+
+def test_the_data_of_an_error_is_not_what_a_successful_read_returned():
+    error = {"code": 3, "message": "odd", "data": _ok(7)["returnData"]}
+    sim, _ = _simulator({"status": "0x1", "returnData": "0x", "error": error})
+    observation = sim.observe(_read())
+    result = sim.run()
+
+    assert result.calls[0].return_data == b""
+    assert result.calls[0].error is None
+    with pytest.raises(EmptyCallResultError):
+        _ = observation.value
+
+
 def test_a_run_after_a_failed_run_resolves_again():
     sim, rpc, first, second = _resolved_pair()
     rpc.request.side_effect = RpcResponseError("header not found", -32000)

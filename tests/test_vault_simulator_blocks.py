@@ -13,7 +13,13 @@ from _simulate import SimulateNode, ok_result
 from eth_abi import encode
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address, to_hex
 
-from ipor_fusion import FuseAction, SimulationRunError, VaultSimulator
+from ipor_fusion import (
+    BalanceSlotNotFoundError,
+    FuseAction,
+    SimulationRunError,
+    VaultSimulator,
+    erc20_balance_slot,
+)
 from ipor_fusion.core.contract import Call
 from ipor_fusion.errors import RpcMethodUnavailableError
 
@@ -371,8 +377,6 @@ def test_same_block_state_replaces_an_earlier_state_diff():
 
 
 def test_erc20_balance_slot_batches_every_candidate_in_one_request():
-    from ipor_fusion import BalanceSlotNotFoundError, erc20_balance_slot
-
     node = FiatTokenNode(BASELINE)
     assert erc20_balance_slot(node, TOKEN, block=100) == 9
     assert len(node.payloads) == 1
@@ -640,3 +644,67 @@ def test_a_block_override_must_be_an_int_or_a_string():
     sim, _ = _simulator()
     with pytest.raises(TypeError, match="block override gasLimit"):
         sim.with_block_override(gasLimit=1.5)
+
+
+_ACCOUNT = "0x" + "ab" * 20
+_CHECKSUM = to_checksum_address(_ACCOUNT)
+_SPELLINGS = [_ACCOUNT, _CHECKSUM, "0x" + "AB" * 20]
+
+
+@pytest.mark.parametrize("spelling", _SPELLINGS)
+def test_the_blocks_own_override_wins_over_any_spelling_of_a_provider(spelling):
+    sim, node = _simulator()
+    sim.with_state_override(_CHECKSUM, balance=hex(1))
+    sim.with_state_override_provider(
+        lambda n: {spelling: {"balance": hex(2), "nonce": hex(3)}}
+    )
+    sim.observe(_read())
+    sim.run()
+    (entry,) = _sent_blocks(node)
+    assert entry["stateOverrides"] == {_CHECKSUM: {"balance": hex(1), "nonce": hex(3)}}
+
+
+def test_two_spellings_from_a_provider_compose_like_two_overrides():
+    """In the provider's order, as `with_state_override` called twice would."""
+    sim, node = _simulator()
+    sim.with_state_override_provider(
+        lambda n: {
+            _ACCOUNT: {
+                "balance": hex(1),
+                "nonce": hex(1),
+                "stateDiff": {STORAGE_A: VALUE_A},
+            },
+            _CHECKSUM: {"balance": hex(2), "stateDiff": {STORAGE_B: VALUE_B}},
+        }
+    )
+    sim.observe(_read())
+    sim.run()
+    (entry,) = _sent_blocks(node)
+    assert entry["stateOverrides"] == {
+        _CHECKSUM: {
+            "balance": hex(2),
+            "nonce": hex(1),
+            "stateDiff": {STORAGE_A: VALUE_A, STORAGE_B: VALUE_B},
+        }
+    }
+
+
+class _EmptyAnswers(SimulateNode):
+    """Candidates before ``answering`` return no data; that one reflects the
+    override. With none, the token has no code."""
+
+    def __init__(self, answering: int | None = None) -> None:
+        super().__init__(BASELINE)
+        self._answering = answering
+
+    def answer(self, index, block, call):
+        return ok_result(0x1234_5678_9ABC if index == self._answering else None)
+
+
+def test_erc20_balance_slot_of_a_token_without_code_is_not_found():
+    with pytest.raises(BalanceSlotNotFoundError, match="no balances mapping slot"):
+        erc20_balance_slot(_EmptyAnswers(), TOKEN, block=100)
+
+
+def test_an_empty_answer_of_one_candidate_means_only_not_that_slot():
+    assert erc20_balance_slot(_EmptyAnswers(answering=3), TOKEN, block=100) == 3

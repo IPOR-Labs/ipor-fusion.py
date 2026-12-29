@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import get_args, get_type_hints
 
 import pytest
 from _event_args import assert_event_class_mirrors_spec
@@ -20,6 +21,7 @@ from ipor_fusion.hypercore import (
     HyperCoreActionEnqueuedEvent,
     HyperCoreDepositFuseEnterEvent,
     HyperCoreEvent,
+    HyperCoreEventArgs,
     decode_hypercore_event,
     find_hypercore_events,
     hypercore_event_name,
@@ -248,3 +250,11 @@ def test_a_registered_topic_needs_its_0x_prefix():
 
 def test_every_spec_has_an_event_class():
     assert set(HYPERCORE_EVENT_CLASSES) == {spec.name for spec in HYPERCORE_EVENT_SPECS}
+
+
+def test_the_args_alias_lists_every_event_class_args_type():
+    used = {
+        get_type_hints(event_class)["args"]
+        for event_class in HYPERCORE_EVENT_CLASSES.values()
+    }
+    assert set(get_args(HyperCoreEventArgs)) == used
