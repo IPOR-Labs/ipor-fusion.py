@@ -12,8 +12,9 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from test_hypercore_readers import READER, _pending_state_raw
 
-from ipor_fusion import NullCache, Web3Context
+from ipor_fusion import MULTICALL3_ADDRESS, NullCache, Web3Context
 from ipor_fusion.core.rpc_types import BlockId
+from ipor_fusion.errors import ContractRevertError
 from ipor_fusion.hypercore import (
     read_hypercore_evm_exit_ceiling,
     read_hypercore_transfer_outcome,
@@ -34,6 +35,8 @@ BY_HASH = 700
 
 
 def _handler(to: str, data: bytes) -> bytes:
+    if to == MULTICALL3_ADDRESS:  # the block read: this node does not say
+        raise ContractRevertError("not implemented")
     if to == CORE_USER_EXISTS_PRECOMPILE:
         return encode(["bool"], [True])
     if to == SPOT_BALANCE_PRECOMPILE:

@@ -93,6 +93,8 @@ class WitnessLog:
         self._measure: Literal["number", "timestamp"] = measure
         self._requested = requested
         self._answers: list[int | None] = []
+        # The log of the wider read these batches belong to, if any.
+        self.parent: WitnessLog | None = None
 
     @property
     def calldata(self) -> bytes:
@@ -102,9 +104,13 @@ class WitnessLog:
         """The sub-call's result; anything but one word says nothing."""
         word = success and len(data) == 32
         self._answers.append(int.from_bytes(data) if word else None)
+        if self.parent:
+            self.parent.record(success, data)
 
     def unanswered(self) -> None:
         self._answers.append(None)
+        if self.parent:
+            self.parent.unanswered()
 
     def report(self) -> BlockWitness:
         answered = [answer for answer in self._answers if answer is not None]
