@@ -15,7 +15,11 @@ from eth_abi.exceptions import DecodingError
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
+from ipor_fusion.core.contract import _abi_decode
+from ipor_fusion.crosschain import messages
+from ipor_fusion.crosschain.ccip import codec, events
 from ipor_fusion.crosschain.ccip.codec import (
+    _EVENT_DATA_TYPES,
     CCIP_MESSAGE_SENT_TOPIC,
     CcipMessageSent,
     MessageV1,
@@ -29,6 +33,7 @@ from ipor_fusion.crosschain.messages import (
     decode_command,
     decode_envelope,
 )
+from ipor_fusion.crosschain.stargate import layerzero
 from ipor_fusion.crosschain.stargate.layerzero import Packet, TaxiMessage
 
 REFUSALS = (ValueError, DecodingError)
@@ -53,7 +58,7 @@ _BYTES = st.one_of(
 
 # Lengths past the index range, behind offsets that are in range.
 _PACKET_SENT = _word(96) + _word(128) + _word(0) + _word(2**256 - 1) + _word(0)
-_ENVELOPE = _word(1) + _word(1) + _word(96) + _word(2**63)
+_ENVELOPE = _word(1) + _word(1) + _word(96) + _word(2**63 - 1)
 _SENT = _word(0) * 2 + _word(160) + _word(192) + _word(224) + _word(2**63) * 3
 
 
@@ -133,9 +138,7 @@ def _valid(types: list[str]) -> bytes:
 # A valid answer of every decoder whose types hold an offset or a length.
 _VALID: dict[str, bytes] = {
     "packet-log": _valid(["bytes", "bytes", "address"]),
-    "sent-log": _valid(
-        ["address", "uint256", "bytes", "(address,uint32)[]", "bytes[]"]
-    ),
+    "sent-log": _valid(_EVENT_DATA_TYPES),
     "envelope": _valid(["uint8", "uint8", "bytes"]),
     "ccip-envelope": _valid(["uint8", "uint8", "bytes"]),
     "command": _valid([COMMAND_TUPLE_TYPE]),
@@ -147,10 +150,28 @@ _VALID: dict[str, bytes] = {
 
 
 @pytest.mark.parametrize("decoder", _VALID)
+def test_a_valid_encoding_is_read_past_the_abi_stage(decoder, monkeypatch):
+    read = []
+
+    def spy(types, data):
+        read.append(_abi_decode(types, data))
+        return read[-1]
+
+    for module in (messages, codec, events, layerzero):
+        monkeypatch.setattr(module, "_abi_decode", spy)
+    # The values themselves may still be refused, by a later check.
+    try:
+        DECODERS[decoder](_VALID[decoder])
+    except ValueError:
+        pass
+    assert read
+
+
+@pytest.mark.parametrize("decoder", _VALID)
 def test_a_huge_offset_or_length_in_any_word_is_refused(decoder):
     valid = _VALID[decoder]
     for start in range(0, len(valid), 32):
-        for huge in (2**63, 2**256 - 1):
+        for huge in (2**62, 2**63 - 1, 2**256 - 1):
             data = valid[:start] + _word(huge) + valid[start + 32 :]
             try:
                 DECODERS[decoder](data)
