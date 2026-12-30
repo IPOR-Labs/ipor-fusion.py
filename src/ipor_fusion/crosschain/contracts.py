@@ -12,8 +12,10 @@ the PlasmaVault, so those are reachable only through the fuses in
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
 
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
@@ -240,8 +242,61 @@ class CrosschainDispatcher(ContractWrapper):
         )
 
 
+class CrosschainFactoryAbi(Enum):
+    """ABI revision of the deployed factory's ``createExecutor``, for both
+    transports. Factories are immutable, so the revisions coexist; pick the
+    member matching the factory address:
+
+    - ``LEGACY``: contracts release ``10f0f8e4``, no anchor band;
+    - ``ANCHOR_BAND``: release ``6f107691``, the executor configuration ends
+      with ``anchorBandBps``.
+
+    Every other function of the factory is the same in both.
+    """
+
+    LEGACY = auto()
+    ANCHOR_BAND = auto()
+
+
 class CrosschainFactory(ContractWrapper):
     """Read surface shared by both factory transports."""
+
+    def __init__(
+        self, address: ChecksumAddress, abi: CrosschainFactoryAbi | None = None
+    ):
+        """``abi`` is read by ``create_executor`` only; see
+        `CrosschainFactoryAbi`."""
+        super().__init__(address)
+        self._abi = abi
+
+    def _executor_config(
+        self,
+        struct: str,
+        values: tuple[object, ...],
+        anchor_band_bps: int | None,
+    ) -> tuple[str, tuple[object, ...]]:
+        """The configuration struct of ``createExecutor`` and its values as the
+        factory's ABI revision declares them."""
+        abi = self._abi
+        if abi is None:
+            warnings.warn(
+                f"{type(self).__name__}.create_executor without abi= selects "
+                "CrosschainFactoryAbi.LEGACY, which newer factories reject; "
+                "pass the member matching the factory address. A future major "
+                "release requires abi=.",
+                FutureWarning,
+                stacklevel=3,
+            )
+            abi = CrosschainFactoryAbi.LEGACY
+        if abi is CrosschainFactoryAbi.LEGACY:
+            if anchor_band_bps is not None:
+                raise ValueError(
+                    "a CrosschainFactoryAbi.LEGACY factory takes no anchor_band_bps"
+                )
+            return struct, values
+        if anchor_band_bps is None:
+            raise ValueError("this factory ABI requires anchor_band_bps")
+        return f"{struct[:-1]},uint256)", (*values, anchor_band_bps)
 
     def compute_executor_address(
         self, creator: ChecksumAddress, user_salt: bytes

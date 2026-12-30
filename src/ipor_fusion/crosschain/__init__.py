@@ -65,6 +65,7 @@ from ipor_fusion.crosschain.contracts import (
     CrosschainDispatcher,
     CrosschainExecutor,
     CrosschainFactory,
+    CrosschainFactoryAbi,
 )
 from ipor_fusion.crosschain.discovery import (
     LANES,
@@ -256,6 +257,7 @@ __all__ = [
     "CrosschainDispatcher",
     "CrosschainExecutor",
     "CrosschainFactory",
+    "CrosschainFactoryAbi",
     "CrosschainTransportKind",
     "DeploymentStatus",
     "EMPTY_COMMAND",

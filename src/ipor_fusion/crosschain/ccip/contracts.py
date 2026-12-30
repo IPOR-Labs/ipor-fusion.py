@@ -122,6 +122,11 @@ class SafetyConfig:
     big_change_bps: int
     min_update_interval: Period
     transfer_staleness_max: Period
+    #: ``anchorBandBps``, how far an attested balance may sit from its
+    #: accounting anchor: the constructor takes ``[big_change_bps, 50_000]``.
+    #: Required by a ``CrosschainFactoryAbi.ANCHOR_BAND`` factory, ``None`` for
+    #: a ``LEGACY`` one.
+    anchor_band_bps: int | None = None
 
     def as_tuple(
         self,
@@ -416,12 +421,15 @@ class CcipCrosschainFactory(CrosschainFactory):
     ) -> Call[ChecksumAddress]:
         """Deploy a CCIP executor bound to ``manager``. Same write/preview
         semantics as the Stargate factory's ``create_executor``."""
+        struct, config = self._executor_config(
+            _SAFETY_CONFIG_TUPLE, safety.as_tuple(), safety.anchor_band_bps
+        )
         return self._view(
-            f"createExecutor(bytes32,bytes32,address,{_SAFETY_CONFIG_TUPLE})",
+            f"createExecutor(bytes32,bytes32,address,{struct})",
             user_salt,
             asset_id,
             manager,
-            safety.as_tuple(),
+            config,
             output_types=["address"],
             decoder=_address,
         )

@@ -5,7 +5,7 @@ an executor, dispatcher, factory or crosschain fuse decodes by name
 ``TransactionError`` instead of a bare selector.
 
 The list mirrors the ``error`` declarations of the crosschain contracts at
-the contracts release ``10f0f8e4``: every error the released CCIP and Stargate
+the contracts releases ``10f0f8e4`` and ``6f107691``, both deployed: every error the released CCIP and Stargate
 executors, dispatchers, factories, crosschain fuses and NAV pre-hook can raise
 (their libraries' and the OpenZeppelin and LayerZero errors they inherit
 included), plus the shared library errors declared beside them, one entry per
@@ -144,6 +144,8 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "InsufficientAssets(uint256,uint256)",
     "InsufficientFreshFunds(uint256,uint256,uint256)",
     "InsufficientGasForCommand(uint256,uint256)",
+    "InsufficientGasForDeploymentNack(uint256)",
+    "InsufficientGasForExpiredReturn(uint256,uint256)",
     "InsufficientGasForNack(uint256)",
     "InsufficientGasForNack(uint256,uint256)",
     "InsufficientGasForVaultRead()",
@@ -151,6 +153,7 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "InsufficientShares(uint256,uint256)",
     "InsufficientTrackedIdle(uint256,uint256)",
     "InvalidAmount()",
+    "InvalidAnchorBandBps(uint256)",
     "InvalidBigChangeBps(uint256)",
     "InvalidCcipApp(address)",
     "InvalidChainRegistration(uint256,uint32)",
@@ -180,6 +183,7 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "InvalidVaultAddress(address)",
     "InvalidVersion(uint8)",
     "LzTokenUnavailable()",
+    "MarketSubstrateDuplicate(uint256,bytes32)",
     "MathOverflowedMulDiv()",
     "MinUpdateIntervalNotMet(uint256,uint256,uint256)",
     "MinUpdateIntervalNotMet(uint64,uint256,uint256)",
@@ -226,6 +230,7 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "ProposalVersionMismatch(uint64,uint64)",
     "ProposerEqualsApprover()",
     "RealignExpectedEpochZero(uint256)",
+    "RealignNewEpochZero(uint256)",
     "RealignStateMoved(uint256,uint64,uint64,uint64,uint64)",
     "ReceiptSequenceMismatch(uint64,uint64)",
     "ReceiverMustBeSelf(address)",
@@ -235,8 +240,10 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "RequestSharesUnavailable(uint256,uint256)",
     "RescueAlreadyConsumed(uint256)",
     "RescueCallFailed()",
+    "RescueCallShapeNotAllowed(address,bytes4)",
     "RescueCalldataMismatch(uint256)",
     "RescueContextCall(address)",
+    "RescueDelayTooLong(uint256,uint256)",
     "RescueExecutorCall(address)",
     "RescueFactoryCall(address)",
     "RescueHostReadFailed(bytes4)",
@@ -254,6 +261,7 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "ResponseQueueFull(uint256)",
     "ResponseQueueNeutralCapReached(uint256,uint256)",
     "RetryGasBelowCommandBudget(bytes32,uint256,uint256)",
+    "ReturnNotExpired(uint64,uint256)",
     "ReturnNotFound(bytes32)",
     "ReturnNotStale(uint256,uint256)",
     "ReturnRequestNotStale(uint256,uint256,uint256)",
@@ -265,8 +273,10 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "SequenceGap(uint64,uint64)",
     "SharedDecimalsMismatch(uint8,uint8)",
     "SourceOfFundsGuard(uint256,uint256)",
+    "StaleDeploymentNack(address,uint256,uint256,uint256)",
     "StargatePoolAssetMismatch(address,address)",
     "StateVersionGap(uint256,uint64,uint64)",
+    "SweepBelowMinimum(address,uint256,uint256)",
     "SweepFailed()",
     "TicketAddressMismatch(address,address)",
     "TicketAdoptionCommitmentMismatch(bytes32,bytes32)",
@@ -280,6 +290,7 @@ CROSSCHAIN_ERROR_SIGNATURES: tuple[str, ...] = (
     "TooManyVaults(uint256,uint256)",
     "TransferNotFound(bytes32)",
     "TransferStale(uint256,uint256)",
+    "TransferStalenessBelowMinimum(uint256,uint256)",
     "UnanchoredAttestation(uint256,uint256)",
     "UnauthorizedApprover(address)",
     "UnauthorizedComposeFrom(bytes32)",

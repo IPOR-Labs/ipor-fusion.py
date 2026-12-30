@@ -765,6 +765,7 @@ _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
             "CrosschainExecutor",
             "CrosschainExecutorInfo",
             "CrosschainFactory",
+            "CrosschainFactoryAbi",
             "CrosschainLane",
             "CrosschainSimulator",
             "CrosschainSubstrate",
