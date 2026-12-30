@@ -98,6 +98,7 @@ from ipor_fusion.readers.oracle_mapping_nodes import (
     normalize_wad,
 )
 from ipor_fusion.readers.oracle_mapping_reader import (
+    _ANSWER_FAILURES,
     ASSET_PRICE_SOURCE_UPDATED_TOPIC,
     OracleMappingReader,
 )
@@ -505,9 +506,10 @@ def build_oracle_mapping(
     oracle_addr = pv.read_price_oracle_address(ctx)
     asset_addr = pv.underlying_asset_address().call(ctx)
 
+    # A name the vault does not give is None; an unanswered read raises.
     try:
         vault_name = pv.name().call(ctx)
-    except Exception:
+    except _ANSWER_FAILURES:
         vault_name = None
 
     reader = OracleMappingReader(ctx, oracle_addr)
