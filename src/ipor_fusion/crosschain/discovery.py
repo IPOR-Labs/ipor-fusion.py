@@ -37,7 +37,12 @@ from ipor_fusion.crosschain.lane import CrosschainLane, LaneFuses
 from ipor_fusion.crosschain.messages import CrosschainTransportKind
 from ipor_fusion.crosschain.stargate.contracts import StargateCrosschainExecutor
 from ipor_fusion.crosschain.stargate.lane import StargateLane
-from ipor_fusion.errors import CrosschainDiscoveryError, EmptyCallResultError, RpcError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    CrosschainDiscoveryError,
+    EmptyCallResultError,
+    RpcResponseError,
+)
 from ipor_fusion.types import (
     ZERO_ADDRESS,
     ChainId,
@@ -62,10 +67,30 @@ def _lane_class(transport_kind: CrosschainTransportKind) -> type[CrosschainLane]
         raise ValueError(f"unsupported transport {transport_kind.name}") from None
 
 
+#: Ways the EVM stops a call that some nodes report as a plain error instead of
+#: a revert, lowercase without spaces (Geth and its forks, Anvil).
+_HALTS = (
+    "invalidopcode",
+    "invalidfeopcode",
+    "opcodenotfound",
+    "invalidjump",
+    "stackunderflow",
+)
+
+
 def _probe(call: Call[T], ctx: Web3Context) -> T | None:
+    """What ``call`` answers, ``None`` when the contract does not answer it: it
+    reverts or halts, returns nothing or returns a value the type rejects. Any
+    other error of the node, a rate limit for one, says nothing about the
+    contract and propagates."""
     try:
         return call.call(ctx)
-    except (RpcError, EmptyCallResultError, ValueError):
+    except (ContractRevertError, EmptyCallResultError, ValueError):
+        return None
+    except RpcResponseError as exc:
+        message = exc.message.lower().replace(" ", "")
+        if not any(halt in message for halt in _HALTS):
+            raise
         return None
 
 
