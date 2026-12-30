@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Generic, TypeVar, cast
+from typing import Any, Generic, TypeVar, cast
 
 from eth_abi import decode
 from eth_abi.exceptions import DecodingError
@@ -21,7 +21,7 @@ T_co = TypeVar("T_co", covariant=True)
 U = TypeVar("U")
 
 
-def _abi_decode(types: Sequence[str], raw: bytes) -> tuple[object, ...]:
+def _abi_decode(types: Sequence[str], raw: bytes) -> tuple[Any, ...]:
     """`eth_abi.decode`, with every undecodable answer a `DecodingError`:
     eth_abi lets a `string` that is not UTF-8 escape as UnicodeDecodeError,
     and a length or offset past any real data as OverflowError."""

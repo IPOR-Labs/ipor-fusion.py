@@ -19,10 +19,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 
+from ipor_fusion.core.contract import _abi_decode
 from ipor_fusion.core.logs import RawLog
 from ipor_fusion.crosschain.logs import log_address, log_bytes, log_topic0
 
@@ -484,7 +484,7 @@ def decode_ccip_event(log: RawLog) -> CcipEvent | None:
     spec = CCIP_EVENT_TOPICS.get(topic) if topic is not None else None
     if spec is None:
         return None
-    raw = decode(list(spec.types), log_bytes(log["data"]))
+    raw = _abi_decode(spec.types, log_bytes(log["data"]))
     values = {
         field: _python_value(abi_type, value)
         for field, abi_type, value in zip(spec.fields, spec.types, raw, strict=True)
