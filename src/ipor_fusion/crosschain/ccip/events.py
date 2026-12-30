@@ -15,16 +15,21 @@ tuple in :data:`_ROUTE_CONFIG` and decodes to a tuple of its members.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 
+from ipor_fusion.core.contract import _abi_decode
 from ipor_fusion.core.logs import RawLog
-from ipor_fusion.crosschain.logs import log_address, log_bytes, log_topic0
+from ipor_fusion.crosschain.logs import (
+    log_address,
+    log_bytes,
+    log_topic0,
+    log_topics,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,8 +75,8 @@ def _event(name: str, *params: str) -> CcipEventSpec:
 
 #: Every event the CCIP executor, dispatcher and factory emit (their own and
 #: their libraries'), one spec per signature, sorted by signature. Mirrored
-#: from ``contracts/crosschain`` at the contracts release ``10f0f8e4``
-#: (2026-10-21, the deployment ipor-abi publishes) and held to it by
+#: from ``contracts/crosschain`` at the contracts release ``6f107691``, whose
+#: events include all of the earlier release ``10f0f8e4``, and held to it by
 #: ``tests/test_crosschain_ccip_events.py``.
 CCIP_EVENTS: tuple[CcipEventSpec, ...] = (
     _event("AllRescuesVetoed", "uint256 newVetoEpoch"),
@@ -374,6 +379,12 @@ CCIP_EVENTS: tuple[CcipEventSpec, ...] = (
         "uint256 bound",
     ),
     _event(
+        "ReturnExpiredUnwound",
+        "bytes32 operationId",
+        "uint256 amount",
+        "uint64 responseId",
+    ),
+    _event(
         "ReturnFinalized",
         "uint256 chainId",
         "bytes32 operationId",
@@ -477,14 +488,24 @@ def _python_value(abi_type: str, value: object) -> object:
     return value
 
 
+def _words(spec: CcipEventSpec) -> int:
+    """The data size of an event in words; every parameter type is static."""
+    return sum(abi_type.count(",") + 1 for abi_type in spec.types)
+
+
 def decode_ccip_event(log: RawLog) -> CcipEvent | None:
     """The CCIP event behind a raw log dict as ``eth_simulateV1`` returns it
-    (hex strings or bytes), or ``None`` when topic0 is not a known signature."""
+    (hex strings or bytes). ``None`` when topic0 is not a known signature, or
+    the log does not have that event's shape: one topic and data of its exact
+    size. The emitter is not checked; see :func:`ccip_events`."""
     topic = log_topic0(log)
     spec = CCIP_EVENT_TOPICS.get(topic) if topic is not None else None
     if spec is None:
         return None
-    raw = decode(list(spec.types), log_bytes(log["data"]))
+    data = log_bytes(log["data"])
+    if len(log_topics(log)) != 1 or len(data) != 32 * _words(spec):
+        return None
+    raw = _abi_decode(spec.types, data)
     values = {
         field: _python_value(abi_type, value)
         for field, abi_type, value in zip(spec.fields, spec.types, raw, strict=True)
@@ -496,11 +517,31 @@ def decode_ccip_event(log: RawLog) -> CcipEvent | None:
     )
 
 
-def ccip_events(logs: Iterable[RawLog]) -> list[CcipEvent]:
-    """Every known CCIP event among ``logs``, in log order; other logs are skipped."""
+def ccip_events(
+    logs: Iterable[RawLog], *, emitters: Collection[ChecksumAddress] | None = None
+) -> list[CcipEvent]:
+    """Every known CCIP event among ``logs``, in log order; other logs are
+    skipped.
+
+    ``emitters`` are the contracts to read from, typically an executor, its
+    dispatcher and the factory; a log of any other contract is skipped before
+    decoding. With ``None`` the emitter is not checked, so every contract in
+    ``logs`` is trusted: any of them can emit a log that reads as one of these
+    events."""
+    if emitters is not None:
+        trusted = set(map(to_checksum_address, emitters))
+        logs = [log for log in logs if log_address(log) in trusted]
     return [event for event in map(decode_ccip_event, logs) if event is not None]
 
 
-def find_ccip_events(logs: Iterable[RawLog], name: str) -> list[CcipEvent]:
-    """The events named ``name`` among ``logs``, in log order."""
-    return [event for event in ccip_events(logs) if event.name == name]
+def find_ccip_events(
+    logs: Iterable[RawLog],
+    name: str,
+    *,
+    emitters: Collection[ChecksumAddress] | None = None,
+) -> list[CcipEvent]:
+    """The events named ``name`` among ``logs``, in log order. ``emitters`` as in
+    :func:`ccip_events`."""
+    return [
+        event for event in ccip_events(logs, emitters=emitters) if event.name == name
+    ]

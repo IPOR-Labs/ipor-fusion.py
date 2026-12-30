@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 from eth_typing import ChecksumAddress, HexAddress
 from eth_utils import to_checksum_address
@@ -64,6 +65,34 @@ class Erc20Holdings:
     value_usd: float = 0.0
     market_cached_value: Amount = Amount(0)
     unpriced_tokens: tuple[str, ...] = ()
+
+
+def diverging_non_underlying(erc20: Erc20Holdings, asset: str) -> Amount | None:
+    """The value of the tokens other than the underlying ``asset``, when the
+    market's cached value is out of line with it; ``None`` otherwise.
+
+    The ERC20 balance fuse leaves the underlying out, so it is taken out of
+    ``value_in_asset`` where it is counted there. With another held token unread
+    or unpriced the value is only a lower bound, so only one above the cache
+    counts."""
+    underlying = asset.lower()
+    counted = 0
+    partial = any(
+        not entry.lower().startswith(underlying) for entry in erc20.unpriced_tokens
+    )
+    for token in erc20.tokens:
+        if token.address.lower() != underlying:
+            partial = partial or token.balance is None
+            partial = partial or (token.decimals is None and token.balance != 0)
+        elif None not in (token.balance, token.decimals, token.price_usd):
+            counted += token.balance or 0
+    value = erc20.value_in_asset - counted
+    if value <= 0:
+        return None
+    gap = value - erc20.market_cached_value
+    if (gap if partial else abs(gap)) / value <= ERC20_CACHE_TOLERANCE:
+        return None
+    return Amount(value)
 
 
 @dataclass(frozen=True)
@@ -186,7 +215,13 @@ def _value_tokens(
         if read.price_usd is not None and asset.price_usd:
             token_usd = (read.balance / 10**read.decimals) * read.price_usd
             value_usd += token_usd
-            value_in_asset += int(token_usd / asset.price_usd * 10**asset.decimals)
+            # The underlying is worth its balance: a float round trip would leave
+            # a residue once it is taken out of the sum again.
+            value_in_asset += (
+                read.balance
+                if read.address.lower() == asset.address.lower()
+                else _in_asset_units(token_usd, asset.price_usd, asset)
+            )
         elif read.balance > 0:
             unpriced.append(f"{read.address} ({_symbol(symbols, read)})")
 
@@ -204,6 +239,16 @@ def _value_tokens(
         market_cached_value=cached_value,
         unpriced_tokens=tuple(unpriced),
     )
+
+
+def _in_asset_units(token_usd: float, asset_price: float, asset: _Asset) -> int:
+    """``token_usd`` in the asset's raw units, in floats; exact where the units
+    of an asset of many decimals are past what a float holds."""
+    try:
+        return int(token_usd / asset_price * 10**asset.decimals)
+    except OverflowError:
+        exact = Fraction(token_usd) / Fraction(asset_price)
+        return int(exact * 10**asset.decimals)
 
 
 def _symbol(symbols: Mapping[HexAddress, str], read: _TokenRead) -> str:

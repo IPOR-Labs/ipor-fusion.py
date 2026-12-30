@@ -11,6 +11,7 @@ from ipor_fusion.core.access import (
     resolve_access_manager,
     role_account_sort_key,
 )
+from ipor_fusion.core.block_witness import BlockWitness
 from ipor_fusion.core.context import InFlightLimit, Web3Context
 from ipor_fusion.core.context_manager import ContextManager
 from ipor_fusion.core.contract import (
@@ -163,6 +164,7 @@ __all__ = [
     "CloneArgs",
     "Call",
     "BalanceFuseSnapshot",
+    "BlockWitness",
     "BalanceProposal",
     "ExternalStateExecutor",
     "CustodianMarkerKind",

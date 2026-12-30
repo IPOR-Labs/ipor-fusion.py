@@ -18,7 +18,7 @@ from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
 
 from ipor_fusion.abi_encoding import encode
-from ipor_fusion.core.contract import _encode_calldata
+from ipor_fusion.core.contract import _abi_decode, _encode_calldata
 from ipor_fusion.core.logs import RawLog
 from ipor_fusion.crosschain.logs import log_bytes, log_topics
 from ipor_fusion.types import Amount, CcipChainSelector, MessageId
@@ -190,7 +190,7 @@ class CcipMessageSent:
         topics = log_topics(log)
         if len(topics) != 4 or topics[0] != CCIP_MESSAGE_SENT_TOPIC:
             raise ValueError("not a CCIPMessageSent log")
-        _fee_token, _amount_before_fees, encoded, _receipts, _blobs = decode(
+        _fee_token, _amount_before_fees, encoded, _receipts, _blobs = _abi_decode(
             _EVENT_DATA_TYPES, log_bytes(log["data"])
         )
         return cls(

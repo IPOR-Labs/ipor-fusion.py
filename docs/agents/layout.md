@@ -13,6 +13,7 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   among them) can use it.
 - `abi_encoding.py`: `encode`, `encode_packed`: `eth_abi` with a checksum-checking
   address encoder (`tests/test_abi_encoding.py`). A leaf.
+- `timestamps.py`: `unix_to_iso`, the one rendering of a Unix time; `None` past the year 9999.
 - `onchain_text.py`: strips control/invisible characters from, and bounds, text read
   from contracts.
 - `chains.py` chain registry; `market_ids.py` `IporFusionMarkets`; `types.py`;

@@ -279,7 +279,10 @@ class PendingRequestEntry(_Base):
     end_withdraw_window_timestamp: int = Field(
         description="Unix timestamp at which this request's withdrawal window closes."
     )
-    end_withdraw_window_utc: str
+    end_withdraw_window_utc: str | None = Field(
+        description="end_withdraw_window_timestamp as an ISO-8601 UTC string; "
+        "null for a time past the year 9999, which ISO-8601 cannot write."
+    )
     remaining_seconds: int = Field(
         description="Seconds of window left at the queried block; 0 once closed."
     )
@@ -785,7 +788,10 @@ class VaultValidationResponse(_Base):
     chain_id: ChainId
     block: int
     block_timestamp: int
-    block_timestamp_utc: str
+    block_timestamp_utc: str | None = Field(
+        description="block_timestamp as an ISO-8601 UTC string; "
+        "null for a time past the year 9999, which ISO-8601 cannot write."
+    )
     asset: AssetInfo
     verdict: Verdict = Field(
         description="Worst severity found: critical if any critical finding, "
@@ -1025,7 +1031,10 @@ class HyperCorePendingEntry(_Base):
     action_id: int
     action_nonce: int
     pending_until: int
-    pending_until_utc: str
+    pending_until_utc: str | None = Field(
+        description="pending_until as an ISO-8601 UTC string; "
+        "null for a time past the year 9999, which ISO-8601 cannot write."
+    )
     enqueued_l1_block: int
     enqueued_evm_block: int
     cached_value_wad: int
@@ -1141,7 +1150,10 @@ class VaultLinks(_Sparse):
 class DeploymentModel(_Base):
     block: int
     timestamp: int
-    timestamp_utc: str
+    timestamp_utc: str | None = Field(
+        description="timestamp as an ISO-8601 UTC string; "
+        "null for a time past the year 9999, which ISO-8601 cannot write."
+    )
     age_days: int
 
 
@@ -1181,7 +1193,10 @@ class VaultInfoResponse(_Base):
         "resolved height at read time); False for a pinned historical block.",
     )
     block_timestamp: int
-    block_timestamp_utc: str
+    block_timestamp_utc: str | None = Field(
+        description="block_timestamp as an ISO-8601 UTC string; "
+        "null for a time past the year 9999, which ISO-8601 cannot write."
+    )
     deployment: DeploymentModel | DeploymentErrorModel | None = None
     asset: AssetInfo
     share_decimals: int

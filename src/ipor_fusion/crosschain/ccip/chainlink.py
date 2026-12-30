@@ -7,7 +7,7 @@ token travels on it (``ccip_token_lane``).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
@@ -148,6 +148,23 @@ def ccip_token_lane(
         pool_wrapper.type_and_version().call(ctx),
         pool_wrapper.is_supported_chain(chain_selector).call(ctx),
     )
+
+
+def ccip_on_ramps(
+    ctx: Web3Context,
+    router: ChecksumAddress,
+    chain_selectors: Iterable[CcipChainSelector],
+) -> frozenset[ChecksumAddress]:
+    """The OnRamps ``router`` sends through towards ``chain_selectors``, read at
+    the block of ``ctx``, for ``CcipChain.on_ramps``. Raises ``ValueError`` for a
+    selector the router has no lane towards (it answers the zero address)."""
+    on_ramps = set()
+    for selector in chain_selectors:
+        on_ramp = CcipRouter(router).get_on_ramp(selector).call(ctx)
+        if on_ramp == ZERO_ADDRESS:
+            raise ValueError(f"router {router} has no lane towards {selector}")
+        on_ramps.add(on_ramp)
+    return frozenset(on_ramps)
 
 
 class MessageExecutionState(IntEnum):

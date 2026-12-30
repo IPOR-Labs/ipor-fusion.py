@@ -4,7 +4,7 @@ ABIs::
 
     CcipCrosschainSupplyFuse.enter((address executor, address asset,
         uint256 dstChainId, uint256 amount, uint256 maxFee, address feeToken,
-        uint256 gasLimit))
+        uint256 gasLimit, uint256 minDelivered))
     CcipCrosschainSupplyFuse.exit((address executor, uint256 dstChainId,
         uint256 amount, uint256 minReturn, uint256 maxFee, address feeToken,
         uint256 gasLimit))

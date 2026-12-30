@@ -12,9 +12,9 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > Hyperlend market (63: fuses and substrates) are under active development. For the
 > crosschain and HyperCore markets the SDK follows their official deployment listed in
 > ipor-abi (the 2026-10-21 contracts release for crosschain, the 2026-11-19 one for
-> HyperCore) and nothing earlier. The Hyperlend market follows the public contracts only
-> and is not deployed yet. Their interfaces may change or be removed between minor
-> versions, with no backward compatibility. Route no production capital through them.
+> HyperCore) and nothing earlier. The Hyperlend market follows the public contracts only;
+> its fuses are whitelisted on HyperEVM. Their interfaces may change or be removed between
+> minor versions, with no backward compatibility. Route no production capital through them.
 > Everything else in the package is production. `server_info` and `fusion changelog`
 > list the same status (`PREVIEW_FEATURES`).
 
@@ -415,6 +415,13 @@ instead of a bare selector. Importing `ipor_fusion.crosschain` also registers
 `register_custom_errors([...])` adds your own, and `SimulationResult.raise_for_failure()`
 raises `SimulationError` naming the first failed call.
 
+The CCIP relay of `CrosschainSimulator` (preview) takes a `CCIPMessageSent` log
+only from the source chain's OnRamp, so `CcipChain` requires `on_ramps`. Code
+that builds a `CcipChain` adds, with a context at the block of the simulation,
+`on_ramps=ccip_on_ramps(ctx, router, peer_selectors)`. `ccip_events` and
+`find_ccip_events` read the logs of every contract unless `emitters=` names the
+ones to trust.
+
 ## Vault construction examples
 
 Runnable, canonical examples for building and configuring a vault from scratch live in
@@ -687,8 +694,8 @@ HTTP API directly.
 
 `ipor_fusion.hyperlend` holds the fuse encoders of the Hyperlend lending market
 (`contracts/fuses/hyperlend/` in `ipor-fusion`). It is a preview: the family is
-not deployed yet and has no audit, and it follows only the official contracts,
-with no backward compatibility.
+whitelisted on HyperEVM and has no audit, and it follows only the official
+contracts, with no backward compatibility.
 
 | Class.method | Solidity function | Action |
 |---|---|---|
@@ -774,6 +781,37 @@ Read-only aggregators over positions and health, no fuses involved:
 | `UniswapV3Reader`, `RamsesV2Reader` | LP position details |
 | `fetch_vault_lending_health` | Health factor per lending market a vault is in (Morpho, Aave V3/V4, Euler V2, Compound V3; any other market that can borrow is listed as unreadable) |
 | `build_oracle_mapping` | How the vault prices every configured asset |
+
+### Reading at one block
+
+`fetch_vault_data`, `validate_vault` (so `fusion vault info`, `vault validate` and the
+MCP tools on them) and `preflight_execute` pin their reads to one block. A node can
+still answer such a read from the state of another block, without an error. Each
+Multicall3 batch of these reads therefore also reads the block it ran in, at no extra
+request, and `VaultData.block_witness` keeps the lowest and highest answer. When one
+differs from the block asked for, validation and preflight warn
+(`inconsistent_block`): the figures may mix the state of several blocks. On HyperEVM a
+consistent read of a recent block needs a node that keeps historical state; with a node
+that does not, nearly every HyperEVM vault gets this warning.
+
+On Arbitrum and Robinhood `block.number` is the parent chain's, so the block's timestamp
+is compared, and blocks of the same second cannot be told apart. `block_witness.status`
+is `"not_checked"` where no batch answered for itself, as before Multicall3 was deployed.
+Not covered: `eth_getCode`, `eth_getStorageAt`, log scans, reads outside a batch
+(including a failed sub-call run again on its own), HyperCore precompiles and
+`eth_simulateV1`.
+
+Three other readers say which block they read, in the same way:
+
+- `read_hypercore_transfer_snapshot` (and the `after` of `read_hypercore_transfer_outcome`):
+  `block_number` is the block the node answered from, not the one asked for. Where the node
+  did not say, it is the one asked for and `block_witness.status` is `"not_checked"`. So
+  two snapshots answered from the same head have one `block_number`, and
+  `compare_hypercore_transfer` refuses them.
+- `CrosschainLane.read_hub_state`: `LaneHubState.block_number` and `block_witness`.
+- `read_hypercore_vault_state` reads in several batches, so it reports no single number:
+  with a context pinned to a number, `block_witness.status` says whether all of them ran in
+  that block.
 
 ### Supported networks
 

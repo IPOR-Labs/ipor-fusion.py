@@ -4,7 +4,10 @@ from datetime import UTC, datetime
 
 import click
 
+from ipor_fusion.timestamps import unix_to_iso
 from ipor_fusion.validation import _format_amount as _format_amount
+
+_UNRENDERABLE_TIME = "after year 9999"
 
 
 def _format_remaining(seconds: int) -> str:
@@ -21,6 +24,10 @@ def _format_remaining(seconds: int) -> str:
     return f"{minutes}m left"
 
 
+def _format_utc(timestamp: int) -> str:
+    return unix_to_iso(timestamp) or _UNRENDERABLE_TIME
+
+
 def _format_usd(raw: int, decimals: int, price_usd: float | None) -> str:
     if price_usd is None:
         return ""
@@ -30,6 +37,8 @@ def _format_usd(raw: int, decimals: int, price_usd: float | None) -> str:
 
 def _format_age(timestamp: int) -> str:
     """Format deployment age as human-readable string."""
+    if unix_to_iso(timestamp) is None:
+        return "unknown age"
     delta = datetime.now(tz=UTC) - datetime.fromtimestamp(timestamp, tz=UTC)
     days = delta.days
     if days == 0:

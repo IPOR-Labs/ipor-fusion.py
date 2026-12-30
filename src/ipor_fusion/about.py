@@ -40,7 +40,7 @@ PREVIEW_FEATURES: tuple[PreviewFeature, ...] = (
     PreviewFeature(
         "hyperlend",
         "Hyperlend lending vaults, market 63: supply, borrow, collateral and "
-        "repay-with-aTokens fuses and substrates; the family is not deployed yet",
+        "repay-with-aTokens fuses and substrates; the family is whitelisted on HyperEVM",
     ),
 )
 PREVIEW_STATEMENT = (

@@ -62,6 +62,7 @@ from ipor_fusion.crosschain import (
     CcipLane,
     CcipRouteConfig,
     CcipTransport,
+    CrosschainFactoryAbi,
     CrosschainSimulator,
     CrosschainSubstrateLib,
     CrosschainTransportKind,
@@ -69,6 +70,7 @@ from ipor_fusion.crosschain import (
     MessageV1,
     OutboundMessage,
     SafetyConfig,
+    ccip_on_ramps,
     ccip_token_lane,
     find_ccip_events,
 )
@@ -594,7 +596,9 @@ def _deploy_source_generation(
     return factory_address
 
 
-def _asset_transport(asset: RehearsalAsset) -> CcipTransport:
+def _asset_transport(asset: RehearsalAsset, rpc_arb, rpc_hyperevm) -> CcipTransport:
+    arb_ctx = _ctx(rpc_arb, ARBITRUM, asset.blocks[0])
+    hyper_ctx = _ctx(rpc_hyperevm, HYPEREVM, asset.blocks[1])
     return CcipTransport(
         (
             CcipChain(
@@ -603,6 +607,7 @@ def _asset_transport(asset: RehearsalAsset) -> CcipTransport:
                 ARBITRUM_ROUTER,
                 asset.tokens[0],
                 asset.decimals,
+                on_ramps=ccip_on_ramps(arb_ctx, ARBITRUM_ROUTER, [HYPEREVM_SELECTOR]),
             ),
             CcipChain(
                 HYPEREVM,
@@ -610,6 +615,7 @@ def _asset_transport(asset: RehearsalAsset) -> CcipTransport:
                 HYPEREVM_ROUTER,
                 asset.tokens[1],
                 asset.decimals,
+                on_ramps=ccip_on_ramps(hyper_ctx, HYPEREVM_ROUTER, [ARBITRUM_SELECTOR]),
             ),
         )
     )
@@ -768,7 +774,7 @@ def test_simulate_source_factory_pair(rpc_arb, rpc_hyperevm):
     artifacts = _compile_crosschain_contracts()
     arb_ctx = _ctx(rpc_arb, ARBITRUM, USDC.blocks[0])
     hyper_ctx = _ctx(rpc_hyperevm, HYPEREVM, USDC.blocks[1])
-    simulator = CrosschainSimulator(_asset_transport(USDC))
+    simulator = CrosschainSimulator(_asset_transport(USDC, rpc_arb, rpc_hyperevm))
     hub = simulator.add_chain(ARBITRUM, rpc_arb, block=USDC.blocks[0])
     spoke = simulator.add_chain(HYPEREVM, rpc_hyperevm, block=USDC.blocks[1])
     hub.with_block_override(gasLimit=30_000_000)
@@ -866,7 +872,7 @@ def test_simulate_usdc_cctp_fee_in_both_directions(
     nothing in ``settled``: the recall debits the sent amount, so a CCTP fee is
     a realized loss in the idle, flagged by ``ReturnBelowMinimumCredited``."""
     asset = replace(USDC, blocks=(510_124_921, 47_228_089))
-    base = _asset_transport(asset)
+    base = _asset_transport(asset, rpc_arb, rpc_hyperevm)
     transport = _CctpFeeTransport(
         (base.chain(chain) for chain in (ARBITRUM, HYPEREVM)),
         fee_raw_units=fee_raw_units,
@@ -947,7 +953,7 @@ def test_simulate_usdc_cctp_fee_alone(rpc_arb, rpc_hyperevm):
     """Without a spoke vault deposit only the return token-pool fee is lost:
     a realized loss in the idle, never settled value the attesters must clear."""
     asset = replace(USDC, blocks=(510_124_921, 47_228_089))
-    base = _asset_transport(asset)
+    base = _asset_transport(asset, rpc_arb, rpc_hyperevm)
     transport = _CctpFeeTransport(
         (base.chain(chain) for chain in (ARBITRUM, HYPEREVM)), fee_raw_units=24
     )
@@ -1071,7 +1077,9 @@ def _prepare_asset_run(
     spoke_instance = spoke_clone.call(hyper_ctx)
 
     user_salt = keccak(text="ipor-fusion.py Arbitrum HyperEVM full lifecycle")
-    simulator = CrosschainSimulator(transport or _asset_transport(asset))
+    simulator = CrosschainSimulator(
+        transport or _asset_transport(asset, rpc_arb, rpc_hyperevm)
+    )
     hub = simulator.add_chain(
         ARBITRUM,
         rpc_arb,
@@ -1093,7 +1101,9 @@ def _prepare_asset_run(
     # calls on HyperEVM, it was starved.
     hub.next_block(time_shift_seconds=1).with_block_override(gasLimit=30_000_000)
     spoke.next_block(time_shift_seconds=1).with_block_override(gasLimit=30_000_000)
-    ccip_factory = CcipCrosschainFactory(factory_address)
+    ccip_factory = CcipCrosschainFactory(
+        factory_address, abi=CrosschainFactoryAbi.LEGACY
+    )
     source_executor_address = simulator.observe(
         ARBITRUM,
         ccip_factory.compute_executor_address(OWNER, user_salt),

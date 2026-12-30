@@ -183,6 +183,9 @@ TRANSPORT_CHAINS = ("ethereum", "base", "arbitrum")
 #: Any executor address for the offline transport tests (an executor and its
 #: dispatcher share it).
 STARGATE_EXECUTOR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
+#: The OnRamp the offline CCIP chains trust, the emitter of the synthetic
+#: ``CCIPMessageSent`` logs.
+CCIP_ON_RAMP = to_checksum_address("0xc3423f3fb30857d9c14717b119884b1b63d250b7")
 
 
 def _stargate_chain(chain: Chain) -> StargateChain:
@@ -210,6 +213,7 @@ def _ccip_chain(chain: Chain) -> CcipChain:
         router=to_checksum_address(chain.ccip_router),
         token=to_checksum_address(chain.usdc),
         local_decimals=chain.usdc_decimals,
+        on_ramps=frozenset({CCIP_ON_RAMP}),
     )
 
 

@@ -185,12 +185,17 @@ class FakeVault:
     """Stand-in for PlasmaVault — only the three reads build_oracle_mapping makes."""
 
     def __init__(
-        self, oracle: str, asset: str, name: str, *, name_raises: bool = False
+        self,
+        oracle: str,
+        asset: str,
+        name: str,
+        *,
+        name_error: Exception | None = None,
     ):
         self._oracle = oracle
         self._asset = asset
         self._name = name
-        self._name_raises = name_raises
+        self._name_error = name_error
 
     def read_price_oracle_address(self, ctx: object) -> str:
         return self._oracle
@@ -199,6 +204,6 @@ class FakeVault:
         return Returns(self._asset)
 
     def name(self) -> Returns[str]:
-        if self._name_raises:
-            raise RuntimeError("name() reverted")
+        if self._name_error:
+            raise self._name_error
         return Returns(self._name)

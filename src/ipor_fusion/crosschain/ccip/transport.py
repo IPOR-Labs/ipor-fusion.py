@@ -3,10 +3,12 @@ the Router out."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from eth_typing import ChecksumAddress
+from eth_utils import to_checksum_address
 
 from ipor_fusion.core.logs import RawLog
 from ipor_fusion.crosschain.ccip.codec import (
@@ -22,7 +24,7 @@ from ipor_fusion.crosschain.ccip.contracts import (
     CcipCrosschainDispatcher,
     CcipCrosschainExecutor,
 )
-from ipor_fusion.crosschain.logs import log_topic0
+from ipor_fusion.crosschain.logs import log_address, log_topic0
 from ipor_fusion.crosschain.messages import CrosschainTransportKind
 from ipor_fusion.crosschain.transport import (
     SYNTHETIC_TOKEN_SOURCE,
@@ -32,7 +34,15 @@ from ipor_fusion.crosschain.transport import (
     gas_for_exact_call,
     transfer_call,
 )
-from ipor_fusion.types import Amount, CcipChainSelector, ChainId, Decimals
+from ipor_fusion.types import (
+    ZERO_ADDRESS,
+    Amount,
+    CcipChainSelector,
+    ChainId,
+    Decimals,
+)
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,13 +52,25 @@ class CcipChain:
     through CCTP, which a simulation cannot drive); leave it ``None`` to have
     the simulator fund ``SYNTHETIC_TOKEN_SOURCE`` by a storage override.
     ``local_decimals`` must be explicit so the relay can reject unsafe
-    cross-decimal token credits."""
+    cross-decimal token credits.
+
+    ``on_ramps`` are the only contracts on this chain whose
+    ``CCIPMessageSent`` logs become messages. Read them with
+    ``ccip_on_ramps`` at the block of the simulation. The router names the
+    current OnRamp of a lane, so to read a message sent before a lane was
+    upgraded, add the earlier one::
+
+        on_ramps=ccip_on_ramps(ctx, router, selectors) | {earlier_on_ramp}
+
+    Take such an address from a source you trust, never from the logs being
+    read."""
 
     chain_id: ChainId
     chain_selector: CcipChainSelector
     router: ChecksumAddress
     token: ChecksumAddress
     local_decimals: Decimals
+    on_ramps: frozenset[ChecksumAddress] = field(kw_only=True)
     token_source: ChecksumAddress | None = None
 
     def __post_init__(self) -> None:
@@ -56,6 +78,10 @@ class CcipChain:
             raise ValueError(
                 f"local_decimals must fit uint8, got {self.local_decimals}"
             )
+        on_ramps = frozenset(map(to_checksum_address, self.on_ramps))
+        if not on_ramps or ZERO_ADDRESS in on_ramps:
+            raise ValueError("on_ramps needs at least one address, none of them zero")
+        object.__setattr__(self, "on_ramps", on_ramps)
 
     @property
     def credit_source(self) -> ChecksumAddress:
@@ -102,10 +128,22 @@ class CcipTransport(CrosschainTransport):
     def outbound_messages(
         self, src_chain_id: ChainId, logs: Iterable[RawLog]
     ) -> list[OutboundMessage]:
+        """The messages among ``logs`` that an OnRamp in the source chain's
+        ``on_ramps`` emitted. A ``CCIPMessageSent`` log of any other contract
+        is skipped with a warning, without being decoded."""
         src = self._chains[src_chain_id]
         messages = []
         for log in logs:
             if log_topic0(log) != CCIP_MESSAGE_SENT_TOPIC:
+                continue
+            emitter = log_address(log)
+            if emitter not in src.on_ramps:
+                _logger.warning(
+                    "chain %s: skipping a CCIPMessageSent log emitted by %s, "
+                    "which is not a configured OnRamp",
+                    src.chain_id,
+                    emitter,
+                )
                 continue
             messages.append(self._from_event(src, CcipMessageSent.from_log(log)))
         return messages

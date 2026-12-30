@@ -6,14 +6,21 @@ orders need their own evidence, such as fills or the position precompile.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
 from eth_typing import ChecksumAddress
 
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core import rpc_codec
+from ipor_fusion.core.block_witness import (
+    BLOCK_NUMBER_CHAINS,
+    BlockWitness,
+    WitnessLog,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.erc20 import ERC20
+from ipor_fusion.core.logs import block_number
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.plasma_vault import PlasmaVault
 from ipor_fusion.errors import UnsupportedChainError
@@ -40,7 +47,11 @@ class HyperCoreTransferStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class HyperCoreTransferSnapshot:
-    """One block's Core spot, vault ERC-20 and pending-action observations."""
+    """One block's Core spot, vault ERC-20 and pending-action observations.
+
+    ``block_number`` is the block the node answered from. Where it did not say
+    (``block_witness.status`` is ``"not_checked"``), it is the block asked for;
+    ``block_witness.block`` always is."""
 
     block_number: int
     vault: PlasmaVaultAddress
@@ -53,6 +64,8 @@ class HyperCoreTransferSnapshot:
     core_total_wei: int
     core_hold_wei: int
     evm_balance: Amount
+    # None for a hand-built snapshot.
+    block_witness: BlockWitness | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,10 +112,18 @@ class HyperCoreEvmExitCeiling:
 
 
 def _pinned_context(ctx: Web3Context) -> tuple[Web3Context, int]:
-    block = ctx.default_block
-    if not isinstance(block, int):
-        block = ctx.rpc.block_number()
-    return ctx.at_block(block), block
+    """``ctx`` pinned to the block it names, and that block's number.
+
+    A tag is resolved once and read by number, so every batch sees one block. A
+    hash is read by identity: after a reorganization its height names another
+    block. ``pending`` reads the latest mined block.
+    """
+    named = ctx.default_block
+    if named == "pending":
+        named = "latest"
+    number = block_number(ctx.rpc, named)
+    by_hash = rpc_codec.is_block_hash(rpc_codec.encode_block(named))
+    return ctx.at_block(named if by_hash else number), number
 
 
 def read_hypercore_transfer_snapshot(
@@ -113,7 +134,11 @@ def read_hypercore_transfer_snapshot(
     token_index: HyperCoreTokenIndex = USDC_TOKEN_INDEX,
     pending_reader: ChecksumAddress | None = None,
 ) -> HyperCoreTransferSnapshot:
-    """Pin one block and batch the observations needed before/after a transfer.
+    """Pin the block ``ctx`` names and batch the observations needed
+    before/after a transfer. A context pinned to a hash is read by the hash,
+    ``pending`` as the latest mined block. ``block_number`` is the block the
+    batch ran in, which a node without that block's state answers differently
+    from the one asked for (see `HyperCoreTransferSnapshot`).
 
     Capture ``before`` before the EVM transaction. Once the pending window has
     settled, capture ``after`` and pass both to
@@ -126,6 +151,13 @@ def read_hypercore_transfer_snapshot(
             f"no HyperCorePendingReader known for chain {ctx.chain_id}"
         )
     reader = HyperCoreReader()
+    log = (
+        WitnessLog("number", block, block)
+        if ctx.chain_id in BLOCK_NUMBER_CHAINS
+        else None
+    )
+    pinned = pinned.at_block(pinned.default_block)
+    witness_batches(pinned, log)
     batch = Multicall3(pinned).batch()
     exists = batch.add(reader.core_user_exists(vault))
     spot_read = batch.add(reader.spot_balance(vault, token_index))
@@ -135,8 +167,11 @@ def read_hypercore_transfer_snapshot(
     )
     batch.run()
     spot, pending = spot_read.value, pending_read.value
+    witness = log.report() if log else None
+    answered = witness.lowest if witness else None
     return HyperCoreTransferSnapshot(
-        block_number=block,
+        block_number=block if answered is None else answered,
+        block_witness=witness,
         vault=vault,
         token_index=token_index,
         evm_token=evm_token,

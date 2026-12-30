@@ -16,6 +16,7 @@ from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from ipor_fusion.cache import ContractCache, default_contract_cache
 from ipor_fusion.chains import GET_LOGS_RANGE_HINTS
+from ipor_fusion.core.block_witness import WitnessLog
 from ipor_fusion.core.logs import (
     DEFAULT_LOG_SCAN_MAX_REQUESTS,
     DEFAULT_LOG_SCAN_TIMEOUT_S,
@@ -146,6 +147,7 @@ class Web3Context:
         self._private_key = private_key
         self._gas_multiplier = gas_multiplier
         self._default_block: BlockId = "latest"
+        self._block_witness: WitnessLog | None = None
         self._signer: ChecksumAddress | None = None
 
         # Loaded for any key, so a missing extra fails here and not in `send`.
@@ -185,6 +187,8 @@ class Web3Context:
         this context (and anything sharing it across threads) untouched."""
         pinned = copy.copy(self)
         pinned._default_block = block
+        if pinned._block_witness and pinned._block_witness.block != block:
+            pinned._block_witness = None
         return pinned
 
     @property
@@ -512,3 +516,13 @@ class InFlightLimit:
 
     def __exit__(self, *_exc: object) -> None:
         self._slots.release()
+
+
+def witness_batches(pinned: Web3Context, log: WitnessLog | None) -> None:
+    """Make the Multicall3 batches of ``pinned``, a fresh `Web3Context.at_block`
+    copy, report to ``log`` which block they ran in, and to the log the context
+    already had. A stand-in context that implements only the reads is left
+    alone."""
+    if isinstance(pinned, Web3Context) and log is not None:
+        log.parent = pinned._block_witness
+        pinned._block_witness = log

@@ -16,7 +16,12 @@ from typing import Protocol, TypeVar, runtime_checkable
 from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector
 
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.block_witness import (
+    BlockWitness,
+    inconsistent_block_message,
+    witness_log,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.plasma_vault import BalanceFuse
 from ipor_fusion.dependency_graph import (
     erc20_balance_tracks_non_underlying,
@@ -60,12 +65,12 @@ from ipor_fusion.vault_data import (
     GET_TOTAL_SUPPLY_CAP,
     fetch_vault_data,
 )
-from ipor_fusion.vault_erc20 import (
-    ERC20_CACHE_TOLERANCE,
-    cache_lags_value,
-)
 from ipor_fusion.vault_erc20 import Erc20Holding as Erc20Holding
 from ipor_fusion.vault_erc20 import Erc20Holdings as Erc20Holdings
+from ipor_fusion.vault_erc20 import (
+    cache_lags_value,
+    diverging_non_underlying,
+)
 
 T = TypeVar("T")
 
@@ -360,10 +365,16 @@ def validate_vault(
     whitelist: FuseWhitelistCheck | None = None
     whitelist_error: str | None = None
     if fuse_whitelist:
+        log = witness_log(data.chain_id, data.block_number, data.block_timestamp)
+        pinned = ctx.at_block(data.block_number)
+        witness_batches(pinned, log)
         try:
-            whitelist = read_vault_fuse_whitelist(ctx.at_block(data.block_number), data)
+            whitelist = read_vault_fuse_whitelist(pinned, data)
         except FUSE_WHITELIST_READ_ERRORS as exc:
             whitelist_error = type(exc).__name__
+        fetched = getattr(data, "block_witness", None)
+        if log and isinstance(fetched, BlockWitness):
+            data = replace(data, block_witness=fetched.merge(log.report()))
     validation = validate_vault_state(data, fuse_whitelist=whitelist)
     if whitelist_error is None:
         return validation
@@ -409,6 +420,7 @@ def validate_vault_state(
     (from `read_vault_fuse_whitelist`) adds the ``fuse_whitelist`` check."""
     reconciliation = _reconcile(state)
     findings = [
+        *_inconsistent_block_findings(state),
         *_unimplemented_getter_findings(state),
         *_rewards_manager_findings(state),
         *_orphan_fuse_findings(state),
@@ -442,6 +454,26 @@ def validate_vault_state(
         erc20=state.erc20,
         lending_health=state.lending_health,
     )
+
+
+@runtime_checkable
+class _WitnessedSnapshot(Protocol):
+    """A snapshot that says which blocks its batched reads ran in (`VaultData`
+    does); `VaultState` itself does not require it."""
+
+    @property
+    def block_witness(self) -> BlockWitness | None: ...
+
+
+def _inconsistent_block_findings(state: VaultState) -> list[Finding]:
+    if not isinstance(state, _WitnessedSnapshot):
+        return []
+    witness = state.block_witness
+    if witness is None or witness.status != "differs":
+        return []
+    return [
+        Finding("inconsistent_block", "warning", inconsistent_block_message(witness))
+    ]
 
 
 def _reconcile(state: VaultState) -> Reconciliation:
@@ -1040,6 +1072,7 @@ _FAILED_READ_IMPACT = {
     "last_release_funds_timestamp": "the WithdrawManager's last release is shown "
     "as none",
     "aave_positions": "its positions are missing from the breakdown",
+    "token_prices": "the position breakdown shows no USD values",
     "hypercore": "the HyperCore NAV was not valued or compared with its balance fuse",
     "hypercore_balance_fuse": "the HyperCore NAV was not compared with what its "
     "balance fuse reports",
@@ -1233,15 +1266,9 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
                 "\n".join(["ERC20 holdings not covered by balance fuses:", *uncovered]),
             )
         )
-    underlying = state.underlying_balance_on_vault
-    non_underlying = erc20.value_in_asset - underlying
     cached = erc20.market_cached_value
     stale_zero = cached > 0 and _erc20_zero_value_known(state, erc20)
-    stale_nonzero = non_underlying > 0 and (
-        cached == 0
-        or abs(non_underlying - cached) / non_underlying > ERC20_CACHE_TOLERANCE
-    )
-    if stale_zero or stale_nonzero:
+    if stale_zero or diverging_non_underlying(erc20, state.asset) is not None:
         findings.append(
             Finding(
                 "erc20_cache_stale",
@@ -1272,7 +1299,10 @@ def _erc20_findings(state: VaultState, erc20: Erc20Holdings) -> list[Finding]:
 
 
 def _erc20_zero_value_known(state: VaultState, erc20: Erc20Holdings) -> bool:
-    if state.market_substrates is None or erc20.unpriced_tokens:
+    asset = state.asset.lower()
+    if state.market_substrates is None or any(
+        not entry.lower().startswith(asset) for entry in erc20.unpriced_tokens
+    ):
         return False
     tokens = {token.address.lower(): token for token in erc20.tokens}
     for substrate in state.market_substrates.get(

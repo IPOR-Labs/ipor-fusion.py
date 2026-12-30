@@ -101,6 +101,7 @@ AssetSource: TypeAlias = Literal["getConfiguredAssets", "events"]
 Severity: TypeAlias = Literal["ok", "warning", "critical"]
 Verdict: TypeAlias = Literal["ok", "warning", "critical"]
 Check: TypeAlias = Literal[
+    "inconsistent_block",
     "unimplemented_getter",
     "rewards_manager_balance",
     "orphan_fuse",
@@ -128,6 +129,7 @@ Check: TypeAlias = Literal[
 # Execute-preflight vocabulary of `ipor_fusion.preflight`, here so the MCP models
 # share it without importing the preflight stack.
 PreflightCheck: TypeAlias = Literal[
+    "inconsistent_block",
     "execute_permission",
     "fuse_not_registered",
     "fuse_market_unreadable",
