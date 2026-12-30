@@ -20,15 +20,17 @@ Read before changing tests or gates. The rules are in [AGENTS.md](../../AGENTS.m
 ## Golden output
 
 Pinned in `tests/fixtures/*_golden/` (`tests/_golden.py`, `*_golden.py` tests), no
-network: `fusion vault info` (text and `--json`), `fusion market
-morpho-blue|meta-morpho --json`, `fusion vault oracle-mapping --json` and the MCP
-tools `vault_info`, `market_morpho_blue`, `market_meta_morpho`,
+network: `fusion vault info` and `fusion vault diff` (text and `--json`), `fusion
+market morpho-blue|meta-morpho --json`, `fusion vault oracle-mapping --json` and the
+MCP tools `vault_info`, `vault_diff`, `market_morpho_blue`, `market_meta_morpho`,
 `vault_oracle_mapping` (called through the server). Most scenarios render synthetic
 snapshots (hand-built `VaultData` or fixed reader answers over a fake chain) to
 cover every rendering branch; `test_vault_info_fetched_golden.py` runs
 `fetch_vault_data` unpatched over a fake JSON-RPC node (`tests/_fake_rpc.py`),
-pinning fetch-to-output. The Morpho vault reader's golden tests replay chain reads
-recorded at one block (`tests/_chain_recording.py`,
+pinning fetch-to-output. The `vault diff` goldens render two hand-built balance
+diffs, of a block range and of a transaction; `test_cli_vault_diff_view.py` covers
+the remaining branches of the text. The Morpho vault reader's golden tests replay
+chain reads recorded at one block (`tests/_chain_recording.py`,
 `tests/fixtures/market_golden/chain/`). Without `UPDATE_GOLDEN=1` tests only compare.
 
 ## Offline and live

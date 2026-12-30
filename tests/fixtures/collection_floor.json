@@ -31,6 +31,14 @@
       "test_mcp_text_matches_fixture"
     ]
   },
+  "tests/test_cli_vault_diff_golden.py": {
+    "min_items": 6,
+    "functions": [
+      "test_cli_json_matches_fixture",
+      "test_cli_text_matches_fixture",
+      "test_mcp_text_matches_fixture"
+    ]
+  },
   "tests/test_cli_vault_info_golden.py": {
     "min_items": 28,
     "functions": [

@@ -13,12 +13,12 @@ from eth_typing import ChecksumAddress, HexStr
 from eth_utils import keccak, to_checksum_address
 from hexbytes import HexBytes
 
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.context import Web3Context, check_canonical
 from ipor_fusion.core.contract import MAX_DECIMALS, Call, ContractWrapper
 from ipor_fusion.core.erc20 import ERC20
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.rpc_types import BlockId, RpcLog
-from ipor_fusion.errors import BlockNotCanonicalError, BlockNotFoundError, LogScanError
+from ipor_fusion.errors import LogScanError
 from ipor_fusion.onchain_text import sanitize_onchain_text
 from ipor_fusion.types import (
     ZERO_ADDRESS,
@@ -229,24 +229,10 @@ def snapshot(ctx: Web3Context, read: Callable[[Web3Context, Timestamp], T]) -> T
     try:
         result = read(pinned, Timestamp(block["timestamp"]))
     except Exception as exc:
-        _check_canonical(ctx, number, block_hash, exc)
+        check_canonical(ctx, number, block_hash, exc)
         raise
-    _check_canonical(ctx, number, block_hash, None)
+    check_canonical(ctx, number, block_hash)
     return result
-
-
-def _check_canonical(
-    ctx: Web3Context, number: int, block_hash: HexBytes, cause: Exception | None
-) -> None:
-    try:
-        canonical = HexBytes(ctx.at_block(number).get_block()["hash"])
-    except BlockNotFoundError:  # a reorg shortened the chain below it
-        canonical = None
-    if canonical != block_hash:
-        raise BlockNotCanonicalError(
-            f"block {block_hash.to_0x_hex()} is no longer the canonical block "
-            f"{number}: read again"
-        ) from cause
 
 
 def _is_hash(block: BlockId) -> bool:

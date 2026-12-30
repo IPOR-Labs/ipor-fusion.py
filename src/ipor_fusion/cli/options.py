@@ -105,8 +105,8 @@ CHAIN = ChainType()
 
 
 class BlockNumberType(click.IntRange):
-    """A block number, 0 meaning the latest block like an omitted option:
-    callers fill optional integers with 0, and genesis never holds a vault."""
+    """A block number; 0 reads as an omitted option, since callers fill
+    optional integers with 0 and genesis never holds a vault."""
 
     name = "block"
 

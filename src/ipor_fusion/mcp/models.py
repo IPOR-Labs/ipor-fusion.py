@@ -22,10 +22,11 @@ Design notes:
   JSON keeps the key absent rather than null.
 - Models use extra="forbid": any new field added to build_vault_info_json that
   is not declared here will fail VaultInfoResponse.model_validate(). The SDK
-  types its documents as TypedDicts (`VaultInfoJson`, `MorphoBlueMarketJson`,
-  `MetaMorphoV1Json` / `MetaMorphoV2Json`); these models stay the source of
-  the published JSON schema. test_mcp_models.py::TestTypedDocumentsMirrorModels
-  holds each TypedDict to its model block by block, its pyright-checked
+  types its documents as TypedDicts (`VaultInfoJson`, `VaultDiffJson`,
+  `MorphoBlueMarketJson`, `MetaMorphoV1Json` / `MetaMorphoV2Json`); these
+  models stay the source of the published JSON schema.
+  test_mcp_models.py::TestTypedDocumentsMirrorModels holds each TypedDict to
+  its model block by block, its pyright-checked
   `_full_vault_info_dict` fixture is a `VaultInfoJson`, and the producer
   contract check in test_cli_commands.py::TestVaultInfoJson::test_json_output
   validates the real build_vault_info_json output against this model.
@@ -806,6 +807,97 @@ class VaultValidationResponse(_Base):
         description="LTV and health factor per lending market (Morpho, Aave "
         "V3/V4) and the positions that could not be read; null when the vault "
         "has no lending position."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Vault-diff models
+# ---------------------------------------------------------------------------
+
+
+class BalanceChangeModel(_Base):
+    """One balance at both ends of the range, in the underlying asset."""
+
+    before: Amount
+    after: Amount
+    delta: Amount = Field(
+        description="after - before; raw and formatted are negative when the "
+        "balance fell. A fall too small for formatted reads '-0.0': raw is exact."
+    )
+
+
+class _MarketRef(_Base):
+    market: str = Field(description="Market name; the id when it has no known name.")
+    market_id: MarketId
+
+
+# _MarketRef comes last so its fields come first, as the producer writes them.
+class MarketBalanceChangeModel(BalanceChangeModel, _MarketRef):
+    """The change of the balance the vault stores for one market."""
+
+
+class DiffBlockModel(_Base):
+    block: int
+    block_timestamp: int
+    block_timestamp_utc: str | None = Field(
+        description="block_timestamp as an ISO-8601 UTC string; "
+        "null for a time past the year 9999, which ISO-8601 cannot write."
+    )
+
+
+class DiffAssetModel(_Base):
+    """The underlying asset. It has no price, since the price can differ between
+    the two blocks."""
+
+    address: str
+    symbol: str = Field(description="'?' when it could not be read.")
+    decimals: int
+
+
+class DiffTransactionModel(_Base):
+    """The transaction whose block was diffed."""
+
+    hash: str
+    other_transactions: list[str] = Field(
+        description="The block's other transactions in which the vault emitted "
+        "an event; their effect is mixed into the changes. Empty means none was "
+        "seen: a plain transfer of the underlying to the vault is not detected."
+    )
+
+
+class VaultDiffResponse(_Base):
+    """A Plasma Vault's balances at the end of two blocks and their change."""
+
+    vault: str
+    chain: str
+    chain_id: ChainId
+    before: DiffBlockModel
+    after: DiffBlockModel = Field(
+        description="Every transaction after the before block, up to and "
+        "including the after block, contributes to the changes."
+    )
+    transaction: DiffTransactionModel | None = Field(
+        description="Set when one transaction's block was diffed; null for a "
+        "block range."
+    )
+    asset: DiffAssetModel
+    total_assets: BalanceChangeModel = Field(
+        description="The vault's own totalAssets(), read rather than summed: its "
+        "change can differ from the sum of the other changes."
+    )
+    underlying_balance_on_vault: BalanceChangeModel = Field(
+        description="The underlying held directly on the vault, outside any market."
+    )
+    rewards_manager_balance: BalanceChangeModel | None = Field(
+        description="Vested rewards counted in totalAssets, 0 without a rewards "
+        "manager; null when they could not be read at one of the blocks."
+    )
+    markets: list[MarketBalanceChangeModel] = Field(
+        description="Every market with a balance fuse at either block, unchanged "
+        "ones included. Balances are the ones the vault stores, refreshed only "
+        "when an operation touches the market or one it depends on: a delta mixes "
+        "the funds moved with the interest and price changes since the previous "
+        "refresh, and no change does not mean that the position earned nothing."
     )
 
 

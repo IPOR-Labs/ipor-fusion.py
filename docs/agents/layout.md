@@ -36,16 +36,23 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   health. `dependency_graph.py`: balance-graph checks.
 - `vault_data.py`: `fetch_vault_data` -> `VaultData` (with `FeeData`,
   `WithdrawManagerData`), `fetch_deployment_info`, cached `resolve_token_symbol` /
-  `resolve_token_decimals`. Composes `vault_reads.py` (degrade-to-`None` helpers),
-  `vault_managers.py` (fee and WithdrawManager), `vault_positions.py` (Morpho/Aave
-  position breakdowns and token prices), `vault_erc20.py` (ERC20_VAULT_BALANCE
-  holdings).
+  `resolve_token_decimals`. Composes `vault_reads.py` (degrade-to-`None` helpers
+  and the rewards manager balance rule), `vault_managers.py` (fee and
+  WithdrawManager), `vault_positions.py` (Morpho/Aave position breakdowns and token
+  prices), `vault_erc20.py` (ERC20_VAULT_BALANCE holdings).
+- `vault_diff.py`: `fetch_vault_balance_diff`, the stored per-market balances, idle
+  underlying, rewards and `totalAssets` at two blocks, with its own light reads
+  instead of two snapshots. `fetch_transaction_balance_diff`: the same over a
+  transaction's block, naming the block's other transactions in which the vault
+  emitted an event.
 - `vault_info.py`: `build_vault_info_json(data)`, the `fusion vault info --json`
   document, typed block by block (`VaultInfoJson` and nested TypedDicts), and
   `health_check_lists`. It renders the snapshot plus three inputs that are not chain
   state at its block: contract names via the injected `resolve_name` (Etherscan I/O
   on a pool), deployment fields the caller writes into the snapshot from
   `fetch_deployment_info`, and `age_days` from the wall clock.
+  `build_vault_diff_json`: `VaultDiffJson`, one document for both results of
+  `vault_diff.py`.
 - `explorer.py`: Etherscan V2 (single endpoint, needs API key).
 - `cache.py`: `ContractCache` protocol (`get`/`put` of immutable facts keyed
   `CacheKey(chain_id, address, field)`), `FileContractCache` (one JSON file, atomic
@@ -189,12 +196,14 @@ included, is acyclic.
 ## cli, mcp, entry points
 
 - `cli/`: `main.py` root group; `address_cmd.py`, `changelog_cmd.py`,
-  `config_cmd.py`, `fuse_cmd.py`, `market_cmd.py`, `preflight_cmd.py`,
-  `vault_cmd.py` orchestrate over SDK modules; `options.py` shared `--chain-id` /
-  address param types and chain/provider resolution; text output in
+  `config_cmd.py`, `diff_cmd.py` (`fusion vault diff`), `fuse_cmd.py`,
+  `market_cmd.py`, `preflight_cmd.py`, `vault_cmd.py` orchestrate over SDK
+  modules; `options.py` shared `--chain-id` / address param types and
+  chain/provider resolution; text output in
   `vault_info_view.py` (`fusion vault info`), `vault_markets_view.py` (fuses, balance
-  fuses, substrates, lending health), `oracle_mapping_view.py`; `vault_health.py`
-  renders validation; `vault_rendering.py` pure formatting; `config_store.py` (XDG
+  fuses, substrates, lending health), `vault_diff_view.py` (a `VaultDiffJson`
+  document), `oracle_mapping_view.py`; `vault_health.py` renders validation;
+  `vault_rendering.py` pure formatting; `config_store.py` (XDG
   `~/.config/ipor-fusion/`).
 - `mcp/`: `server.py` tools call the SDK directly (no subprocess); `models.py`
   pydantic output; `guide.py` exposes `ipor_fusion.guide` as resources and prompts.

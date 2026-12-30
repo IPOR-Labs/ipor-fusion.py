@@ -44,6 +44,7 @@ from ipor_fusion import (
     RoleAccountsJson,
     Roles,
     UsdAmountJson,
+    VaultDiffJson,
     VaultInfoJson,
     VaultValidationJson,
     build_role_accounts_json,
@@ -67,6 +68,7 @@ from ipor_fusion.mcp.models import (
     Reconciliation,
     RoleAccountsResponse,
     ServerInfoResponse,
+    VaultDiffResponse,
     VaultInfoResponse,
     VaultListEntry,
     VaultValidationResponse,
@@ -713,6 +715,9 @@ class TestTypedDocumentsMirrorModels:
 
     def test_vault_validation(self):
         _assert_mirrors(VaultValidationJson, VaultValidationResponse, "vault_validate")
+
+    def test_vault_diff(self):
+        _assert_mirrors(VaultDiffJson, VaultDiffResponse, "vault_diff")
 
     def test_oracle_mapping(self):
         _assert_mirrors(OracleMappingJson, OracleMappingResponse, "oracle_mapping")

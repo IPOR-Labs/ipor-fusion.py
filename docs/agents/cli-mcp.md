@@ -9,13 +9,13 @@ The rules are in [AGENTS.md](../../AGENTS.md).
   `fusion config` (set-provider, set-etherscan-key, show), `fusion fuse` (whitelist;
   via `fuse_whitelist.py`), `fusion market` (morpho-blue, meta-morpho), `fusion
   vault` (add, remove, list/ls, info, validate, role-accounts, oracle-mapping,
-  preflight), `fusion changelog`.
-- Read-only tools: `vault_info`, `vault_validate`, `vault_preflight`, `vault_list`,
-  `vault_role_accounts`, `vault_oracle_mapping`, `market_morpho_blue`,
+  preflight, diff), `fusion changelog`.
+- Read-only tools: `vault_info`, `vault_validate`, `vault_preflight`, `vault_diff`,
+  `vault_list`, `vault_role_accounts`, `vault_oracle_mapping`, `market_morpho_blue`,
   `market_meta_morpho`, `address_lookup`, `address_names`, `address_list`,
   `fuse_whitelist`, `config_show`, `server_info`.
 - Argument types `ChainArg`, `BlockArg`. Clients fill optional integers with `0`;
-  genesis never holds a vault, hence block `0` = latest.
+  genesis never holds a vault, hence block `0` = omitted.
 - The return type becomes `outputSchema`; the docstring keeps only a one-line
   summary, behavioral notes and cost warnings (repeated schema prose drifts).
 

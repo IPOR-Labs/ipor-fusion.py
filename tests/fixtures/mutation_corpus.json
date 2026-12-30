@@ -155,7 +155,7 @@
   {
     "id": "M18",
     "path": "src/ipor_fusion/mcp/server.py",
-    "symbol": "_zero_block_is_latest",
+    "symbol": "_zero_block_is_omitted",
     "before": "return value or None",
     "after": "return value",
     "witness": "tests/test_mutation_mcp_witnesses.py::test_block_zero_reaches_tool_as_latest",

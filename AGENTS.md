@@ -127,7 +127,7 @@ gates, golden output or live/simulation tests.
 | Python 3.12 runtime, 3.11 floor | `.python-version` + CI `python-version` default; `requires-python`, ruff `target-version`, pyright `pythonVersion` |
 | `IporFusionMarkets`, `Roles` | `market_ids.py`, `config/roles.py` mirror `IporFusionMarkets.sol`, `Roles.sol` in `ipor-fusion/contracts/libraries/`; drift-gated by `tests/test_solidity_mirrors.py`: bump its pinned ref in the change that syncs the mirrors. An id from a contracts feature branch ahead of the ref goes in the test's `_AHEAD_OF_UPSTREAM` allowlist until the ref catches up |
 | substrate decoders | `substrates.py` registry mirrors each market's `contracts/fuses/<protocol>/*SubstrateLib.sol` or `*FuseLib.sol` |
-| `vault_info` / `fusion market` JSON shapes | builders and TypedDicts (`VaultInfoJson`, `MorphoBlueMarketJson`, `MetaMorphoV1Json` / `V2Json`) in `vault_info.py` / `market_info.py`, models in `mcp/models.py` (`extra="forbid"`, the published schema), the `_full_vault_info_dict` fixture in `test_mcp_models.py` |
+| `vault_info` / vault diff / `fusion market` JSON shapes | builders and TypedDicts (`VaultInfoJson`, `VaultDiffJson`, `MorphoBlueMarketJson`, `MetaMorphoV1Json` / `V2Json`) in `vault_info.py` / `market_info.py`, models in `mcp/models.py` (`extra="forbid"`, the published schema), the `_full_vault_info_dict` fixture in `test_mcp_models.py` |
 | CLI command set | each CLI command has a tool in `mcp/server.py` with the same arguments (`changelog` maps to `server_info`; `--json` and display filters are CLI-only), enforced by `tests/test_cli_mcp_parity.py`; RPC-backed commands resolve chain and provider through `cli/config_store.resolve_chain_id` (`fusion address` reads no RPC: omitted chain means every registry chain) |
 
 ## Layout (`src/ipor_fusion/`)
@@ -231,7 +231,7 @@ command, MCP tool, JSON document or fee wording.
 - Every CLI command has an MCP tool with the same argument names (`fusion
   changelog` maps to `server_info`, the rest share names). An optional chain or
   block is `None` when omitted; a chain of `0` is refused, a block of `0` reads
-  as latest. Mutating: `vault_add`, `vault_remove`, `config_set_provider`,
+  as omitted. Mutating: `vault_add`, `vault_remove`, `config_set_provider`,
   `config_set_etherscan_key`; the rest are read-only.
 - `vault info`: keep new reads inside a `Multicall3` batch, not per-call round
   trips.
