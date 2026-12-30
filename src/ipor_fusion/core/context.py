@@ -520,7 +520,9 @@ class InFlightLimit:
 
 def witness_batches(pinned: Web3Context, log: WitnessLog | None) -> None:
     """Make the Multicall3 batches of ``pinned``, a fresh `Web3Context.at_block`
-    copy, report to ``log`` which block they ran in. A stand-in context that
-    implements only the reads is left alone."""
-    if isinstance(pinned, Web3Context):
+    copy, report to ``log`` which block they ran in, and to the log the context
+    already had. A stand-in context that implements only the reads is left
+    alone."""
+    if isinstance(pinned, Web3Context) and log is not None:
+        log.parent = pinned._block_witness
         pinned._block_witness = log

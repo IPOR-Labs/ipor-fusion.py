@@ -28,7 +28,7 @@ Status: preview, not production. The contracts behind it are under active develo
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Self, TypeVar
 
@@ -38,7 +38,12 @@ from eth_typing import ChecksumAddress
 from eth_utils import function_signature_to_4byte_selector, to_checksum_address
 
 from ipor_fusion.abi_encoding import encode
-from ipor_fusion.core.context import Web3Context
+from ipor_fusion.core.block_witness import (
+    BLOCK_NUMBER_CHAINS,
+    BlockWitness,
+    WitnessLog,
+)
+from ipor_fusion.core.context import Web3Context, witness_batches
 from ipor_fusion.core.contract import Call
 from ipor_fusion.core.multicall import Multicall3
 from ipor_fusion.core.oracle import PriceOracleMiddleware
@@ -1005,6 +1010,8 @@ class HyperCoreVaultState:
     pending: HyperCorePendingState | None
     perp_markets: tuple[HyperCorePerpMarket, ...]
     unsupported_perp_assets: tuple[HyperCoreAsset, ...] = ()
+    # Which blocks the batches ran in; None when the context named no number.
+    block_witness: BlockWitness | None = field(default=None, compare=False)
 
     @property
     def expected_balance_fuse_value_wad(self) -> int | None:
@@ -1066,7 +1073,22 @@ def read_hypercore_vault_state(
     chain or given, and its answer decodes; ``None`` otherwise, without
     affecting the rest) and the granted perp markets with their coin names, all
     at ``ctx.default_block``. A granted asset outside both perp families goes
-    in ``unsupported_perp_assets``."""
+    in ``unsupported_perp_assets``.
+
+    The reads take several batches, and a node can answer each from another
+    block. With a context pinned to a number, ``block_witness`` says whether
+    they all ran in it (its ``status``); the substrate read between the batches
+    is not covered."""
+    block = ctx.default_block
+    log = None
+    if (
+        isinstance(ctx, Web3Context)
+        and isinstance(block, int)
+        and ctx.chain_id in BLOCK_NUMBER_CHAINS
+    ):
+        log = WitnessLog("number", block, block)
+        ctx = ctx.at_block(block)
+        witness_batches(ctx, log)
     nav = read_hypercore_nav(ctx, vault, market_id)
     pv = PlasmaVault(vault)
     reader = HyperCoreReader()
@@ -1108,6 +1130,7 @@ def read_hypercore_vault_state(
         unsupported_perp_assets=tuple(
             asset for asset, _, _ in grants if not _is_perp_asset(asset)
         ),
+        block_witness=log.report() if log else None,
     )
 
 

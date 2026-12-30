@@ -794,6 +794,18 @@ Not covered: `eth_getCode`, `eth_getStorageAt`, log scans, reads outside a batch
 (including a failed sub-call run again on its own), HyperCore precompiles and
 `eth_simulateV1`.
 
+Three other readers say which block they read, in the same way:
+
+- `read_hypercore_transfer_snapshot` (and the `after` of `read_hypercore_transfer_outcome`):
+  `block_number` is the block the node answered from, not the one asked for. Where the node
+  did not say, it is the one asked for and `block_witness.status` is `"not_checked"`. So
+  two snapshots answered from the same head have one `block_number`, and
+  `compare_hypercore_transfer` refuses them.
+- `CrosschainLane.read_hub_state`: `LaneHubState.block_number` and `block_witness`.
+- `read_hypercore_vault_state` reads in several batches, so it reports no single number:
+  with a context pinned to a number, `block_witness.status` says whether all of them ran in
+  that block.
+
 ### Supported networks
 
 The on-chain vault tooling (`fusion vault info`, `role-accounts`, `oracle-mapping`) is
