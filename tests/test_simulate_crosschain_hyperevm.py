@@ -62,6 +62,7 @@ from ipor_fusion.crosschain import (
     CcipLane,
     CcipRouteConfig,
     CcipTransport,
+    CrosschainFactoryAbi,
     CrosschainSimulator,
     CrosschainSubstrateLib,
     CrosschainTransportKind,
@@ -1093,7 +1094,9 @@ def _prepare_asset_run(
     # calls on HyperEVM, it was starved.
     hub.next_block(time_shift_seconds=1).with_block_override(gasLimit=30_000_000)
     spoke.next_block(time_shift_seconds=1).with_block_override(gasLimit=30_000_000)
-    ccip_factory = CcipCrosschainFactory(factory_address)
+    ccip_factory = CcipCrosschainFactory(
+        factory_address, abi=CrosschainFactoryAbi.LEGACY
+    )
     source_executor_address = simulator.observe(
         ARBITRUM,
         ccip_factory.compute_executor_address(OWNER, user_salt),

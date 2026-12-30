@@ -84,6 +84,8 @@ class ExecutorInitParams:
     min_update_interval: Period
     deployment_ttl: Period
     transfer_staleness_max: Period
+    #: ``anchorBandBps``: see ``SafetyConfig.anchor_band_bps``.
+    anchor_band_bps: int | None = None
 
     def as_tuple(
         self,
@@ -373,10 +375,13 @@ class StargateCrosschainFactory(CrosschainFactory):
         it, or ``.call(ctx)`` inside a simulation to preview the address (equal to
         ``compute_executor_address``). Reverts ``CreatorNotAllowed`` while
         creation is restricted and the caller is not allowlisted."""
+        struct, config = self._executor_config(
+            _EXECUTOR_INIT_PARAMS_TUPLE, params.as_tuple(), params.anchor_band_bps
+        )
         return self._view(
-            f"createExecutor(bytes32,{_EXECUTOR_INIT_PARAMS_TUPLE})",
+            f"createExecutor(bytes32,{struct})",
             user_salt,
-            params.as_tuple(),
+            config,
             output_types=["address"],
             decoder=_address,
         )

@@ -127,6 +127,7 @@ from ipor_fusion.crosschain import (
     CcipRouteConfig,
     CcipTransport,
     Command,
+    CrosschainFactoryAbi,
     CrosschainSimulator,
     CrosschainSubstrateLib,
     LaneFuses,
@@ -885,7 +886,9 @@ def _set_up_vaults(
 
     # Step 5: the executor, bound to the hub vault for life.
     hub.add_call(
-        CcipCrosschainFactory(CCIP_FACTORY).create_executor(
+        CcipCrosschainFactory(
+            CCIP_FACTORY, abi=CrosschainFactoryAbi.LEGACY
+        ).create_executor(
             EXECUTOR_SALT, USDC_ASSET_ID, hub_instance.plasma_vault, safety_config()
         ),
         from_=VAULT_OWNER,

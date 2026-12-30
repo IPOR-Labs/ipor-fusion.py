@@ -1,0 +1,3273 @@
+{
+ "LEGACY": {
+  "contracts_revision": "10f0f8e4031980b6f130d4f6460c6f8edfbcab32",
+  "factories": {
+   "ccip": "0xAd84580810A4e498F5F13Ad8506F73782FB472FA",
+   "stargate": "0x65f6146DAc3FCccc03cffE28726913D80BC00Bc6"
+  },
+  "functions": {
+   "CcipCrosschainExecutor": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "BALANCE_APPROVER()": [
+     "address"
+    ],
+    "BALANCE_PROPOSER()": [
+     "address"
+    ],
+    "BALANCE_STALENESS_MAX()": [
+     "uint256"
+    ],
+    "BIG_CHANGE_BPS()": [
+     "uint256"
+    ],
+    "CCIP_ROUTER()": [
+     "address"
+    ],
+    "DECIMAL_CONVERSION_RATE()": [
+     "uint256"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "MANAGER()": [
+     "address"
+    ],
+    "MIN_UPDATE_INTERVAL()": [
+     "uint256"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "TRANSFER_STALENESS_MAX()": [
+     "uint256"
+    ],
+    "accountingEpoch(uint256)": [
+     "uint64"
+    ],
+    "activeCommand(uint256)": [
+     "bytes32"
+    ],
+    "activeProposalId(uint256)": [
+     "uint256"
+    ],
+    "activeReturn(uint256)": [
+     "bytes32"
+    ],
+    "approveBalance(uint256)": [],
+    "attestationAnchorPrincipal(uint256)": [
+     "uint256"
+    ],
+    "attestationNetPrincipal(uint256)": [
+     "uint256"
+    ],
+    "balanceRequestOutstanding(uint256)": [
+     "bool"
+    ],
+    "cancelCommand(uint256,bytes32,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "cancelPendingReturn(uint256)": [],
+    "cancelRescue(uint256)": [],
+    "cancelStalePendingReturn(uint256)": [],
+    "cancelledRecallCount(uint256)": [
+     "uint32"
+    ],
+    "cancelledRecallGeneration(uint256)": [
+     "uint32"
+    ],
+    "cancelledRecallGenerationOf(bytes32)": [
+     "uint32"
+    ],
+    "cancelledRecallLatestAt(uint256)": [
+     "uint64"
+    ],
+    "cancelledRecallPendingAt(uint256)": [
+     "uint64"
+    ],
+    "ccipReceive((bytes32,uint64,bytes,bytes,(address,uint256)[]))": [],
+    "ccipRoute(uint256)": [
+     "(uint64,address,address,uint96,uint96,uint256,bool)"
+    ],
+    "chainBlocked(uint256)": [
+     "bool"
+    ],
+    "chainIdOfSelector(uint64)": [
+     "uint256"
+    ],
+    "claimAsset(uint256)": [],
+    "commandAction(bytes32)": [
+     "uint8"
+    ],
+    "commandConfigEpoch(uint256)": [
+     "uint64"
+    ],
+    "commandDepositTarget(bytes32)": [
+     "address"
+    ],
+    "commandStatus(bytes32)": [
+     "uint8"
+    ],
+    "dispatcherChainIds(uint256)": [
+     "uint256"
+    ],
+    "executeChainRescue(uint256,uint8,uint256,uint256)": [],
+    "executeForceResolveOutbound(uint256,bytes32,bool)": [],
+    "executeRescue(uint256,bytes)": [],
+    "executorInterfaceVersion()": [
+     "uint32"
+    ],
+    "frontierRepairPending(uint256)": [
+     "bool"
+    ],
+    "getBalance()": [
+     "uint256"
+    ],
+    "getBalanceByChain(uint256)": [
+     "uint256"
+    ],
+    "getBalanceUnchecked()": [
+     "uint256"
+    ],
+    "hasDispatcher(uint256)": [
+     "bool"
+    ],
+    "idleLedger()": [
+     "uint256"
+    ],
+    "isDispatcherReady(uint256)": [
+     "bool"
+    ],
+    "lastApprovedObservedAt(uint256)": [
+     "uint64"
+    ],
+    "lastBalanceRequestAt(uint256)": [
+     "uint64"
+    ],
+    "lastRemoteStateVersion(uint256)": [
+     "uint64"
+    ],
+    "lastValueMovingReceiptAt(uint256)": [
+     "uint64"
+    ],
+    "markDispatcherReady(uint256)": [],
+    "nextCommandSequence(uint256)": [
+     "uint64"
+    ],
+    "oldestPendingAt(uint256)": [
+     "uint64"
+    ],
+    "outboundInFlight(uint256)": [
+     "uint256"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "pendingTransferCount(uint256)": [
+     "uint8"
+    ],
+    "processedCcipMessage(bytes32)": [
+     "bool"
+    ],
+    "proposeBalance(uint256,uint256,uint64,uint64,uint64,uint64,bytes32)": [
+     "uint256"
+    ],
+    "registerRoute(uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "rejectBalanceAndBlock(uint256)": [],
+    "requestAssetsFromDispatcher(uint256,uint256,uint256,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "requestRemoteBalance(uint256,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "retryCommand(uint256,bytes32,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "scheduleChainRescue(uint8,uint256,uint256)": [
+     "uint256"
+    ],
+    "scheduleForceResolveOutbound(bytes32,bool)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "sendAssetToDispatcher(uint256,uint256,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "sendAssetToDispatcher(uint256,uint256,uint256,address,uint256,uint256)": [
+     "bytes32"
+    ],
+    "sendCommandToDispatcher(uint256,(bytes32,uint64,uint64,uint8,uint64,bytes),uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "settledRemoteBalance(uint256)": [
+     "uint256"
+    ],
+    "supportsInterface(bytes4)": [
+     "bool"
+    ],
+    "syncRoutePolicy(uint256,address,uint256,uint256)": [],
+    "transportKind()": [
+     "uint8"
+    ],
+    "updateVaults(uint256,address[],bool,bool,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "vetoAllPendingRescues()": []
+   },
+   "CcipCrosschainDispatcher": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "CCIP_ROUTER()": [
+     "address"
+    ],
+    "DECIMAL_CONVERSION_RATE()": [
+     "uint256"
+    ],
+    "EXECUTOR_CHAIN_ID()": [
+     "uint256"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "MAX_QUEUED_RESPONSES()": [
+     "uint256"
+    ],
+    "MAX_TRACKED_VAULTS()": [
+     "uint256"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "RESERVED_FOR_VALUE_MOVING()": [
+     "uint256"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "accountedBalance()": [
+     "uint256"
+    ],
+    "cancelRescue(uint256)": [],
+    "ccipReceive((bytes32,uint64,bytes,bytes,(address,uint256)[]))": [],
+    "ccipRoute(uint256)": [
+     "(uint64,address,address,uint96,uint96,uint256,bool)"
+    ],
+    "chainIdOfSelector(uint64)": [
+     "uint256"
+    ],
+    "commandCommitment(bytes32)": [
+     "bytes32"
+    ],
+    "commandConfigEpoch()": [
+     "uint64"
+    ],
+    "commandStatus(bytes32)": [
+     "uint8"
+    ],
+    "configureVaults(address[],bool)": [],
+    "dispatchResponseSelf(uint64)": [
+     "bytes32"
+    ],
+    "executeAdminRecall(uint256,uint256)": [],
+    "executeRescue(uint256,bytes)": [],
+    "executeSkipStuckResponse(uint256,uint64)": [],
+    "flushResponse()": [
+     "bytes32"
+    ],
+    "flushResponse(uint256)": [
+     "uint256"
+    ],
+    "isAllowedVault(address)": [
+     "bool"
+    ],
+    "isTrackedVault(address)": [
+     "bool"
+    ],
+    "nextCommandSequence()": [
+     "uint64"
+    ],
+    "observation()": [
+     "(uint256,uint256,uint256,uint64,uint64,bytes32,uint256,uint256)"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "plasmaVaultWithdrawManager()": [
+     "address"
+    ],
+    "processedCcipMessage(bytes32)": [
+     "bool"
+    ],
+    "processedOperation(bytes32)": [
+     "bool"
+    ],
+    "queuedResponse(uint64)": [
+     "bytes",
+     "address",
+     "uint256"
+    ],
+    "queuedTokenAmount()": [
+     "uint256"
+    ],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "responseQueueHead()": [
+     "uint64"
+    ],
+    "responseQueueTail()": [
+     "uint64"
+    ],
+    "runStoredCommand(uint8,(bytes32,uint64,uint64,uint8,uint64,bytes),bytes)": [
+     "int256"
+    ],
+    "scheduleAdminRecall(uint256)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "scheduleSkipStuckResponse(uint64)": [
+     "uint256"
+    ],
+    "stateVersion()": [
+     "uint64"
+    ],
+    "supportsInterface(bytes4)": [
+     "bool"
+    ],
+    "syncRoutePolicy(address,uint256,uint256)": [],
+    "trackedIdle()": [
+     "uint256"
+    ],
+    "trackedPositionSetHash()": [
+     "bytes32"
+    ],
+    "trackedVaults(uint256)": [
+     "address"
+    ],
+    "trackedVaultsLength()": [
+     "uint256"
+    ],
+    "vaultsInitialized()": [
+     "bool"
+    ],
+    "vetoAllPendingRescues()": []
+   },
+   "CcipCrosschainFactory": {
+    "CCIP_ROUTER()": [
+     "address"
+    ],
+    "CONFIG_DELAY()": [
+     "uint256"
+    ],
+    "DEPLOYMENT_TTL()": [
+     "uint256"
+    ],
+    "MAX_DEPLOYMENT_ATTEMPTS()": [
+     "uint8"
+    ],
+    "OWNER()": [
+     "address"
+    ],
+    "assetConfig(bytes32)": [
+     "address",
+     "uint8",
+     "bool"
+    ],
+    "assetFrozen(bytes32)": [
+     "bool"
+    ],
+    "cancelExpiredDeployment(address,uint256)": [],
+    "cancelScheduledConfig(bytes32)": [],
+    "cancelledDeploymentTicket(address,uint256)": [
+     "bytes32"
+    ],
+    "ccipReceive((bytes32,uint64,bytes,bytes,(address,uint256)[]))": [],
+    "ccipRoute(uint256)": [
+     "(uint64,address,address,uint96,uint96,uint256,bool)"
+    ],
+    "chainIdOfSelector(uint64)": [
+     "uint256"
+    ],
+    "computeExecutorAddress(address,bytes32)": [
+     "address"
+    ],
+    "configureCreationCodes(bytes,bytes)": [],
+    "consumedTicket(bytes32)": [
+     "bool"
+    ],
+    "createExecutor(bytes32,bytes32,address,(address,address,address,address,uint256,uint256,uint256,uint256,uint256))": [
+     "address"
+    ],
+    "creationCodesConfigured()": [
+     "bool"
+    ],
+    "creationRestricted()": [
+     "bool"
+    ],
+    "deployDispatcherForTicket((bytes32,address,uint256,uint256,bytes32,uint8,address[],address,address,uint256),uint256)": [
+     "address"
+    ],
+    "deploymentAttempts(address,uint256)": [
+     "uint8"
+    ],
+    "dispatcherCreationCodeHash()": [
+     "bytes32"
+    ],
+    "dispatcherDeploymentGasLimit(uint256)": [
+     "uint96"
+    ],
+    "executeAsset(bytes32,address,uint8)": [],
+    "executeDispatcherDeploymentGasLimit(uint256,uint96)": [],
+    "executeFactoryRoute(uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "executorCreationCodeHash()": [
+     "bytes32"
+    ],
+    "executorsOf(address)": [
+     "address[]"
+    ],
+    "factoryInterfaceVersion()": [
+     "uint32"
+    ],
+    "isAllowedCreator(address)": [
+     "bool"
+    ],
+    "isCancelledDeploymentTicket(address,uint256,bytes32)": [
+     "bool"
+    ],
+    "isDispatcher(address)": [
+     "bool"
+    ],
+    "isExecutor(address)": [
+     "bool"
+    ],
+    "pendingDeploymentCreatedAt(address,uint256)": [
+     "uint64"
+    ],
+    "pendingDeploymentTicket(address,uint256)": [
+     "bytes32"
+    ],
+    "processedCcipMessage(bytes32)": [
+     "bool"
+    ],
+    "registerExecutorRoute(address,uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "requestDispatcher(address,uint256,address[],uint256)": [
+     "bytes32"
+    ],
+    "resetDeploymentAttempts(address,uint256)": [],
+    "saltOf(address)": [
+     "bytes32"
+    ],
+    "scheduleAsset(bytes32,address,uint8)": [],
+    "scheduleDispatcherDeploymentGasLimit(uint256,uint96)": [],
+    "scheduleFactoryRoute(uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "scheduledAssetCount(bytes32)": [
+     "uint256"
+    ],
+    "scheduledConfig(bytes32)": [
+     "uint64"
+    ],
+    "setCreationRestricted(bool)": [],
+    "setCreatorAllowed(address,bool)": [],
+    "supportsInterface(bytes4)": [
+     "bool"
+    ],
+    "sweepNative(address,uint256)": [],
+    "sweepToken(address,address,uint256)": [],
+    "syncCcipRoutePolicy(address,uint256)": []
+   },
+   "CcipCrosschainSupplyFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((address,address,uint256,uint256,uint256,address,uint256,uint256))": [],
+    "exit((address,uint256,uint256,uint256,uint256,address,uint256))": []
+   },
+   "CcipCrosschainCommandFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((uint8,address,uint256,(uint64,address,address,uint96,uint96,uint256,bool),address[],bool,bool,(bytes32,uint64,uint64,uint8,uint64,bytes),uint256,address,uint256))": []
+   },
+   "StargateCrosschainExecutor": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "BALANCE_APPROVER()": [
+     "address"
+    ],
+    "BALANCE_PROPOSER()": [
+     "address"
+    ],
+    "BIG_CHANGE_BPS()": [
+     "uint256"
+    ],
+    "DEPLOYMENT_TTL()": [
+     "uint256"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_CHAIN_ID()": [
+     "uint256"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "MANAGER()": [
+     "address"
+    ],
+    "MIN_UPDATE_INTERVAL()": [
+     "uint256"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "STALENESS_MAX()": [
+     "uint256"
+    ],
+    "STARGATE_POOL()": [
+     "address"
+    ],
+    "TRANSFER_STALENESS_MAX()": [
+     "uint256"
+    ],
+    "accountingEpoch(uint256)": [
+     "uint64"
+    ],
+    "acknowledgedRemoteStateVersion(uint256)": [
+     "uint64"
+    ],
+    "activeCommand(uint256)": [
+     "bool",
+     "bool",
+     "bool",
+     "uint8",
+     "bytes32",
+     "uint64",
+     "uint64"
+    ],
+    "activeCommandAction(uint256)": [
+     "uint8"
+    ],
+    "activeCommandTarget(uint256)": [
+     "address"
+    ],
+    "activeProposalId(uint256)": [
+     "uint256"
+    ],
+    "allowInitializePath((uint32,bytes32,uint64))": [
+     "bool"
+    ],
+    "approveBalance(uint256)": [],
+    "attestationAnchorPrincipal(uint256)": [
+     "uint256"
+    ],
+    "cancelCommand(uint256)": [],
+    "cancelDispatcherRequest(uint256)": [],
+    "cancelRescue(uint256)": [],
+    "cancelStaleReturnRequest(uint256)": [],
+    "cancelledRecallClock(uint256)": [
+     "uint32",
+     "uint64",
+     "uint32",
+     "uint64"
+    ],
+    "chainBlocked(uint256)": [
+     "bool"
+    ],
+    "chainConfigEpoch(uint256)": [
+     "uint64"
+    ],
+    "chainIdOf(uint32)": [
+     "uint256"
+    ],
+    "claimAsset(uint256)": [],
+    "combineOptions(uint32,uint16,bytes)": [
+     "bytes"
+    ],
+    "createDispatcher(uint256,address[])": [],
+    "deploymentRequestInfo(uint256)": [
+     "uint256",
+     "address[]"
+    ],
+    "deploymentStatus(uint256)": [
+     "uint8"
+    ],
+    "dispatcherChainIds(uint256)": [
+     "uint256"
+    ],
+    "eidOf(uint256)": [
+     "uint32"
+    ],
+    "endpoint()": [
+     "address"
+    ],
+    "enforcedOptions(uint32,uint16)": [
+     "bytes"
+    ],
+    "executeForceResolveTransfer(uint256,bytes32,uint8)": [],
+    "executeForceSetSettledBalance(uint256,uint256,uint256,uint64,uint64,bool)": [],
+    "executeRescue(uint256,bytes)": [],
+    "frontierRepairPending(uint256)": [
+     "bool"
+    ],
+    "getBalance()": [
+     "uint256"
+    ],
+    "getBalanceByChain(uint256)": [
+     "uint256"
+    ],
+    "getBalanceUnchecked()": [
+     "uint256"
+    ],
+    "hasDispatcher(uint256)": [
+     "bool"
+    ],
+    "idleLedger()": [
+     "uint256"
+    ],
+    "inFlightSince(uint256)": [
+     "uint64"
+    ],
+    "isComposeMsgSender((uint32,bytes32,uint64),bytes,address)": [
+     "bool"
+    ],
+    "isDispatcherReady(uint256)": [
+     "bool"
+    ],
+    "lastApprovalAt(uint256)": [
+     "uint64"
+    ],
+    "lastApprovedObservedAt(uint256)": [
+     "uint64"
+    ],
+    "lzCompose(address,bytes32,bytes,address,bytes)": [],
+    "lzReceive((uint32,bytes32,uint64),bytes32,bytes,address,bytes)": [],
+    "nextNonce(uint32,bytes32)": [
+     "uint64"
+    ],
+    "nextSequenceToSend(uint256)": [
+     "uint64"
+    ],
+    "noClockReturnCount(uint256)": [
+     "uint32"
+    ],
+    "oAppVersion()": [
+     "uint64",
+     "uint64"
+    ],
+    "onDispatcherCreated(uint256,uint256,address)": [],
+    "onDispatcherRequestCancelled(uint256)": [],
+    "onDispatcherRequestFailed(uint256)": [],
+    "outboundInFlight(uint256)": [
+     "uint256"
+    ],
+    "owner()": [
+     "address"
+    ],
+    "peers(uint32)": [
+     "bytes32"
+    ],
+    "pendingArrivalReserve()": [
+     "uint256"
+    ],
+    "pendingRequestByChain(uint256)": [
+     "uint256"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "pendingTransferCount(uint256)": [
+     "uint256"
+    ],
+    "proposalCount()": [
+     "uint256"
+    ],
+    "proposals(uint256)": [
+     "uint256",
+     "uint256",
+     "uint64",
+     "uint64",
+     "uint64",
+     "uint64",
+     "bytes32",
+     "uint64",
+     "uint8"
+    ],
+    "proposeBalance((uint256,uint256,uint64,uint64,uint64,uint64,bytes32))": [],
+    "registerChain(uint256,uint32,bytes)": [],
+    "registeredChainCount()": [
+     "uint256"
+    ],
+    "rejectAndBlockProposal(uint256)": [],
+    "renounceOwnership()": [],
+    "requestAssetsFromDispatcher(uint256,uint256,uint256,bytes)": [],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "retryCommand(uint256)": [],
+    "retryCommandWithBudget(uint256,uint64)": [],
+    "returnInFlight(uint256)": [
+     "uint256"
+    ],
+    "scheduleForceResolveTransfer(bytes32,uint8)": [
+     "uint256"
+    ],
+    "scheduleForceSetSettledBalance(uint256,uint256,uint64,uint64,bool)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "sendAssetToDispatcher(uint256,uint256,uint256,bytes)": [],
+    "sendCommandToDispatcher(uint256,(bytes32,uint64,uint64,uint8,uint64,bytes))": [],
+    "setDelegate(address)": [],
+    "setEnforcedOptions((uint32,uint16,bytes)[])": [],
+    "setPeer(uint32,bytes32)": [],
+    "settledRemoteBalance(uint256)": [
+     "uint256"
+    ],
+    "transferOwnership(address)": [],
+    "updatePlasmaVaults(uint256,address[])": [],
+    "vetoAllPendingRescues()": []
+   },
+   "StargateCrosschainDispatcher": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "EXECUTOR_CHAIN_ID()": [
+     "uint256"
+    ],
+    "EXECUTOR_EID()": [
+     "uint32"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "STARGATE_POOL()": [
+     "address"
+    ],
+    "allowInitializePath((uint32,bytes32,uint64))": [
+     "bool"
+    ],
+    "allowedDepositVaults(uint256)": [
+     "address"
+    ],
+    "cancelRescue(uint256)": [],
+    "chainIdOf(uint32)": [
+     "uint256"
+    ],
+    "combineOptions(uint32,uint16,bytes)": [
+     "bytes"
+    ],
+    "commandConfigEpoch()": [
+     "uint64"
+    ],
+    "commandStatus(bytes32)": [
+     "uint8"
+    ],
+    "eidOf(uint256)": [
+     "uint32"
+    ],
+    "endpoint()": [
+     "address"
+    ],
+    "enforcedOptions(uint32,uint16)": [
+     "bytes"
+    ],
+    "executeAdminRecall(uint256,uint256)": [],
+    "executeForceUntrack(uint256,address)": [],
+    "executeRescue(uint256,bytes)": [],
+    "getAllowedVaults()": [
+     "address[]"
+    ],
+    "getTrackedVaults()": [
+     "address[]"
+    ],
+    "isAllowedVault(address)": [
+     "bool"
+    ],
+    "isComposeMsgSender((uint32,bytes32,uint64),bytes,address)": [
+     "bool"
+    ],
+    "isTrackedVault(address)": [
+     "bool"
+    ],
+    "lzCompose(address,bytes32,bytes,address,bytes)": [],
+    "lzReceive((uint32,bytes32,uint64),bytes32,bytes,address,bytes)": [],
+    "nextCommandSequence()": [
+     "uint64"
+    ],
+    "nextNonce(uint32,bytes32)": [
+     "uint64"
+    ],
+    "oAppVersion()": [
+     "uint64",
+     "uint64"
+    ],
+    "observation()": [
+     "(uint256,address[],uint256[],uint64,uint64,bytes32,bool[],uint256)"
+    ],
+    "owner()": [
+     "address"
+    ],
+    "peers(uint32)": [
+     "bytes32"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "plasmaVaultWithdrawManager()": [
+     "address"
+    ],
+    "recallConsumed(bytes32)": [
+     "bool"
+    ],
+    "renounceOwnership()": [],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "runBusinessSelf(bytes32,uint8,bytes)": [
+     "int256"
+    ],
+    "scheduleAdminRecall(uint256)": [
+     "uint256"
+    ],
+    "scheduleForceUntrack(address)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "setDelegate(address)": [],
+    "setEnforcedOptions((uint32,uint16,bytes)[])": [],
+    "setPeer(uint32,bytes32)": [],
+    "stateVersion()": [
+     "uint64"
+    ],
+    "trackedIdle()": [
+     "uint256"
+    ],
+    "trackedPositionVaults(uint256)": [
+     "address"
+    ],
+    "transferOwnership(address)": [],
+    "transferSettled(bytes32)": [
+     "bool"
+    ],
+    "vetoAllPendingRescues()": []
+   },
+   "StargateCrosschainFactory": {
+    "ADMIN()": [
+     "address"
+    ],
+    "CONFIG_DELAY()": [
+     "uint256"
+    ],
+    "CREATE_DISPATCHER_MSG_TYPE()": [
+     "uint16"
+    ],
+    "DEPLOYMENT_ACK_MSG_TYPE()": [
+     "uint16"
+    ],
+    "DEPLOYMENT_NACK_MSG_TYPE()": [
+     "uint16"
+    ],
+    "MAX_DEPLOYMENT_ATTEMPTS()": [
+     "uint8"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "allowInitializePath((uint32,bytes32,uint64))": [
+     "bool"
+    ],
+    "assetConfig(bytes32)": [
+     "address",
+     "address",
+     "bool"
+    ],
+    "assetFrozen(bytes32)": [
+     "bool"
+    ],
+    "cancelPendingDeployment(uint256)": [],
+    "cancelRescue(uint256)": [],
+    "chainIdOf(uint32)": [
+     "uint256"
+    ],
+    "combineOptions(uint32,uint16,bytes)": [
+     "bytes"
+    ],
+    "computeExecutorAddress(address,bytes32)": [
+     "address"
+    ],
+    "configureCreationCodes(bytes,bytes)": [],
+    "configureDispatcherCreationCode(bytes)": [],
+    "configureExecutorCreationCode(bytes)": [],
+    "consumedTicket(bytes32)": [
+     "uint8",
+     "bytes32",
+     "address"
+    ],
+    "createExecutor(bytes32,(bytes32,address,address,address,uint256,address,address,uint256,uint256,uint256,uint256,uint256))": [
+     "address"
+    ],
+    "creationCodesConfigured()": [
+     "bool"
+    ],
+    "creationRestricted()": [
+     "bool"
+    ],
+    "deploymentAttempts(address,uint256)": [
+     "uint8"
+    ],
+    "dispatcherCreationCodeHash()": [
+     "bytes32"
+    ],
+    "eidOf(uint256)": [
+     "uint32"
+    ],
+    "endpoint()": [
+     "address"
+    ],
+    "enforcedOptions(uint32,uint16)": [
+     "bytes"
+    ],
+    "executeAssetConfig(bytes32)": [],
+    "executePathConfig(uint256)": [],
+    "executeRescue(uint256,bytes)": [],
+    "executorCreationCodeHash()": [
+     "bytes32"
+    ],
+    "executorsOf(address)": [
+     "address[]"
+    ],
+    "isAllowedCreator(address)": [
+     "bool"
+    ],
+    "isComposeMsgSender((uint32,bytes32,uint64),bytes,address)": [
+     "bool"
+    ],
+    "isExecutor(address)": [
+     "bool"
+    ],
+    "lzReceive((uint32,bytes32,uint64),bytes32,bytes,address,bytes)": [],
+    "maxNativeFee(uint256)": [
+     "uint256"
+    ],
+    "nextNonce(uint32,bytes32)": [
+     "uint64"
+    ],
+    "oAppVersion()": [
+     "uint64",
+     "uint64"
+    ],
+    "ownDeployment(address)": [
+     "bool",
+     "bytes32",
+     "bytes32"
+    ],
+    "owner()": [
+     "address"
+    ],
+    "pathFrozen(uint256)": [
+     "bool"
+    ],
+    "peers(uint32)": [
+     "bytes32"
+    ],
+    "pendingCountByAsset(bytes32)": [
+     "uint256"
+    ],
+    "pendingCountByChain(uint256)": [
+     "uint256"
+    ],
+    "pendingDeployment(uint256)": [
+     "address",
+     "uint256",
+     "bytes32",
+     "bytes32",
+     "bytes32",
+     "uint8",
+     "uint64",
+     "uint256"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "renounceOwnership()": [],
+    "requestCount()": [
+     "uint256"
+    ],
+    "requestDispatcher((address,uint256,bytes32,address,address,uint256,bytes32))": [
+     "uint256"
+    ],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "resetDeploymentAttempts(address,uint256)": [],
+    "saltOf(address)": [
+     "bytes32"
+    ],
+    "scheduleAssetConfig(bytes32,address,address)": [],
+    "schedulePathConfig(uint256,uint32,bytes)": [],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "scheduledAssetConfig(bytes32)": [
+     "address",
+     "address",
+     "uint64",
+     "bool"
+    ],
+    "scheduledPathConfig(uint256)": [
+     "uint32",
+     "uint64",
+     "bool",
+     "bytes"
+    ],
+    "setCreationRestricted(bool)": [],
+    "setCreatorAllowed(address,bool)": [],
+    "setDelegate(address)": [],
+    "setEnforcedOptions((uint32,uint16,bytes)[])": [],
+    "setMaxNativeFee(uint256,uint256)": [],
+    "setPeer(uint32,bytes32)": [],
+    "sweepNative(address,uint256)": [],
+    "transferOwnership(address)": [],
+    "vetoAllPendingRescues()": []
+   },
+   "StargateCrosschainSupplyFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((address,address,uint256,uint256,uint256,bytes))": [],
+    "exit((address,uint256,uint256,uint256,uint128,bytes))": []
+   },
+   "StargateCrosschainCommandFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((uint8,address,uint256,uint32,bytes,address[],uint256,(bytes32,uint64,uint64,uint8,uint64,bytes)))": []
+   },
+   "CrosschainClaimFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((address,uint256))": []
+   }
+  },
+  "events": [
+   "AllRescuesVetoed(uint256)",
+   "AssetClaimed(address,uint256)",
+   "AssetConfigExecuted(bytes32,address,uint8)",
+   "AssetConfigScheduled(bytes32,address,uint8,uint256)",
+   "AssetSent(uint256,bytes32,bytes32,uint256)",
+   "AssetSettled(uint256,bytes32,uint256)",
+   "AttestationAnchorRebased(uint256,uint256)",
+   "AttestationAnchorUpdated(uint256,uint256)",
+   "AttestationNetPrincipalUpdated(uint256,uint256)",
+   "BalanceApproved(uint256,uint256,uint256)",
+   "BalanceProposed(uint256,uint256,uint256,uint64,bytes32)",
+   "BalanceRejectedAndBlocked(uint256,uint256)",
+   "CancelCommandExpiredIgnored(uint256,bytes32,uint64,uint64)",
+   "CcipMessageReceived(bytes32,uint256,address)",
+   "CcipMessageSent(bytes32,uint256,bool,uint256)",
+   "CcipRoutePolicySynced(address,uint256)",
+   "CcipRoutePolicyUpdated(uint256,(uint64,address,address,uint96,uint96,uint256,bool))",
+   "CcipRouteRegistered(uint256,uint64,address)",
+   "ChainUnblockedByApproval(uint256,uint256)",
+   "CommandAbandoned(uint256,bytes32,uint64,bool)",
+   "CommandAcknowledged(uint256,bytes32,uint64,uint64,int256,uint8,uint64)",
+   "CommandCancelRequested(uint256,bytes32)",
+   "CommandCancelled(bytes32,uint64)",
+   "CommandExpiryReleased(uint256,bytes32,uint64)",
+   "CommandFailed(bytes32,uint64)",
+   "CommandFailed(uint256,bytes32,uint64)",
+   "CommandLaneRealigned(uint256,uint64,uint64,uint64,uint64)",
+   "CommandReceiptAdopted(uint256,bytes32,uint64,uint64,bytes32)",
+   "CommandReceiptIgnored(uint256,bytes32,uint8,uint8)",
+   "CommandRetryRequested(uint256,bytes32)",
+   "CommandSent(uint256,bytes32,uint64,uint8,bool,uint64)",
+   "CommandSucceeded(bytes32,uint64,int256)",
+   "ConfigCancelled(bytes32)",
+   "ConfigEpochResynced(uint256,uint64,uint64)",
+   "ConfigScheduled(bytes32,uint256)",
+   "CreationCodesConfigured(bytes32,bytes32)",
+   "CreationRestrictionUpdated(bool)",
+   "CreatorAllowanceUpdated(address,bool)",
+   "DeploymentAttemptsReset(address,uint256)",
+   "DeploymentCancelled(address,uint256,bytes32)",
+   "DeploymentLateAcked(address,uint256,bytes32)",
+   "DeploymentNack(address,uint256,bytes32,uint8)",
+   "DispatcherDeployed(address,uint256)",
+   "DispatcherDeploymentGasLimitExecuted(uint256,uint96)",
+   "DispatcherDeploymentGasLimitScheduled(uint256,uint96,uint256)",
+   "DispatcherReady(uint256)",
+   "DispatcherRequested(address,uint256,bytes32)",
+   "ExecutorCreated(address,address,bytes32)",
+   "FactoryRouteScheduled(uint256,(uint64,address,address,uint96,uint96,uint256,bool),uint256)",
+   "ForceResolveConsumed(uint256,bytes32)",
+   "ForceResolveScheduled(uint256,bytes32,uint256,uint256)",
+   "InboundMessageIgnored(uint256,uint8,bytes32)",
+   "InboundSettled(bytes32,uint256,uint64)",
+   "LateReceiptEpochAdopted(uint256,uint64,uint64,uint64)",
+   "LateReceiptRetiredPendingReplacement(uint256,uint64,bytes32)",
+   "LateReturnFinalized(uint256,bytes32,uint256,uint256,uint256)",
+   "LateSettlementAlreadyAttested(uint256,bytes32,uint64)",
+   "NativeSwept(address,uint256)",
+   "OutboundForceResolved(bytes32,uint256,bool)",
+   "ProposalInvalidated(uint256,uint256,uint64)",
+   "RedeemedFromRequest(address,uint256,uint256)",
+   "RemoteBalanceUpdated(uint256,uint256,uint64)",
+   "RescueCancelled(uint256,address)",
+   "RescueExecuted(uint256,address,uint256,bytes32)",
+   "RescueScheduled(uint256,address,uint256,bytes32,uint256,uint256)",
+   "ResponseCoalesced(uint64)",
+   "ResponseDispatched(uint64,bytes32)",
+   "ResponseQueued(uint64,uint8,uint256)",
+   "ResponseSkipped(uint64,uint256)",
+   "ReturnAboveLocalPoolCapacity(bytes32,uint256,uint256,uint64)",
+   "ReturnBelowMinimumCredited(uint256,bytes32,uint256,uint256)",
+   "ReturnCancelled(uint256,bytes32)",
+   "ReturnDebitExceededAccountingBound(uint256,bytes32,uint256,uint256)",
+   "ReturnFinalized(uint256,bytes32,uint256,uint256,uint256)",
+   "ReturnQueued(bytes32,uint256,uint64)",
+   "ReturnRejected(bytes32,uint8,uint64)",
+   "ReturnRejected(uint256,bytes32,uint8)",
+   "ReturnRequested(uint256,bytes32,uint256)",
+   "SettledBalanceForceSet(uint256,uint256)",
+   "SettledBelowMinDelivered(uint256,bytes32,uint256,uint256)",
+   "SettledCreditClamped(uint256,bytes32,uint256,uint256)",
+   "SettledCreditShortfall(uint256,bytes32,uint256,uint256)",
+   "SharesRequested(address,uint256,uint256)",
+   "StaleRemoteBalanceIgnored(uint256,uint64,uint64)",
+   "StateFrontierAdvanced(uint256,uint64,uint64)",
+   "TokenSwept(address,address,uint256)",
+   "TrackedVaultSweepResidual(address,uint256,uint8,bytes4,bool)",
+   "TrackedVaultSwept(address,uint256,uint256)",
+   "TrackedVaultUnpriced(address,uint8)",
+   "VaultAllowed(address,bool)",
+   "VaultTracked(address)",
+   "VaultUntracked(address)",
+   "VaultsConfigured(uint64,bool,bool,uint256)"
+  ],
+  "errors": [
+   "AccountingDeltaOverflow(uint256)",
+   "ActiveCommandExists(uint256)",
+   "ActiveCommandExists(uint256,bytes32)",
+   "ActiveReturnExists(uint256,bytes32)",
+   "ActiveReturnRequestExists(uint256,bytes32)",
+   "AddressEmptyCode(address)",
+   "AddressInsufficientBalance(address)",
+   "AddressReadFailed()",
+   "AmountBelowSharedDecimals(uint256)",
+   "AmountHasDust(uint256)",
+   "ArrayLengthMismatch()",
+   "AssetCannotPayCcipFees()",
+   "AssetConfigFrozen(bytes32)",
+   "AssetConfigNotEnabled(bytes32)",
+   "AssetNotEnabled(bytes32)",
+   "AssetPriceSourceAlreadySet()",
+   "AttestationOutsideAnchorBand(uint256,uint256,uint256,uint256)",
+   "BalanceFuseAlreadyExists(uint256,address)",
+   "BalanceFuseDoesNotExist(uint256,address)",
+   "BalanceFuseMarketIdMismatch(uint256,address)",
+   "BalanceFuseNotReadyToRemove(uint256,address,uint256)",
+   "BalanceRequestCooldown(uint256,uint256)",
+   "BalanceRequestOutstanding(uint256,uint64)",
+   "BigChangeExceeded(uint256,uint256,uint256)",
+   "CancelCooldown(uint256,bytes32,uint256)",
+   "CancelInFlight(uint256,bytes32)",
+   "CancelledRecallCapReached(uint256,uint256)",
+   "CancelledRecallNotExpired(uint256,uint256)",
+   "CcipCommandFuseExecutorManagerMismatch(address,address)",
+   "CcipCommandFuseUnsupportedCommand(uint8)",
+   "CcipCommandFuseWrongTransport(address)",
+   "CcipFeeCeilingTooHigh(uint256,uint256)",
+   "CcipFeeTokenMismatch(address,address)",
+   "CcipFeeTooHigh(uint256,uint256)",
+   "CcipGasLimitBelowRoutePolicy(uint256,uint256)",
+   "CcipInsufficientNativeFeeBalance(uint256,uint256)",
+   "CcipInvalidRouter(address)",
+   "CcipMessageAlreadyProcessed(bytes32)",
+   "CcipRouteAlreadyRegistered(uint256,uint64)",
+   "CcipRouteGasPolicyUnset(uint256)",
+   "CcipRouteIdentityMismatch(uint256,uint64,uint64,address,address)",
+   "CcipSupplyFuseExecutorManagerMismatch(address,address)",
+   "CcipSupplyFuseWrongTransport(address)",
+   "CcipUnauthorizedPeer(uint64,address)",
+   "CcipUnknownChain(uint256)",
+   "CcipUnknownSelector(uint64)",
+   "CcipUnsupportedSelector(uint64)",
+   "CcipZeroAddress()",
+   "ChainAlreadyRegistered(uint256,uint32)",
+   "ChainBlocked(uint256)",
+   "CommandBudgetAboveLane(uint256,uint256)",
+   "CommandBudgetAboveMax(uint256,uint256)",
+   "CommandCommitmentMismatch(bytes32)",
+   "CommandExpired(bytes32)",
+   "CommandFuseChainBlocked(address,uint256)",
+   "CommandLaneGasTooLow(uint256,uint256)",
+   "CommandLaneOptionsInvalid(uint32)",
+   "CommandNotExpired(bytes32,uint256)",
+   "CommandNotFailed(bytes32)",
+   "CommandNotFailed(uint256)",
+   "CommandNotFound(bytes32)",
+   "CommandSequenceMismatch(uint64,uint64)",
+   "ConfigChangeWhilePendingTicket()",
+   "ConfigDisabled()",
+   "ConfigEpochMismatch(uint64,uint64)",
+   "ConfigNotReady(bytes32,uint256)",
+   "ConfigNotScheduled()",
+   "ConfigNotScheduled(bytes32)",
+   "ConfigTimelockNotElapsed(uint256,uint256)",
+   "ConfigViaAuthorizedPathOnly()",
+   "CreationCodeTooLarge()",
+   "CreationCodesAlreadyConfigured()",
+   "CreationCodesNotConfigured()",
+   "CreatorNotAllowed(address)",
+   "CrosschainBalanceFuseExecutorManagerMismatch(address,address)",
+   "CrosschainBalanceFuseInvalidExecutorSubstrate(uint8,address)",
+   "CrosschainBalanceFuseInvalidPriceOracleMiddleware()",
+   "CrosschainClaimFuseExecutorManagerMismatch(address,address)",
+   "CrosschainClaimFuseInvalidPriceOracleMiddleware()",
+   "CrosschainCommandFuseChainBlocked(address,uint256)",
+   "CrosschainCommandFuseExecutorManagerMismatch(address,address)",
+   "CrosschainCommandFuseUnsupportedCommandType(uint8)",
+   "CrosschainCommandFuseWrongTransport(address)",
+   "CrosschainFuseChainIdOverflow(uint256)",
+   "CrosschainFuseExecutorAssetMismatch(address,address,address)",
+   "CrosschainFuseExecutorNoCode(address)",
+   "CrosschainFuseInvalidSubstrateType(uint256)",
+   "CrosschainFuseRemoteVaultNotGranted(uint256,address)",
+   "CrosschainFuseUnsupportedSubstrate(uint8,address)",
+   "CrosschainSupplyFuseExecutorManagerMismatch(address,address)",
+   "CrosschainSupplyFuseWrongTransport(address)",
+   "DVN_InvalidDVNIdx()",
+   "DVN_InvalidDVNOptions(uint256)",
+   "DecimalsGapTooLarge(uint8,uint8)",
+   "DeploymentAckChainMismatch(uint256,uint256)",
+   "DeploymentAlreadyPending(address,uint256)",
+   "DeploymentAttemptsExhausted(address,uint256,uint8)",
+   "DeploymentFailed()",
+   "DeploymentNotExpired(address,uint256,uint256)",
+   "DeploymentNotPending(uint256)",
+   "DeploymentReceiptChainMismatch(uint256,uint256)",
+   "DeploymentRequestInvalid(uint256)",
+   "DeploymentTtlNotElapsed(uint256,uint256,uint256)",
+   "DepositMintedNoShares(address,uint256)",
+   "DestinationAssetMigrationScheduled(bytes32)",
+   "DispatcherAddressMismatch(address,address)",
+   "DispatcherAlreadyDeployed(address,uint256)",
+   "DispatcherAlreadyExists(uint256)",
+   "DispatcherChainsCapReached(uint256)",
+   "DispatcherNotReady(uint256)",
+   "DispatcherRequestPending(uint256)",
+   "DispatcherRouteMismatch(address,uint256,uint256)",
+   "DuplicateVault(address)",
+   "EmptyArrayNotSupported()",
+   "EmptyCreationCode()",
+   "EnforcedOptionsPathMismatch(uint32,uint32)",
+   "ExecutorRequestMismatch(address,address)",
+   "ExecutorRouteMismatch(address,uint256)",
+   "Executor_InvalidLzComposeOption()",
+   "Executor_InvalidLzReceiveOption()",
+   "Executor_InvalidNativeDropOption()",
+   "FactoryPathMismatch(uint256,uint32)",
+   "FailedInnerCall()",
+   "ForceResolveCommitmentMismatch(uint256)",
+   "ForceResolveRequiresReturnMetadata(bytes32)",
+   "ForceResolveWrongState(bytes32)",
+   "ForceSetOlderThanApproved(uint256,uint64,uint64)",
+   "ForceSetStateVersionMismatch(uint256,uint64,uint64)",
+   "FrontierAdvanceTooLarge(uint256,uint64,uint256,uint256)",
+   "FrontierRepairBlockedByOpenTransfers(uint256,uint256)",
+   "FuseAlreadyExists()",
+   "FuseDoesNotExist()",
+   "FuseUnsupported(address)",
+   "GuidMismatch(bytes32,bytes32)",
+   "ImmutableParamsHashMismatch(bytes32,bytes32)",
+   "InitializationFailed()",
+   "InstantWithdrawalFuseEmptyParams(address)",
+   "InstantWithdrawalFuseIndexOutOfBounds(uint256,uint256)",
+   "InsufficientAssets(uint256,uint256)",
+   "InsufficientFreshFunds(uint256,uint256,uint256)",
+   "InsufficientGasForCommand(uint256,uint256)",
+   "InsufficientGasForNack(uint256)",
+   "InsufficientGasForNack(uint256,uint256)",
+   "InsufficientGasForVaultRead()",
+   "InsufficientNativeBudget(uint256,uint256)",
+   "InsufficientShares(uint256,uint256)",
+   "InsufficientTrackedIdle(uint256,uint256)",
+   "InvalidAmount()",
+   "InvalidBigChangeBps(uint256)",
+   "InvalidCcipApp(address)",
+   "InvalidChainRegistration(uint256,uint32)",
+   "InvalidConfigDelay(uint256,uint256)",
+   "InvalidConfigEpoch(uint64,uint64)",
+   "InvalidCreationCode()",
+   "InvalidDecimals(uint8,uint8)",
+   "InvalidDelegate()",
+   "InvalidDeploymentTtl(uint256,uint256,uint256)",
+   "InvalidEndpointCall()",
+   "InvalidExecutor()",
+   "InvalidExecutorChain(uint256)",
+   "InvalidExpectedPrice()",
+   "InvalidFrontierAdvance(uint64,uint64)",
+   "InvalidLocalDecimals()",
+   "InvalidManagementFee(uint256)",
+   "InvalidMessageType(uint8)",
+   "InvalidMinDelivered(uint256,uint256)",
+   "InvalidMinimumReturn(uint256,uint256)",
+   "InvalidNackReason(uint8)",
+   "InvalidObservationMetadata(uint256)",
+   "InvalidOptionType(uint16)",
+   "InvalidOptions(bytes)",
+   "InvalidPerformanceFee(uint256)",
+   "InvalidRescueDelay(uint256,uint256)",
+   "InvalidSafetyConfig()",
+   "InvalidSequence(uint64,uint64)",
+   "InvalidSize(uint256,uint256)",
+   "InvalidTimingParameter()",
+   "InvalidTokenDelivery()",
+   "InvalidVault(address)",
+   "InvalidVaultAddress(address)",
+   "InvalidVersion(uint8)",
+   "LzTokenUnavailable()",
+   "MathOverflow()",
+   "MathOverflowedMulDiv()",
+   "MinUpdateIntervalNotMet(uint256,uint256,uint256)",
+   "MinUpdateIntervalNotMet(uint64,uint256,uint256)",
+   "MinimumNotMet(uint256,uint256)",
+   "NativeFeeTooHigh(uint256,uint256)",
+   "NavSettledStale(uint256)",
+   "NavTransferStale(uint256)",
+   "NoActiveCommand(uint256)",
+   "NoActiveReturn(uint256)",
+   "NoActiveReturnRequest(uint256)",
+   "NoPeer(uint32)",
+   "NoPendingDeployment(address,uint256)",
+   "NoQueuedResponse()",
+   "NoStuckCommand(uint256)",
+   "NotAContract(address)",
+   "NotEnoughNative(uint256)",
+   "NotRegisteredExecutor(address)",
+   "ObservationOlderThanApproved(uint256,uint64,uint64)",
+   "ObservationPredatesValueMovingReceipt(uint256,uint64,uint64)",
+   "ObservationStale(uint256)",
+   "ObservationTooCloseToStale(uint256,uint64)",
+   "OnlyBalanceApprover()",
+   "OnlyBalanceProposer()",
+   "OnlyEndpoint(address)",
+   "OnlyFactory()",
+   "OnlyManager()",
+   "OnlyOwner()",
+   "OnlyPeer(uint32,bytes32)",
+   "OnlySelf()",
+   "OnlySelf(address)",
+   "OwnableInvalidOwner(address)",
+   "OwnableUnauthorizedAccount(address)",
+   "PathConfigFrozen(uint256)",
+   "PathConfigOptionsInvalid(uint256,uint16)",
+   "PeerMustBeSelf(address)",
+   "PendingTransferCapReached(uint256,uint256)",
+   "PendingTransfersCapReached(uint256,uint256)",
+   "PendingTransfersExist(uint256,uint256)",
+   "PrematureExpiredNack(address,uint256,uint256)",
+   "PriceDeltaTooHigh()",
+   "ProposalApprovalWindowTooShort(uint256,uint256,uint256)",
+   "ProposalEpochChanged(uint256)",
+   "ProposalExpired(uint256)",
+   "ProposalNotActive(uint256)",
+   "ProposalVersionMismatch(uint64,uint64)",
+   "ProposerEqualsApprover()",
+   "RealignExpectedEpochZero(uint256)",
+   "RealignStateMoved(uint256,uint64,uint64,uint64,uint64)",
+   "ReceiptSequenceMismatch(uint64,uint64)",
+   "ReceiverMustBeSelf(address)",
+   "RecoveryExposureBatchForbidden()",
+   "ReentrancyGuardReentrantCall()",
+   "RequestSharesFeeExceeded(address,uint256,uint256,uint256)",
+   "RequestSharesUnavailable(uint256,uint256)",
+   "RescueAlreadyConsumed(uint256)",
+   "RescueCallFailed()",
+   "RescueCalldataMismatch(uint256)",
+   "RescueContextCall(address)",
+   "RescueExecutorCall(address)",
+   "RescueFactoryCall(address)",
+   "RescueHostReadFailed(bytes4)",
+   "RescueLedgerInvariantViolation(uint256,uint256)",
+   "RescueNotScheduled(uint256)",
+   "RescueProtectedTokenCall(address,bytes4)",
+   "RescueQueueFull(uint256)",
+   "RescueTimelockNotElapsed(uint256,uint256,uint256)",
+   "RescueTrackedSetTooLarge(uint256,uint256)",
+   "RescueTrackedSharesReduced(address,uint256,uint256)",
+   "RescueTrackedVaultCall(address)",
+   "RescueTransportCall(address,bytes4)",
+   "RescueVetoed(uint256)",
+   "RescueWrongKind(uint256)",
+   "ResponseQueueFull(uint256)",
+   "ResponseQueueNeutralCapReached(uint256,uint256)",
+   "RetryGasBelowCommandBudget(bytes32,uint256,uint256)",
+   "ReturnNotFound(bytes32)",
+   "ReturnNotStale(uint256,uint256)",
+   "ReturnRequestNotStale(uint256,uint256,uint256)",
+   "ReturnRequestValueMoved(uint256,bytes32)",
+   "RouteToLocalChain(uint256)",
+   "SafeCastOverflowedUintDowncast(uint8,uint256)",
+   "SafeERC20FailedOperation(address)",
+   "SameAddress()",
+   "SequenceGap(uint64,uint64)",
+   "SharedDecimalsMismatch(uint8,uint8)",
+   "SlippageExceeded(uint256,uint256)",
+   "SourceOfFundsGuard(uint256,uint256)",
+   "StargatePoolAssetMismatch(address,address)",
+   "StateVersionGap(uint256,uint64,uint64)",
+   "SweepFailed()",
+   "TicketAddressMismatch(address,address)",
+   "TicketAdoptionCommitmentMismatch(bytes32,bytes32)",
+   "TicketCommitmentMismatch(bytes32,bytes32)",
+   "TicketDestinationMismatch(uint256,uint256)",
+   "TicketExecutorMismatch(address,address)",
+   "TicketExpiryOutOfRange(uint256,uint256)",
+   "TicketReplayMismatch(bytes32,bytes32)",
+   "TicketSourceChainMismatch(uint256,uint256)",
+   "TicketWrongDestinationChain(uint256,uint256)",
+   "TooManyVaults(uint256,uint256)",
+   "TransferNotFound(bytes32)",
+   "TransferStale(uint256,uint256)",
+   "UnanchoredAttestation(uint256,uint256)",
+   "UnauthorizedApprover(address)",
+   "UnauthorizedCaller()",
+   "UnauthorizedComposeFrom(bytes32)",
+   "UnauthorizedEndpoint(address)",
+   "UnauthorizedFactory(address)",
+   "UnauthorizedManager(address)",
+   "UnauthorizedPeer(uint32,bytes32)",
+   "UnauthorizedProposer(address)",
+   "UnauthorizedRescueAdmin(address)",
+   "UnauthorizedRescueCanceller(address)",
+   "UnauthorizedRescueGuardian(address)",
+   "UnauthorizedSourceChain(uint256)",
+   "UnauthorizedStargatePool(address)",
+   "UnbackedIdleCredit(uint256,uint256)",
+   "UnclockedReturnOpen(uint256,uint32)",
+   "UnexpectedMessageType(uint8)",
+   "UnexpectedPriceResult()",
+   "UnexpectedTokenTransfer(uint256)",
+   "UnexpectedValueDelta(int256)",
+   "UnknownChain(uint256)",
+   "UnknownChainRescue(uint8)",
+   "UnknownCommand(bytes32)",
+   "UnknownDeploymentAck(address,uint256,bytes32)",
+   "UnknownEid(uint32)",
+   "UnsupportedAction(uint8)",
+   "UnsupportedAsset()",
+   "UnsupportedBusinessAction(uint8)",
+   "UnsupportedCodecVersion(uint8)",
+   "UnsupportedMsgType(uint8)",
+   "UnsupportedPriceOracleMiddleware()",
+   "UnsupportedQuoteCurrencyFromOracle()",
+   "VaultAssetDrifted(address,address)",
+   "VaultNotAllowed(address)",
+   "VaultNotTracked(address)",
+   "VaultsAlreadyInitialized()",
+   "VaultsCapReached(uint256)",
+   "WithdrawManagerMismatch(address,address)",
+   "WithdrawManagerUnresolved(address)",
+   "WrongAddress()",
+   "WrongArrayLength()",
+   "WrongCaller(address)",
+   "WrongDecimals()",
+   "WrongSourceChain(uint256,uint256)",
+   "WrongValue()",
+   "ZeroAccountedReturn(uint256)",
+   "ZeroAddress()",
+   "ZeroAddress(string)",
+   "ZeroAmount()",
+   "ZeroBusinessAmount()",
+   "ZeroReturnAmount(bytes32)"
+  ]
+ },
+ "ANCHOR_BAND": {
+  "contracts_revision": "6f1076912adbdca5be6a6c4cd96c732a78173c90",
+  "factories": {
+   "ccip": "0xbd7770c9aC4179528e3A2d4c415B3aBfc5bd94f4",
+   "stargate": "0x09A66404Ca36120A9f57DE9E2Be70fa2C475243C"
+  },
+  "functions": {
+   "CcipCrosschainExecutor": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "BALANCE_APPROVER()": [
+     "address"
+    ],
+    "BALANCE_PROPOSER()": [
+     "address"
+    ],
+    "BALANCE_STALENESS_MAX()": [
+     "uint256"
+    ],
+    "BIG_CHANGE_BPS()": [
+     "uint256"
+    ],
+    "CCIP_ROUTER()": [
+     "address"
+    ],
+    "DECIMAL_CONVERSION_RATE()": [
+     "uint256"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "MANAGER()": [
+     "address"
+    ],
+    "MIN_UPDATE_INTERVAL()": [
+     "uint256"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "TRANSFER_STALENESS_MAX()": [
+     "uint256"
+    ],
+    "accountingEpoch(uint256)": [
+     "uint64"
+    ],
+    "activeCommand(uint256)": [
+     "bytes32"
+    ],
+    "activeProposalId(uint256)": [
+     "uint256"
+    ],
+    "activeReturn(uint256)": [
+     "bytes32"
+    ],
+    "approveBalance(uint256)": [],
+    "attestationAnchorBandBps()": [
+     "uint256"
+    ],
+    "attestationAnchorPrincipal(uint256)": [
+     "uint256"
+    ],
+    "attestationNetPrincipal(uint256)": [
+     "uint256"
+    ],
+    "balanceRequestOutstanding(uint256)": [
+     "bool"
+    ],
+    "cancelCommand(uint256,bytes32,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "cancelPendingReturn(uint256)": [],
+    "cancelRescue(uint256)": [],
+    "cancelStalePendingReturn(uint256)": [],
+    "cancelledRecallCount(uint256)": [
+     "uint32"
+    ],
+    "cancelledRecallGeneration(uint256)": [
+     "uint32"
+    ],
+    "cancelledRecallGenerationOf(bytes32)": [
+     "uint32"
+    ],
+    "cancelledRecallLatestAt(uint256)": [
+     "uint64"
+    ],
+    "cancelledRecallPendingAt(uint256)": [
+     "uint64"
+    ],
+    "ccipReceive((bytes32,uint64,bytes,bytes,(address,uint256)[]))": [],
+    "ccipRoute(uint256)": [
+     "(uint64,address,address,uint96,uint96,uint256,bool)"
+    ],
+    "chainBlocked(uint256)": [
+     "bool"
+    ],
+    "chainIdOfSelector(uint64)": [
+     "uint256"
+    ],
+    "claimAsset(uint256)": [],
+    "commandAction(bytes32)": [
+     "uint8"
+    ],
+    "commandConfigEpoch(uint256)": [
+     "uint64"
+    ],
+    "commandDepositTarget(bytes32)": [
+     "address"
+    ],
+    "commandStatus(bytes32)": [
+     "uint8"
+    ],
+    "dispatcherChainIds(uint256)": [
+     "uint256"
+    ],
+    "executeChainRescue(uint256,uint8,uint256,uint256)": [],
+    "executeForceResolveOutbound(uint256,bytes32,bool)": [],
+    "executeRescue(uint256,bytes)": [],
+    "executorInterfaceVersion()": [
+     "uint32"
+    ],
+    "frontierRepairPending(uint256)": [
+     "bool"
+    ],
+    "getBalance()": [
+     "uint256"
+    ],
+    "getBalanceByChain(uint256)": [
+     "uint256"
+    ],
+    "getBalanceUnchecked()": [
+     "uint256"
+    ],
+    "hasDispatcher(uint256)": [
+     "bool"
+    ],
+    "idleLedger()": [
+     "uint256"
+    ],
+    "isDispatcherReady(uint256)": [
+     "bool"
+    ],
+    "lastApprovedObservedAt(uint256)": [
+     "uint64"
+    ],
+    "lastBalanceRequestAt(uint256)": [
+     "uint64"
+    ],
+    "lastRemoteStateVersion(uint256)": [
+     "uint64"
+    ],
+    "lastValueMovingReceiptAt(uint256)": [
+     "uint64"
+    ],
+    "markDispatcherReady(uint256)": [],
+    "nextCommandSequence(uint256)": [
+     "uint64"
+    ],
+    "oldestPendingAt(uint256)": [
+     "uint64"
+    ],
+    "outboundInFlight(uint256)": [
+     "uint256"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "pendingTransferCount(uint256)": [
+     "uint8"
+    ],
+    "processedCcipMessage(bytes32)": [
+     "bool"
+    ],
+    "proposeBalance(uint256,uint256,uint64,uint64,uint64,uint64,bytes32)": [
+     "uint256"
+    ],
+    "registerRoute(uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "rejectBalanceAndBlock(uint256)": [],
+    "requestAssetsFromDispatcher(uint256,uint256,uint256,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "requestRemoteBalance(uint256,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "retryCommand(uint256,bytes32,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "scheduleChainRescue(uint8,uint256,uint256)": [
+     "uint256"
+    ],
+    "scheduleForceResolveOutbound(bytes32,bool)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "sendAssetToDispatcher(uint256,uint256,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "sendAssetToDispatcher(uint256,uint256,uint256,address,uint256,uint256)": [
+     "bytes32"
+    ],
+    "sendCommandToDispatcher(uint256,(bytes32,uint64,uint64,uint8,uint64,bytes),uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "settledRemoteBalance(uint256)": [
+     "uint256"
+    ],
+    "supportsInterface(bytes4)": [
+     "bool"
+    ],
+    "syncRoutePolicy(uint256,address,uint256,uint256)": [],
+    "transportKind()": [
+     "uint8"
+    ],
+    "updateVaults(uint256,address[],bool,bool,uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "updateVaultsWithSweepFloors(uint256,address[],bool,bool,(address,uint256)[],uint256,address,uint256)": [
+     "bytes32"
+    ],
+    "vetoAllPendingRescues()": []
+   },
+   "CcipCrosschainDispatcher": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "CCIP_ROUTER()": [
+     "address"
+    ],
+    "DECIMAL_CONVERSION_RATE()": [
+     "uint256"
+    ],
+    "EXECUTOR_CHAIN_ID()": [
+     "uint256"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "MAX_QUEUED_RESPONSES()": [
+     "uint256"
+    ],
+    "MAX_TRACKED_VAULTS()": [
+     "uint256"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "RESERVED_FOR_VALUE_MOVING()": [
+     "uint256"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "accountedBalance()": [
+     "uint256"
+    ],
+    "cancelRescue(uint256)": [],
+    "ccipReceive((bytes32,uint64,bytes,bytes,(address,uint256)[]))": [],
+    "ccipRoute(uint256)": [
+     "(uint64,address,address,uint96,uint96,uint256,bool)"
+    ],
+    "chainIdOfSelector(uint64)": [
+     "uint256"
+    ],
+    "commandCommitment(bytes32)": [
+     "bytes32"
+    ],
+    "commandConfigEpoch()": [
+     "uint64"
+    ],
+    "commandStatus(bytes32)": [
+     "uint8"
+    ],
+    "configureVaults(address[],bool)": [],
+    "dispatchResponseSelf(uint64)": [
+     "bytes32"
+    ],
+    "executeAdminRecall(uint256,uint256)": [],
+    "executeRescue(uint256,bytes)": [],
+    "executeSkipStuckResponse(uint256,uint64)": [],
+    "flushExpiredReturn()": [
+     "bool"
+    ],
+    "flushResponse()": [
+     "bytes32"
+    ],
+    "flushResponse(uint256)": [
+     "uint256"
+    ],
+    "isAllowedVault(address)": [
+     "bool"
+    ],
+    "isTrackedVault(address)": [
+     "bool"
+    ],
+    "nextCommandSequence()": [
+     "uint64"
+    ],
+    "observation()": [
+     "(uint256,uint256,uint256,uint64,uint64,bytes32,uint256,uint256)"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "plasmaVaultWithdrawManager()": [
+     "address"
+    ],
+    "processedCcipMessage(bytes32)": [
+     "bool"
+    ],
+    "processedOperation(bytes32)": [
+     "bool"
+    ],
+    "queuedResponse(uint64)": [
+     "bytes",
+     "address",
+     "uint256"
+    ],
+    "queuedReturnDeadline(uint64)": [
+     "uint256"
+    ],
+    "queuedTokenAmount()": [
+     "uint256"
+    ],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "responseQueueHead()": [
+     "uint64"
+    ],
+    "responseQueueTail()": [
+     "uint64"
+    ],
+    "runStoredCommand(uint8,(bytes32,uint64,uint64,uint8,uint64,bytes),bytes)": [
+     "int256"
+    ],
+    "scheduleAdminRecall(uint256)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "scheduleSkipStuckResponse(uint64)": [
+     "uint256"
+    ],
+    "stateVersion()": [
+     "uint64"
+    ],
+    "supportsInterface(bytes4)": [
+     "bool"
+    ],
+    "sweepRedeemSelf(address,uint256,uint256)": [],
+    "syncRoutePolicy(address,uint256,uint256)": [],
+    "trackedIdle()": [
+     "uint256"
+    ],
+    "trackedPositionSetHash()": [
+     "bytes32"
+    ],
+    "trackedVaults(uint256)": [
+     "address"
+    ],
+    "trackedVaultsLength()": [
+     "uint256"
+    ],
+    "vaultsInitialized()": [
+     "bool"
+    ],
+    "vetoAllPendingRescues()": []
+   },
+   "CcipCrosschainFactory": {
+    "CCIP_ROUTER()": [
+     "address"
+    ],
+    "CONFIG_DELAY()": [
+     "uint256"
+    ],
+    "DEPLOYMENT_TTL()": [
+     "uint256"
+    ],
+    "MAX_DEPLOYMENT_ATTEMPTS()": [
+     "uint8"
+    ],
+    "OWNER()": [
+     "address"
+    ],
+    "assetConfig(bytes32)": [
+     "address",
+     "uint8",
+     "bool"
+    ],
+    "assetFrozen(bytes32)": [
+     "bool"
+    ],
+    "cancelExpiredDeployment(address,uint256)": [],
+    "cancelScheduledConfig(bytes32)": [],
+    "cancelledDeploymentTicket(address,uint256)": [
+     "bytes32"
+    ],
+    "ccipReceive((bytes32,uint64,bytes,bytes,(address,uint256)[]))": [],
+    "ccipRoute(uint256)": [
+     "(uint64,address,address,uint96,uint96,uint256,bool)"
+    ],
+    "chainIdOfSelector(uint64)": [
+     "uint256"
+    ],
+    "computeExecutorAddress(address,bytes32)": [
+     "address"
+    ],
+    "configureCreationCodes(bytes,bytes)": [],
+    "consumedTicket(bytes32)": [
+     "bool"
+    ],
+    "createExecutor(bytes32,bytes32,address,(address,address,address,address,uint256,uint256,uint256,uint256,uint256,uint256))": [
+     "address"
+    ],
+    "creationCodesConfigured()": [
+     "bool"
+    ],
+    "creationRestricted()": [
+     "bool"
+    ],
+    "deployDispatcherForTicket((bytes32,address,uint256,uint256,bytes32,uint8,address[],address,address,uint256),uint256)": [
+     "address"
+    ],
+    "deploymentAttempts(address,uint256)": [
+     "uint8"
+    ],
+    "dispatcherCreationCodeHash()": [
+     "bytes32"
+    ],
+    "dispatcherDeploymentGasLimit(uint256)": [
+     "uint96"
+    ],
+    "executeAsset(bytes32,address,uint8)": [],
+    "executeDispatcherDeploymentGasLimit(uint256,uint96)": [],
+    "executeFactoryRoute(uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "executorCreationCodeHash()": [
+     "bytes32"
+    ],
+    "executorsOf(address)": [
+     "address[]"
+    ],
+    "factoryInterfaceVersion()": [
+     "uint32"
+    ],
+    "isAllowedCreator(address)": [
+     "bool"
+    ],
+    "isCancelledDeploymentTicket(address,uint256,bytes32)": [
+     "bool"
+    ],
+    "isDispatcher(address)": [
+     "bool"
+    ],
+    "isExecutor(address)": [
+     "bool"
+    ],
+    "pendingDeploymentCreatedAt(address,uint256)": [
+     "uint64"
+    ],
+    "pendingDeploymentTicket(address,uint256)": [
+     "bytes32"
+    ],
+    "processedCcipMessage(bytes32)": [
+     "bool"
+    ],
+    "registerExecutorRoute(address,uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "requestDispatcher(address,uint256,address[],uint256)": [
+     "bytes32"
+    ],
+    "resetDeploymentAttempts(address,uint256)": [],
+    "saltOf(address)": [
+     "bytes32"
+    ],
+    "scheduleAsset(bytes32,address,uint8)": [],
+    "scheduleDispatcherDeploymentGasLimit(uint256,uint96)": [],
+    "scheduleFactoryRoute(uint256,(uint64,address,address,uint96,uint96,uint256,bool))": [],
+    "scheduledAssetCount(bytes32)": [
+     "uint256"
+    ],
+    "scheduledConfig(bytes32)": [
+     "uint64"
+    ],
+    "setCreationRestricted(bool)": [],
+    "setCreatorAllowed(address,bool)": [],
+    "supportsInterface(bytes4)": [
+     "bool"
+    ],
+    "sweepNative(address,uint256)": [],
+    "sweepToken(address,address,uint256)": [],
+    "syncCcipRoutePolicy(address,uint256)": []
+   },
+   "CcipCrosschainSupplyFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((address,address,uint256,uint256,uint256,address,uint256,uint256))": [],
+    "exit((address,uint256,uint256,uint256,uint256,address,uint256))": []
+   },
+   "CcipCrosschainCommandFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((uint8,address,uint256,(uint64,address,address,uint96,uint96,uint256,bool),address[],bool,bool,(bytes32,uint64,uint64,uint8,uint64,bytes),uint256,address,uint256))": [],
+    "enterWithSweepFloors((uint8,address,uint256,(uint64,address,address,uint96,uint96,uint256,bool),address[],bool,bool,(bytes32,uint64,uint64,uint8,uint64,bytes),uint256,address,uint256),(address,uint256)[])": []
+   },
+   "StargateCrosschainExecutor": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "BALANCE_APPROVER()": [
+     "address"
+    ],
+    "BALANCE_PROPOSER()": [
+     "address"
+    ],
+    "BIG_CHANGE_BPS()": [
+     "uint256"
+    ],
+    "DEPLOYMENT_TTL()": [
+     "uint256"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_CHAIN_ID()": [
+     "uint256"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "MANAGER()": [
+     "address"
+    ],
+    "MIN_UPDATE_INTERVAL()": [
+     "uint256"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "STALENESS_MAX()": [
+     "uint256"
+    ],
+    "STARGATE_POOL()": [
+     "address"
+    ],
+    "TRANSFER_STALENESS_MAX()": [
+     "uint256"
+    ],
+    "accountingEpoch(uint256)": [
+     "uint64"
+    ],
+    "acknowledgedRemoteStateVersion(uint256)": [
+     "uint64"
+    ],
+    "activeCommand(uint256)": [
+     "bool",
+     "bool",
+     "bool",
+     "uint8",
+     "bytes32",
+     "uint64",
+     "uint64"
+    ],
+    "activeCommandAction(uint256)": [
+     "uint8"
+    ],
+    "activeCommandTarget(uint256)": [
+     "address"
+    ],
+    "activeProposalId(uint256)": [
+     "uint256"
+    ],
+    "allowInitializePath((uint32,bytes32,uint64))": [
+     "bool"
+    ],
+    "approveBalance(uint256)": [],
+    "attestationAnchorBandBps()": [
+     "uint256"
+    ],
+    "attestationAnchorPrincipal(uint256)": [
+     "uint256"
+    ],
+    "cancelCommand(uint256)": [],
+    "cancelDispatcherRequest(uint256)": [],
+    "cancelRescue(uint256)": [],
+    "cancelStaleReturnRequest(uint256)": [],
+    "cancelledRecallClock(uint256)": [
+     "uint32",
+     "uint64",
+     "uint32",
+     "uint64"
+    ],
+    "chainBlocked(uint256)": [
+     "bool"
+    ],
+    "chainConfigEpoch(uint256)": [
+     "uint64"
+    ],
+    "chainIdOf(uint32)": [
+     "uint256"
+    ],
+    "claimAsset(uint256)": [],
+    "combineOptions(uint32,uint16,bytes)": [
+     "bytes"
+    ],
+    "createDispatcher(uint256,address[])": [],
+    "deploymentRequestInfo(uint256)": [
+     "uint256",
+     "address[]"
+    ],
+    "deploymentStatus(uint256)": [
+     "uint8"
+    ],
+    "dispatcherChainIds(uint256)": [
+     "uint256"
+    ],
+    "eidOf(uint256)": [
+     "uint32"
+    ],
+    "endpoint()": [
+     "address"
+    ],
+    "enforcedOptions(uint32,uint16)": [
+     "bytes"
+    ],
+    "executeForceResolveTransfer(uint256,bytes32,uint8)": [],
+    "executeForceSetSettledBalance(uint256,uint256,uint256,uint64,uint64,bool)": [],
+    "executeRescue(uint256,bytes)": [],
+    "frontierRepairPending(uint256)": [
+     "bool"
+    ],
+    "getBalance()": [
+     "uint256"
+    ],
+    "getBalanceByChain(uint256)": [
+     "uint256"
+    ],
+    "getBalanceUnchecked()": [
+     "uint256"
+    ],
+    "hasDispatcher(uint256)": [
+     "bool"
+    ],
+    "idleLedger()": [
+     "uint256"
+    ],
+    "inFlightSince(uint256)": [
+     "uint64"
+    ],
+    "isComposeMsgSender((uint32,bytes32,uint64),bytes,address)": [
+     "bool"
+    ],
+    "isDispatcherReady(uint256)": [
+     "bool"
+    ],
+    "lastApprovalAt(uint256)": [
+     "uint64"
+    ],
+    "lastApprovedObservedAt(uint256)": [
+     "uint64"
+    ],
+    "lzCompose(address,bytes32,bytes,address,bytes)": [],
+    "lzReceive((uint32,bytes32,uint64),bytes32,bytes,address,bytes)": [],
+    "nextNonce(uint32,bytes32)": [
+     "uint64"
+    ],
+    "nextSequenceToSend(uint256)": [
+     "uint64"
+    ],
+    "noClockReturnCount(uint256)": [
+     "uint32"
+    ],
+    "oAppVersion()": [
+     "uint64",
+     "uint64"
+    ],
+    "onDispatcherCreated(uint256,uint256,address)": [],
+    "onDispatcherRequestCancelled(uint256)": [],
+    "onDispatcherRequestFailed(uint256)": [],
+    "outboundInFlight(uint256)": [
+     "uint256"
+    ],
+    "owner()": [
+     "address"
+    ],
+    "peers(uint32)": [
+     "bytes32"
+    ],
+    "pendingArrivalReserve()": [
+     "uint256"
+    ],
+    "pendingRequestByChain(uint256)": [
+     "uint256"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "pendingTransferCount(uint256)": [
+     "uint256"
+    ],
+    "proposalCount()": [
+     "uint256"
+    ],
+    "proposals(uint256)": [
+     "uint256",
+     "uint256",
+     "uint64",
+     "uint64",
+     "uint64",
+     "uint64",
+     "bytes32",
+     "uint64",
+     "uint8"
+    ],
+    "proposeBalance((uint256,uint256,uint64,uint64,uint64,uint64,bytes32))": [],
+    "registerChain(uint256,uint32,bytes)": [],
+    "registeredChainCount()": [
+     "uint256"
+    ],
+    "rejectAndBlockProposal(uint256)": [],
+    "renounceOwnership()": [],
+    "requestAssetsFromDispatcher(uint256,uint256,uint256,bytes)": [],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "retryCommand(uint256)": [],
+    "retryCommandWithBudget(uint256,uint64)": [],
+    "returnInFlight(uint256)": [
+     "uint256"
+    ],
+    "scheduleForceResolveTransfer(bytes32,uint8)": [
+     "uint256"
+    ],
+    "scheduleForceSetSettledBalance(uint256,uint256,uint64,uint64,bool)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "sendAssetToDispatcher(uint256,uint256,uint256,bytes)": [],
+    "sendCommandToDispatcher(uint256,(bytes32,uint64,uint64,uint8,uint64,bytes))": [],
+    "setDelegate(address)": [],
+    "setEnforcedOptions((uint32,uint16,bytes)[])": [],
+    "setPeer(uint32,bytes32)": [],
+    "settledRemoteBalance(uint256)": [
+     "uint256"
+    ],
+    "transferOwnership(address)": [],
+    "updatePlasmaVaults(uint256,address[])": [],
+    "updatePlasmaVaultsWithSweepFloors(uint256,address[],(address,uint256)[])": [],
+    "vetoAllPendingRescues()": []
+   },
+   "StargateCrosschainDispatcher": {
+    "ADMIN()": [
+     "address"
+    ],
+    "ASSET()": [
+     "address"
+    ],
+    "ASSET_ID()": [
+     "bytes32"
+    ],
+    "EXECUTOR_CHAIN_ID()": [
+     "uint256"
+    ],
+    "EXECUTOR_EID()": [
+     "uint32"
+    ],
+    "FACTORY()": [
+     "address"
+    ],
+    "LOCAL_DECIMALS()": [
+     "uint8"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "SHARED_DECIMALS()": [
+     "uint8"
+    ],
+    "STARGATE_POOL()": [
+     "address"
+    ],
+    "allowInitializePath((uint32,bytes32,uint64))": [
+     "bool"
+    ],
+    "allowedDepositVaults(uint256)": [
+     "address"
+    ],
+    "cancelRescue(uint256)": [],
+    "chainIdOf(uint32)": [
+     "uint256"
+    ],
+    "combineOptions(uint32,uint16,bytes)": [
+     "bytes"
+    ],
+    "commandConfigEpoch()": [
+     "uint64"
+    ],
+    "commandStatus(bytes32)": [
+     "uint8"
+    ],
+    "eidOf(uint256)": [
+     "uint32"
+    ],
+    "endpoint()": [
+     "address"
+    ],
+    "enforcedOptions(uint32,uint16)": [
+     "bytes"
+    ],
+    "executeAdminRecall(uint256,uint256)": [],
+    "executeForceUntrack(uint256,address)": [],
+    "executeRescue(uint256,bytes)": [],
+    "getAllowedVaults()": [
+     "address[]"
+    ],
+    "getTrackedVaults()": [
+     "address[]"
+    ],
+    "isAllowedVault(address)": [
+     "bool"
+    ],
+    "isComposeMsgSender((uint32,bytes32,uint64),bytes,address)": [
+     "bool"
+    ],
+    "isTrackedVault(address)": [
+     "bool"
+    ],
+    "lzCompose(address,bytes32,bytes,address,bytes)": [],
+    "lzReceive((uint32,bytes32,uint64),bytes32,bytes,address,bytes)": [],
+    "nextCommandSequence()": [
+     "uint64"
+    ],
+    "nextNonce(uint32,bytes32)": [
+     "uint64"
+    ],
+    "oAppVersion()": [
+     "uint64",
+     "uint64"
+    ],
+    "observation()": [
+     "(uint256,address[],uint256[],uint64,uint64,bytes32,bool[],uint256)"
+    ],
+    "owner()": [
+     "address"
+    ],
+    "peers(uint32)": [
+     "bytes32"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "plasmaVaultWithdrawManager()": [
+     "address"
+    ],
+    "recallConsumed(bytes32)": [
+     "bool"
+    ],
+    "renounceOwnership()": [],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "runBusinessSelf(bytes32,uint8,bytes)": [
+     "int256"
+    ],
+    "scheduleAdminRecall(uint256)": [
+     "uint256"
+    ],
+    "scheduleForceUntrack(address)": [
+     "uint256"
+    ],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "setDelegate(address)": [],
+    "setEnforcedOptions((uint32,uint16,bytes)[])": [],
+    "setPeer(uint32,bytes32)": [],
+    "stateVersion()": [
+     "uint64"
+    ],
+    "sweepRedeemSelf(address,uint256,uint256)": [],
+    "trackedIdle()": [
+     "uint256"
+    ],
+    "trackedPositionVaults(uint256)": [
+     "address"
+    ],
+    "transferOwnership(address)": [],
+    "transferSettled(bytes32)": [
+     "bool"
+    ],
+    "vetoAllPendingRescues()": []
+   },
+   "StargateCrosschainFactory": {
+    "ADMIN()": [
+     "address"
+    ],
+    "CONFIG_DELAY()": [
+     "uint256"
+    ],
+    "CREATE_DISPATCHER_MSG_TYPE()": [
+     "uint16"
+    ],
+    "DEPLOYMENT_ACK_MSG_TYPE()": [
+     "uint16"
+    ],
+    "DEPLOYMENT_NACK_MSG_TYPE()": [
+     "uint16"
+    ],
+    "MAX_DEPLOYMENT_ATTEMPTS()": [
+     "uint8"
+    ],
+    "RESCUE_DELAY()": [
+     "uint256"
+    ],
+    "RESCUE_GUARDIAN()": [
+     "address"
+    ],
+    "allowInitializePath((uint32,bytes32,uint64))": [
+     "bool"
+    ],
+    "assetConfig(bytes32)": [
+     "address",
+     "address",
+     "bool"
+    ],
+    "assetFrozen(bytes32)": [
+     "bool"
+    ],
+    "cancelPendingDeployment(uint256)": [],
+    "cancelRescue(uint256)": [],
+    "chainIdOf(uint32)": [
+     "uint256"
+    ],
+    "combineOptions(uint32,uint16,bytes)": [
+     "bytes"
+    ],
+    "computeExecutorAddress(address,bytes32)": [
+     "address"
+    ],
+    "configureCreationCodes(bytes,bytes)": [],
+    "configureDispatcherCreationCode(bytes)": [],
+    "configureExecutorCreationCode(bytes)": [],
+    "consumedTicket(bytes32)": [
+     "uint8",
+     "bytes32",
+     "address"
+    ],
+    "createExecutor(bytes32,(bytes32,address,address,address,uint256,address,address,uint256,uint256,uint256,uint256,uint256,uint256))": [
+     "address"
+    ],
+    "creationCodesConfigured()": [
+     "bool"
+    ],
+    "creationRestricted()": [
+     "bool"
+    ],
+    "deploymentAttempts(address,uint256)": [
+     "uint8"
+    ],
+    "dispatcherCreationCodeHash()": [
+     "bytes32"
+    ],
+    "eidOf(uint256)": [
+     "uint32"
+    ],
+    "endpoint()": [
+     "address"
+    ],
+    "enforcedOptions(uint32,uint16)": [
+     "bytes"
+    ],
+    "executeAssetConfig(bytes32)": [],
+    "executePathConfig(uint256)": [],
+    "executeRescue(uint256,bytes)": [],
+    "executorCreationCodeHash()": [
+     "bytes32"
+    ],
+    "executorsOf(address)": [
+     "address[]"
+    ],
+    "isAllowedCreator(address)": [
+     "bool"
+    ],
+    "isComposeMsgSender((uint32,bytes32,uint64),bytes,address)": [
+     "bool"
+    ],
+    "isExecutor(address)": [
+     "bool"
+    ],
+    "lzReceive((uint32,bytes32,uint64),bytes32,bytes,address,bytes)": [],
+    "maxNativeFee(uint256)": [
+     "uint256"
+    ],
+    "nextNonce(uint32,bytes32)": [
+     "uint64"
+    ],
+    "oAppVersion()": [
+     "uint64",
+     "uint64"
+    ],
+    "ownDeployment(address)": [
+     "bool",
+     "bytes32",
+     "bytes32"
+    ],
+    "owner()": [
+     "address"
+    ],
+    "pathFrozen(uint256)": [
+     "bool"
+    ],
+    "peers(uint32)": [
+     "bytes32"
+    ],
+    "pendingCountByAsset(bytes32)": [
+     "uint256"
+    ],
+    "pendingCountByChain(uint256)": [
+     "uint256"
+    ],
+    "pendingDeployment(uint256)": [
+     "address",
+     "uint256",
+     "bytes32",
+     "bytes32",
+     "bytes32",
+     "uint8",
+     "uint64",
+     "uint256"
+    ],
+    "pendingRescueCount()": [
+     "uint256"
+    ],
+    "renounceOwnership()": [],
+    "requestCount()": [
+     "uint256"
+    ],
+    "requestDispatcher((address,uint256,bytes32,address,address,uint256,bytes32))": [
+     "uint256"
+    ],
+    "rescueCount()": [
+     "uint256"
+    ],
+    "rescues(uint256)": [
+     "uint8",
+     "uint8",
+     "uint64",
+     "uint64",
+     "address",
+     "uint256",
+     "bytes32"
+    ],
+    "resetDeploymentAttempts(address,uint256)": [],
+    "saltOf(address)": [
+     "bytes32"
+    ],
+    "scheduleAssetConfig(bytes32,address,address)": [],
+    "schedulePathConfig(uint256,uint32,bytes)": [],
+    "scheduleRescue(address,uint256,bytes)": [
+     "uint256"
+    ],
+    "scheduledAssetConfig(bytes32)": [
+     "address",
+     "address",
+     "uint64",
+     "bool"
+    ],
+    "scheduledPathConfig(uint256)": [
+     "uint32",
+     "uint64",
+     "bool",
+     "bytes"
+    ],
+    "setCreationRestricted(bool)": [],
+    "setCreatorAllowed(address,bool)": [],
+    "setDelegate(address)": [],
+    "setEnforcedOptions((uint32,uint16,bytes)[])": [],
+    "setMaxNativeFee(uint256,uint256)": [],
+    "setPeer(uint32,bytes32)": [],
+    "sweepNative(address,uint256)": [],
+    "transferOwnership(address)": [],
+    "vetoAllPendingRescues()": []
+   },
+   "StargateCrosschainSupplyFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((address,address,uint256,uint256,uint256,bytes))": [],
+    "exit((address,uint256,uint256,uint256,uint128,bytes))": []
+   },
+   "StargateCrosschainCommandFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((uint8,address,uint256,uint32,bytes,address[],uint256,(bytes32,uint64,uint64,uint8,uint64,bytes)))": [],
+    "enterWithSweepFloors((uint8,address,uint256,uint32,bytes,address[],uint256,(bytes32,uint64,uint64,uint8,uint64,bytes)),(address,uint256)[])": []
+   },
+   "CrosschainClaimFuse": {
+    "MARKET_ID()": [
+     "uint256"
+    ],
+    "VERSION()": [
+     "address"
+    ],
+    "enter((address,uint256))": []
+   }
+  },
+  "events": [
+   "AllRescuesVetoed(uint256)",
+   "AssetClaimed(address,uint256)",
+   "AssetConfigExecuted(bytes32,address,uint8)",
+   "AssetConfigScheduled(bytes32,address,uint8,uint256)",
+   "AssetSent(uint256,bytes32,bytes32,uint256)",
+   "AssetSettled(uint256,bytes32,uint256)",
+   "AttestationAnchorRebased(uint256,uint256)",
+   "AttestationAnchorUpdated(uint256,uint256)",
+   "AttestationNetPrincipalUpdated(uint256,uint256)",
+   "BalanceApproved(uint256,uint256,uint256)",
+   "BalanceProposed(uint256,uint256,uint256,uint64,bytes32)",
+   "BalanceRejectedAndBlocked(uint256,uint256)",
+   "CancelCommandExpiredIgnored(uint256,bytes32,uint64,uint64)",
+   "CcipMessageReceived(bytes32,uint256,address)",
+   "CcipMessageSent(bytes32,uint256,bool,uint256)",
+   "CcipRoutePolicySynced(address,uint256)",
+   "CcipRoutePolicyUpdated(uint256,(uint64,address,address,uint96,uint96,uint256,bool))",
+   "CcipRouteRegistered(uint256,uint64,address)",
+   "ChainUnblockedByApproval(uint256,uint256)",
+   "CommandAbandoned(uint256,bytes32,uint64,bool)",
+   "CommandAcknowledged(uint256,bytes32,uint64,uint64,int256,uint8,uint64)",
+   "CommandCancelRequested(uint256,bytes32)",
+   "CommandCancelled(bytes32,uint64)",
+   "CommandExpiryReleased(uint256,bytes32,uint64)",
+   "CommandFailed(bytes32,uint64)",
+   "CommandFailed(uint256,bytes32,uint64)",
+   "CommandLaneRealigned(uint256,uint64,uint64,uint64,uint64)",
+   "CommandReceiptAdopted(uint256,bytes32,uint64,uint64,bytes32)",
+   "CommandReceiptIgnored(uint256,bytes32,uint8,uint8)",
+   "CommandRetryRequested(uint256,bytes32)",
+   "CommandSent(uint256,bytes32,uint64,uint8,bool,uint64)",
+   "CommandSucceeded(bytes32,uint64,int256)",
+   "ConfigCancelled(bytes32)",
+   "ConfigEpochResynced(uint256,uint64,uint64)",
+   "ConfigScheduled(bytes32,uint256)",
+   "CreationCodesConfigured(bytes32,bytes32)",
+   "CreationRestrictionUpdated(bool)",
+   "CreatorAllowanceUpdated(address,bool)",
+   "DeploymentAttemptsReset(address,uint256)",
+   "DeploymentCancelled(address,uint256,bytes32)",
+   "DeploymentLateAcked(address,uint256,bytes32)",
+   "DeploymentNack(address,uint256,bytes32,uint8)",
+   "DispatcherDeployed(address,uint256)",
+   "DispatcherDeploymentGasLimitExecuted(uint256,uint96)",
+   "DispatcherDeploymentGasLimitScheduled(uint256,uint96,uint256)",
+   "DispatcherReady(uint256)",
+   "DispatcherRequested(address,uint256,bytes32)",
+   "ExecutorCreated(address,address,bytes32)",
+   "FactoryRouteScheduled(uint256,(uint64,address,address,uint96,uint96,uint256,bool),uint256)",
+   "ForceResolveConsumed(uint256,bytes32)",
+   "ForceResolveScheduled(uint256,bytes32,uint256,uint256)",
+   "InboundMessageIgnored(uint256,uint8,bytes32)",
+   "InboundSettled(bytes32,uint256,uint64)",
+   "LateReceiptEpochAdopted(uint256,uint64,uint64,uint64)",
+   "LateReceiptRetiredPendingReplacement(uint256,uint64,bytes32)",
+   "LateReturnFinalized(uint256,bytes32,uint256,uint256,uint256)",
+   "LateSettlementAlreadyAttested(uint256,bytes32,uint64)",
+   "NativeSwept(address,uint256)",
+   "OutboundForceResolved(bytes32,uint256,bool)",
+   "ProposalInvalidated(uint256,uint256,uint64)",
+   "RedeemedFromRequest(address,uint256,uint256)",
+   "RemoteBalanceUpdated(uint256,uint256,uint64)",
+   "RescueCancelled(uint256,address)",
+   "RescueExecuted(uint256,address,uint256,bytes32)",
+   "RescueScheduled(uint256,address,uint256,bytes32,uint256,uint256)",
+   "ResponseCoalesced(uint64)",
+   "ResponseDispatched(uint64,bytes32)",
+   "ResponseQueued(uint64,uint8,uint256)",
+   "ResponseSkipped(uint64,uint256)",
+   "ReturnAboveLocalPoolCapacity(bytes32,uint256,uint256,uint64)",
+   "ReturnBelowMinimumCredited(uint256,bytes32,uint256,uint256)",
+   "ReturnCancelled(uint256,bytes32)",
+   "ReturnDebitExceededAccountingBound(uint256,bytes32,uint256,uint256)",
+   "ReturnExpiredUnwound(bytes32,uint256,uint64)",
+   "ReturnFinalized(uint256,bytes32,uint256,uint256,uint256)",
+   "ReturnQueued(bytes32,uint256,uint64)",
+   "ReturnRejected(bytes32,uint8,uint64)",
+   "ReturnRejected(uint256,bytes32,uint8)",
+   "ReturnRequested(uint256,bytes32,uint256)",
+   "SettledBalanceForceSet(uint256,uint256)",
+   "SettledBelowMinDelivered(uint256,bytes32,uint256,uint256)",
+   "SettledCreditClamped(uint256,bytes32,uint256,uint256)",
+   "SettledCreditShortfall(uint256,bytes32,uint256,uint256)",
+   "SharesRequested(address,uint256,uint256)",
+   "StaleRemoteBalanceIgnored(uint256,uint64,uint64)",
+   "StateFrontierAdvanced(uint256,uint64,uint64)",
+   "TokenSwept(address,address,uint256)",
+   "TrackedVaultSweepResidual(address,uint256,uint8,bytes4,bool)",
+   "TrackedVaultSwept(address,uint256,uint256)",
+   "TrackedVaultUnpriced(address,uint8)",
+   "VaultAllowed(address,bool)",
+   "VaultTracked(address)",
+   "VaultUntracked(address)",
+   "VaultsConfigured(uint64,bool,bool,uint256)"
+  ],
+  "errors": [
+   "AccountingDeltaOverflow(uint256)",
+   "ActiveCommandExists(uint256)",
+   "ActiveCommandExists(uint256,bytes32)",
+   "ActiveReturnExists(uint256,bytes32)",
+   "ActiveReturnRequestExists(uint256,bytes32)",
+   "AddressEmptyCode(address)",
+   "AddressInsufficientBalance(address)",
+   "AddressReadFailed()",
+   "AmountBelowSharedDecimals(uint256)",
+   "AmountHasDust(uint256)",
+   "ArrayLengthMismatch()",
+   "AssetCannotPayCcipFees()",
+   "AssetConfigFrozen(bytes32)",
+   "AssetConfigNotEnabled(bytes32)",
+   "AssetNotEnabled(bytes32)",
+   "AssetPriceSourceAlreadySet()",
+   "AttestationOutsideAnchorBand(uint256,uint256,uint256,uint256)",
+   "BalanceFuseAlreadyExists(uint256,address)",
+   "BalanceFuseDoesNotExist(uint256,address)",
+   "BalanceFuseMarketIdMismatch(uint256,address)",
+   "BalanceFuseNotReadyToRemove(uint256,address,uint256)",
+   "BalanceRequestCooldown(uint256,uint256)",
+   "BalanceRequestOutstanding(uint256,uint64)",
+   "BigChangeExceeded(uint256,uint256,uint256)",
+   "CancelCooldown(uint256,bytes32,uint256)",
+   "CancelInFlight(uint256,bytes32)",
+   "CancelledRecallCapReached(uint256,uint256)",
+   "CancelledRecallNotExpired(uint256,uint256)",
+   "CcipCommandFuseExecutorManagerMismatch(address,address)",
+   "CcipCommandFuseUnsupportedCommand(uint8)",
+   "CcipCommandFuseWrongTransport(address)",
+   "CcipFeeCeilingTooHigh(uint256,uint256)",
+   "CcipFeeTokenMismatch(address,address)",
+   "CcipFeeTooHigh(uint256,uint256)",
+   "CcipGasLimitBelowRoutePolicy(uint256,uint256)",
+   "CcipInsufficientNativeFeeBalance(uint256,uint256)",
+   "CcipInvalidRouter(address)",
+   "CcipMessageAlreadyProcessed(bytes32)",
+   "CcipRouteAlreadyRegistered(uint256,uint64)",
+   "CcipRouteGasPolicyUnset(uint256)",
+   "CcipRouteIdentityMismatch(uint256,uint64,uint64,address,address)",
+   "CcipSupplyFuseExecutorManagerMismatch(address,address)",
+   "CcipSupplyFuseWrongTransport(address)",
+   "CcipUnauthorizedPeer(uint64,address)",
+   "CcipUnknownChain(uint256)",
+   "CcipUnknownSelector(uint64)",
+   "CcipUnsupportedSelector(uint64)",
+   "CcipZeroAddress()",
+   "ChainAlreadyRegistered(uint256,uint32)",
+   "ChainBlocked(uint256)",
+   "CommandBudgetAboveLane(uint256,uint256)",
+   "CommandBudgetAboveMax(uint256,uint256)",
+   "CommandCommitmentMismatch(bytes32)",
+   "CommandExpired(bytes32)",
+   "CommandFuseChainBlocked(address,uint256)",
+   "CommandLaneGasTooLow(uint256,uint256)",
+   "CommandLaneOptionsInvalid(uint32)",
+   "CommandNotExpired(bytes32,uint256)",
+   "CommandNotFailed(bytes32)",
+   "CommandNotFailed(uint256)",
+   "CommandNotFound(bytes32)",
+   "CommandSequenceMismatch(uint64,uint64)",
+   "ConfigChangeWhilePendingTicket()",
+   "ConfigDisabled()",
+   "ConfigEpochMismatch(uint64,uint64)",
+   "ConfigNotReady(bytes32,uint256)",
+   "ConfigNotScheduled()",
+   "ConfigNotScheduled(bytes32)",
+   "ConfigTimelockNotElapsed(uint256,uint256)",
+   "ConfigViaAuthorizedPathOnly()",
+   "CreationCodeTooLarge()",
+   "CreationCodesAlreadyConfigured()",
+   "CreationCodesNotConfigured()",
+   "CreatorNotAllowed(address)",
+   "CrosschainBalanceFuseExecutorManagerMismatch(address,address)",
+   "CrosschainBalanceFuseInvalidExecutorSubstrate(uint8,address)",
+   "CrosschainBalanceFuseInvalidPriceOracleMiddleware()",
+   "CrosschainClaimFuseExecutorManagerMismatch(address,address)",
+   "CrosschainClaimFuseInvalidPriceOracleMiddleware()",
+   "CrosschainCommandFuseChainBlocked(address,uint256)",
+   "CrosschainCommandFuseExecutorManagerMismatch(address,address)",
+   "CrosschainCommandFuseUnsupportedCommandType(uint8)",
+   "CrosschainCommandFuseWrongTransport(address)",
+   "CrosschainFuseChainIdOverflow(uint256)",
+   "CrosschainFuseExecutorAssetMismatch(address,address,address)",
+   "CrosschainFuseExecutorNoCode(address)",
+   "CrosschainFuseInvalidSubstrateType(uint256)",
+   "CrosschainFuseRemoteVaultNotGranted(uint256,address)",
+   "CrosschainFuseUnsupportedSubstrate(uint8,address)",
+   "CrosschainSupplyFuseExecutorManagerMismatch(address,address)",
+   "CrosschainSupplyFuseWrongTransport(address)",
+   "DVN_InvalidDVNIdx()",
+   "DVN_InvalidDVNOptions(uint256)",
+   "DecimalsGapTooLarge(uint8,uint8)",
+   "DeploymentAckChainMismatch(uint256,uint256)",
+   "DeploymentAlreadyPending(address,uint256)",
+   "DeploymentAttemptsExhausted(address,uint256,uint8)",
+   "DeploymentFailed()",
+   "DeploymentNotExpired(address,uint256,uint256)",
+   "DeploymentNotPending(uint256)",
+   "DeploymentReceiptChainMismatch(uint256,uint256)",
+   "DeploymentRequestInvalid(uint256)",
+   "DeploymentTtlNotElapsed(uint256,uint256,uint256)",
+   "DepositMintedNoShares(address,uint256)",
+   "DestinationAssetMigrationScheduled(bytes32)",
+   "DispatcherAddressMismatch(address,address)",
+   "DispatcherAlreadyDeployed(address,uint256)",
+   "DispatcherAlreadyExists(uint256)",
+   "DispatcherChainsCapReached(uint256)",
+   "DispatcherNotReady(uint256)",
+   "DispatcherRequestPending(uint256)",
+   "DispatcherRouteMismatch(address,uint256,uint256)",
+   "DuplicateVault(address)",
+   "EmptyArrayNotSupported()",
+   "EmptyCreationCode()",
+   "EnforcedOptionsPathMismatch(uint32,uint32)",
+   "ExecutorRequestMismatch(address,address)",
+   "ExecutorRouteMismatch(address,uint256)",
+   "Executor_InvalidLzComposeOption()",
+   "Executor_InvalidLzReceiveOption()",
+   "Executor_InvalidNativeDropOption()",
+   "FactoryPathMismatch(uint256,uint32)",
+   "FailedInnerCall()",
+   "ForceResolveCommitmentMismatch(uint256)",
+   "ForceResolveRequiresReturnMetadata(bytes32)",
+   "ForceResolveWrongState(bytes32)",
+   "ForceSetOlderThanApproved(uint256,uint64,uint64)",
+   "ForceSetStateVersionMismatch(uint256,uint64,uint64)",
+   "FrontierAdvanceTooLarge(uint256,uint64,uint256,uint256)",
+   "FrontierRepairBlockedByOpenTransfers(uint256,uint256)",
+   "FuseAlreadyExists()",
+   "FuseDoesNotExist()",
+   "FuseUnsupported(address)",
+   "GuidMismatch(bytes32,bytes32)",
+   "ImmutableParamsHashMismatch(bytes32,bytes32)",
+   "InitializationFailed()",
+   "InstantWithdrawalFuseEmptyParams(address)",
+   "InstantWithdrawalFuseIndexOutOfBounds(uint256,uint256)",
+   "InsufficientAssets(uint256,uint256)",
+   "InsufficientFreshFunds(uint256,uint256,uint256)",
+   "InsufficientGasForCommand(uint256,uint256)",
+   "InsufficientGasForDeploymentNack(uint256)",
+   "InsufficientGasForExpiredReturn(uint256,uint256)",
+   "InsufficientGasForNack(uint256,uint256)",
+   "InsufficientGasForVaultRead()",
+   "InsufficientNativeBudget(uint256,uint256)",
+   "InsufficientShares(uint256,uint256)",
+   "InsufficientTrackedIdle(uint256,uint256)",
+   "InvalidAmount()",
+   "InvalidAnchorBandBps(uint256)",
+   "InvalidBigChangeBps(uint256)",
+   "InvalidCcipApp(address)",
+   "InvalidChainRegistration(uint256,uint32)",
+   "InvalidConfigDelay(uint256,uint256)",
+   "InvalidConfigEpoch(uint64,uint64)",
+   "InvalidCreationCode()",
+   "InvalidDecimals(uint8,uint8)",
+   "InvalidDelegate()",
+   "InvalidDeploymentTtl(uint256,uint256,uint256)",
+   "InvalidEndpointCall()",
+   "InvalidExecutor()",
+   "InvalidExecutorChain(uint256)",
+   "InvalidExpectedPrice()",
+   "InvalidFrontierAdvance(uint64,uint64)",
+   "InvalidLocalDecimals()",
+   "InvalidManagementFee(uint256)",
+   "InvalidMessageType(uint8)",
+   "InvalidMinDelivered(uint256,uint256)",
+   "InvalidMinimumReturn(uint256,uint256)",
+   "InvalidNackReason(uint8)",
+   "InvalidObservationMetadata(uint256)",
+   "InvalidOptionType(uint16)",
+   "InvalidOptions(bytes)",
+   "InvalidPerformanceFee(uint256)",
+   "InvalidRescueDelay(uint256,uint256)",
+   "InvalidSafetyConfig()",
+   "InvalidSequence(uint64,uint64)",
+   "InvalidSize(uint256,uint256)",
+   "InvalidTimingParameter()",
+   "InvalidTokenDelivery()",
+   "InvalidVault(address)",
+   "InvalidVaultAddress(address)",
+   "InvalidVersion(uint8)",
+   "LzTokenUnavailable()",
+   "MarketSubstrateDuplicate(uint256,bytes32)",
+   "MathOverflow()",
+   "MathOverflowedMulDiv()",
+   "MinUpdateIntervalNotMet(uint256,uint256,uint256)",
+   "MinUpdateIntervalNotMet(uint64,uint256,uint256)",
+   "MinimumNotMet(uint256,uint256)",
+   "NativeFeeTooHigh(uint256,uint256)",
+   "NavSettledStale(uint256)",
+   "NavTransferStale(uint256)",
+   "NoActiveCommand(uint256)",
+   "NoActiveReturn(uint256)",
+   "NoActiveReturnRequest(uint256)",
+   "NoPeer(uint32)",
+   "NoPendingDeployment(address,uint256)",
+   "NoQueuedResponse()",
+   "NoStuckCommand(uint256)",
+   "NotAContract(address)",
+   "NotEnoughNative(uint256)",
+   "NotRegisteredExecutor(address)",
+   "ObservationOlderThanApproved(uint256,uint64,uint64)",
+   "ObservationPredatesValueMovingReceipt(uint256,uint64,uint64)",
+   "ObservationStale(uint256)",
+   "ObservationTooCloseToStale(uint256,uint64)",
+   "OnlyBalanceApprover()",
+   "OnlyBalanceProposer()",
+   "OnlyEndpoint(address)",
+   "OnlyFactory()",
+   "OnlyManager()",
+   "OnlyOwner()",
+   "OnlyPeer(uint32,bytes32)",
+   "OnlySelf()",
+   "OnlySelf(address)",
+   "OwnableInvalidOwner(address)",
+   "OwnableUnauthorizedAccount(address)",
+   "PathConfigFrozen(uint256)",
+   "PathConfigOptionsInvalid(uint256,uint16)",
+   "PeerMustBeSelf(address)",
+   "PendingTransferCapReached(uint256,uint256)",
+   "PendingTransfersCapReached(uint256,uint256)",
+   "PendingTransfersExist(uint256,uint256)",
+   "PrematureExpiredNack(address,uint256,uint256)",
+   "PriceDeltaTooHigh()",
+   "ProposalApprovalWindowTooShort(uint256,uint256,uint256)",
+   "ProposalEpochChanged(uint256)",
+   "ProposalExpired(uint256)",
+   "ProposalNotActive(uint256)",
+   "ProposalVersionMismatch(uint64,uint64)",
+   "ProposerEqualsApprover()",
+   "RealignExpectedEpochZero(uint256)",
+   "RealignNewEpochZero(uint256)",
+   "RealignStateMoved(uint256,uint64,uint64,uint64,uint64)",
+   "ReceiptSequenceMismatch(uint64,uint64)",
+   "ReceiverMustBeSelf(address)",
+   "RecoveryExposureBatchForbidden()",
+   "ReentrancyGuardReentrantCall()",
+   "RequestSharesFeeExceeded(address,uint256,uint256,uint256)",
+   "RequestSharesUnavailable(uint256,uint256)",
+   "RescueAlreadyConsumed(uint256)",
+   "RescueCallFailed()",
+   "RescueCallShapeNotAllowed(address,bytes4)",
+   "RescueCalldataMismatch(uint256)",
+   "RescueContextCall(address)",
+   "RescueDelayTooLong(uint256,uint256)",
+   "RescueExecutorCall(address)",
+   "RescueFactoryCall(address)",
+   "RescueHostReadFailed(bytes4)",
+   "RescueLedgerInvariantViolation(uint256,uint256)",
+   "RescueNotScheduled(uint256)",
+   "RescueProtectedTokenCall(address,bytes4)",
+   "RescueQueueFull(uint256)",
+   "RescueTimelockNotElapsed(uint256,uint256,uint256)",
+   "RescueTrackedSetTooLarge(uint256,uint256)",
+   "RescueTrackedSharesReduced(address,uint256,uint256)",
+   "RescueTrackedVaultCall(address)",
+   "RescueTransportCall(address,bytes4)",
+   "RescueVetoed(uint256)",
+   "RescueWrongKind(uint256)",
+   "ResponseQueueFull(uint256)",
+   "ResponseQueueNeutralCapReached(uint256,uint256)",
+   "RetryGasBelowCommandBudget(bytes32,uint256,uint256)",
+   "ReturnNotExpired(uint64,uint256)",
+   "ReturnNotFound(bytes32)",
+   "ReturnNotStale(uint256,uint256)",
+   "ReturnRequestNotStale(uint256,uint256,uint256)",
+   "ReturnRequestValueMoved(uint256,bytes32)",
+   "RouteToLocalChain(uint256)",
+   "SafeCastOverflowedUintDowncast(uint8,uint256)",
+   "SafeERC20FailedOperation(address)",
+   "SameAddress()",
+   "SequenceGap(uint64,uint64)",
+   "SharedDecimalsMismatch(uint8,uint8)",
+   "SlippageExceeded(uint256,uint256)",
+   "SourceOfFundsGuard(uint256,uint256)",
+   "StaleDeploymentNack(address,uint256,uint256,uint256)",
+   "StargatePoolAssetMismatch(address,address)",
+   "StateVersionGap(uint256,uint64,uint64)",
+   "SweepBelowMinimum(address,uint256,uint256)",
+   "SweepFailed()",
+   "TicketAddressMismatch(address,address)",
+   "TicketAdoptionCommitmentMismatch(bytes32,bytes32)",
+   "TicketCommitmentMismatch(bytes32,bytes32)",
+   "TicketDestinationMismatch(uint256,uint256)",
+   "TicketExecutorMismatch(address,address)",
+   "TicketExpiryOutOfRange(uint256,uint256)",
+   "TicketReplayMismatch(bytes32,bytes32)",
+   "TicketSourceChainMismatch(uint256,uint256)",
+   "TicketWrongDestinationChain(uint256,uint256)",
+   "TooManyVaults(uint256,uint256)",
+   "TransferNotFound(bytes32)",
+   "TransferStale(uint256,uint256)",
+   "TransferStalenessBelowMinimum(uint256,uint256)",
+   "UnanchoredAttestation(uint256,uint256)",
+   "UnauthorizedApprover(address)",
+   "UnauthorizedCaller()",
+   "UnauthorizedComposeFrom(bytes32)",
+   "UnauthorizedEndpoint(address)",
+   "UnauthorizedFactory(address)",
+   "UnauthorizedManager(address)",
+   "UnauthorizedPeer(uint32,bytes32)",
+   "UnauthorizedProposer(address)",
+   "UnauthorizedRescueAdmin(address)",
+   "UnauthorizedRescueCanceller(address)",
+   "UnauthorizedRescueGuardian(address)",
+   "UnauthorizedSourceChain(uint256)",
+   "UnauthorizedStargatePool(address)",
+   "UnbackedIdleCredit(uint256,uint256)",
+   "UnclockedReturnOpen(uint256,uint32)",
+   "UnexpectedMessageType(uint8)",
+   "UnexpectedPriceResult()",
+   "UnexpectedTokenTransfer(uint256)",
+   "UnexpectedValueDelta(int256)",
+   "UnknownChain(uint256)",
+   "UnknownChainRescue(uint8)",
+   "UnknownCommand(bytes32)",
+   "UnknownDeploymentAck(address,uint256,bytes32)",
+   "UnknownEid(uint32)",
+   "UnsupportedAction(uint8)",
+   "UnsupportedAsset()",
+   "UnsupportedBusinessAction(uint8)",
+   "UnsupportedCodecVersion(uint8)",
+   "UnsupportedMsgType(uint8)",
+   "UnsupportedPriceOracleMiddleware()",
+   "UnsupportedQuoteCurrencyFromOracle()",
+   "VaultAssetDrifted(address,address)",
+   "VaultNotAllowed(address)",
+   "VaultNotTracked(address)",
+   "VaultsAlreadyInitialized()",
+   "VaultsCapReached(uint256)",
+   "WithdrawManagerMismatch(address,address)",
+   "WithdrawManagerUnresolved(address)",
+   "WrongAddress()",
+   "WrongArrayLength()",
+   "WrongCaller(address)",
+   "WrongDecimals()",
+   "WrongSourceChain(uint256,uint256)",
+   "WrongValue()",
+   "ZeroAccountedReturn(uint256)",
+   "ZeroAddress()",
+   "ZeroAddress(string)",
+   "ZeroAmount()",
+   "ZeroBusinessAmount()",
+   "ZeroReturnAmount(bytes32)"
+  ]
+ }
+}

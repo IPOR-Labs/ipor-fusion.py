@@ -161,7 +161,7 @@ def _sample_log(signature: str) -> tuple[CcipEventSpec, tuple, dict]:
 
 
 def test_every_spec_parses_and_has_a_unique_topic():
-    assert len(CCIP_EVENTS) == 93
+    assert len(CCIP_EVENTS) == 94
     for spec in CCIP_EVENTS:
         assert _IDENTIFIER.fullmatch(spec.name), spec
         assert len(spec.fields) == len(spec.types), spec
@@ -305,9 +305,8 @@ def test_accounting_readers_encode_selector_and_decode_return(
 
 # --- mirrored from a contracts checkout ------------------------------------------
 
-#: The released contracts (2026-10-21), the source of the deployment
-#: ipor-abi publishes.
-CONTRACTS_REVISION = "10f0f8e4031980b6f130d4f6460c6f8edfbcab32"
+#: The released contracts, the source of the current deployment.
+CONTRACTS_REVISION = "6f1076912adbdca5be6a6c4cd96c732a78173c90"
 #: The CCIP contracts and the shared crosschain libraries they link: the
 #: executor and dispatcher emit the shared rescue and tracked-vault events.
 CCIP_SOURCES = ("contracts/crosschain/ccip", "contracts/crosschain/lib")

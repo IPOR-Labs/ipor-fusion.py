@@ -70,8 +70,8 @@ def _event(name: str, *params: str) -> CcipEventSpec:
 
 #: Every event the CCIP executor, dispatcher and factory emit (their own and
 #: their libraries'), one spec per signature, sorted by signature. Mirrored
-#: from ``contracts/crosschain`` at the contracts release ``10f0f8e4``
-#: (2026-10-21, the deployment ipor-abi publishes) and held to it by
+#: from ``contracts/crosschain`` at the contracts release ``6f107691``, whose
+#: events include all of the earlier release ``10f0f8e4``, and held to it by
 #: ``tests/test_crosschain_ccip_events.py``.
 CCIP_EVENTS: tuple[CcipEventSpec, ...] = (
     _event("AllRescuesVetoed", "uint256 newVetoEpoch"),
@@ -372,6 +372,12 @@ CCIP_EVENTS: tuple[CcipEventSpec, ...] = (
         "bytes32 operationId",
         "uint256 sentSD",
         "uint256 bound",
+    ),
+    _event(
+        "ReturnExpiredUnwound",
+        "bytes32 operationId",
+        "uint256 amount",
+        "uint64 responseId",
     ),
     _event(
         "ReturnFinalized",

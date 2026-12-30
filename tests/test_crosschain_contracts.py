@@ -1253,7 +1253,8 @@ def test_writes_encode_arguments():
     params = ExecutorInitParams(
         ASSET_ID, VAULT, ADDR, POOL, 86400, ADDR, POOL, 3600, 1000, 60, 86400, 3600
     )
-    call = factory.create_executor(b"\x01" * 32, params)
+    with pytest.warns(FutureWarning, match="without abi="):
+        call = factory.create_executor(b"\x01" * 32, params)
     _selector(
         call,
         "createExecutor(bytes32,(bytes32,address,address,address,uint256,address,address,uint256,uint256,uint256,uint256,uint256))",
@@ -1263,7 +1264,8 @@ def test_writes_encode_arguments():
 
     ccip_factory, ctx = _wrapper(CcipCrosschainFactory, ["address"], (POOL.lower(),))
     safety = SafetyConfig(ADDR, POOL, ADDR, POOL, 86400, 3600, 1000, 60, 3600)
-    call = ccip_factory.create_executor(b"\x01" * 32, ASSET_ID, VAULT, safety)
+    with pytest.warns(FutureWarning, match="without abi="):
+        call = ccip_factory.create_executor(b"\x01" * 32, ASSET_ID, VAULT, safety)
     _selector(
         call,
         "createExecutor(bytes32,bytes32,address,(address,address,address,address,uint256,uint256,uint256,uint256,uint256))",
