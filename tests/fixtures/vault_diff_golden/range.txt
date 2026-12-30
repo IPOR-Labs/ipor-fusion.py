@@ -1,0 +1,17 @@
+Vault:        0x7A7a7A7a7a7a7a7A7a7a7a7A7a7A7A7A7A7A7a7A
+Chain:        base (chain-id=8453)
+Before:       end of block 1000 (2023-11-14T22:13:20Z)
+After:        end of block 1005 (2023-11-14T22:13:30Z)
+
+Balance Changes (USDC):
+  Balance              Before  After  Change
+  -------------------  ------  -----  ------
+  MORPHO (14)          0.0     2.5    +2.5  
+  Underlying on vault  4.0     1.5    -2.5  
+  Rewards manager      0.3     0.1    -0.2  
+  totalAssets          11.0    11.0   0.0   
+  Markets with no change, not shown: 1
+
+  Market balances are the ones the vault stores: a market that was not
+  refreshed shows no change, whatever its position earned. The changes
+  need not add up to the change of totalAssets.

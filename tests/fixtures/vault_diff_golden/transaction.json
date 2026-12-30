@@ -1,0 +1,105 @@
+{
+  "vault": "0x7A7a7A7a7a7a7a7A7a7a7a7A7a7A7A7A7A7A7a7A",
+  "chain": "base",
+  "chain_id": 8453,
+  "before": {
+    "block": 1004,
+    "block_timestamp": 1700000000,
+    "block_timestamp_utc": "2023-11-14T22:13:20Z"
+  },
+  "after": {
+    "block": 1005,
+    "block_timestamp": 1700000010,
+    "block_timestamp_utc": "2023-11-14T22:13:30Z"
+  },
+  "transaction": {
+    "hash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "other_transactions": [
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ]
+  },
+  "asset": {
+    "address": "0x5d5d5d5D5D5D5d5d5d5d5D5d5D5D5d5D5D5d5d5D",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "total_assets": {
+    "before": {
+      "raw": 1240567890123456789012,
+      "formatted": "1,240.56789"
+    },
+    "after": {
+      "raw": 1240567890123456789012,
+      "formatted": "1,240.56789"
+    },
+    "delta": {
+      "raw": 0,
+      "formatted": "0.0"
+    }
+  },
+  "underlying_balance_on_vault": {
+    "before": {
+      "raw": 1000000000000000000,
+      "formatted": "1.0"
+    },
+    "after": {
+      "raw": 1000000000000000000,
+      "formatted": "1.0"
+    },
+    "delta": {
+      "raw": 0,
+      "formatted": "0.0"
+    }
+  },
+  "rewards_manager_balance": null,
+  "markets": [
+    {
+      "market": "AAVE_V3",
+      "market_id": 1,
+      "before": {
+        "raw": 1234567890123456789012,
+        "formatted": "1,234.56789"
+      },
+      "after": {
+        "raw": 1200000000000000000001,
+        "formatted": "1,200.0"
+      },
+      "delta": {
+        "raw": -34567890123456789011,
+        "formatted": "-34.56789"
+      }
+    },
+    {
+      "market": "MORPHO",
+      "market_id": 14,
+      "before": {
+        "raw": 0,
+        "formatted": "0.0"
+      },
+      "after": {
+        "raw": 34567890123456789011,
+        "formatted": "34.56789"
+      },
+      "delta": {
+        "raw": 34567890123456789011,
+        "formatted": "34.56789"
+      }
+    },
+    {
+      "market": "EULER_V2",
+      "market_id": 11,
+      "before": {
+        "raw": 5000000000000000000,
+        "formatted": "5.0"
+      },
+      "after": {
+        "raw": 5000000000000000000,
+        "formatted": "5.0"
+      },
+      "delta": {
+        "raw": 0,
+        "formatted": "0.0"
+      }
+    }
+  ]
+}

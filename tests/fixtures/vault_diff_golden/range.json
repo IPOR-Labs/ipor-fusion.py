@@ -1,0 +1,97 @@
+{
+  "vault": "0x7A7a7A7a7a7a7a7A7a7a7a7A7a7A7A7A7A7A7a7A",
+  "chain": "base",
+  "chain_id": 8453,
+  "before": {
+    "block": 1000,
+    "block_timestamp": 1700000000,
+    "block_timestamp_utc": "2023-11-14T22:13:20Z"
+  },
+  "after": {
+    "block": 1005,
+    "block_timestamp": 1700000010,
+    "block_timestamp_utc": "2023-11-14T22:13:30Z"
+  },
+  "transaction": null,
+  "asset": {
+    "address": "0x5d5d5d5D5D5D5d5d5d5d5D5d5D5D5d5D5D5d5d5D",
+    "symbol": "USDC",
+    "decimals": 6
+  },
+  "total_assets": {
+    "before": {
+      "raw": 11000000,
+      "formatted": "11.0"
+    },
+    "after": {
+      "raw": 11000000,
+      "formatted": "11.0"
+    },
+    "delta": {
+      "raw": 0,
+      "formatted": "0.0"
+    }
+  },
+  "underlying_balance_on_vault": {
+    "before": {
+      "raw": 4000000,
+      "formatted": "4.0"
+    },
+    "after": {
+      "raw": 1500000,
+      "formatted": "1.5"
+    },
+    "delta": {
+      "raw": -2500000,
+      "formatted": "-2.5"
+    }
+  },
+  "rewards_manager_balance": {
+    "before": {
+      "raw": 300000,
+      "formatted": "0.3"
+    },
+    "after": {
+      "raw": 100000,
+      "formatted": "0.1"
+    },
+    "delta": {
+      "raw": -200000,
+      "formatted": "-0.2"
+    }
+  },
+  "markets": [
+    {
+      "market": "MORPHO",
+      "market_id": 14,
+      "before": {
+        "raw": 0,
+        "formatted": "0.0"
+      },
+      "after": {
+        "raw": 2500000,
+        "formatted": "2.5"
+      },
+      "delta": {
+        "raw": 2500000,
+        "formatted": "2.5"
+      }
+    },
+    {
+      "market": "AAVE_V3",
+      "market_id": 1,
+      "before": {
+        "raw": 7000000,
+        "formatted": "7.0"
+      },
+      "after": {
+        "raw": 7000000,
+        "formatted": "7.0"
+      },
+      "delta": {
+        "raw": 0,
+        "formatted": "0.0"
+      }
+    }
+  ]
+}

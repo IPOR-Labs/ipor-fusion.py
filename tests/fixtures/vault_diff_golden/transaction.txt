@@ -1,0 +1,23 @@
+Vault:        0x7A7a7A7a7a7a7a7A7a7a7a7A7a7A7A7A7A7A7a7A
+Chain:        base (chain-id=8453)
+Transaction:  0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Before:       end of block 1004 (2023-11-14T22:13:20Z)
+After:        end of block 1005 (2023-11-14T22:13:30Z)
+
+Balance Changes (WETH):
+  Balance              Before       After        Change   
+  -------------------  -----------  -----------  ---------
+  AAVE_V3 (1)          1,234.56789  1,200.0      -34.56789
+  MORPHO (14)          0.0          34.56789     +34.56789
+  Underlying on vault  1.0          1.0          0.0      
+  Rewards manager      unknown      unknown      unknown  
+  totalAssets          1,240.56789  1,240.56789  0.0      
+  Markets with no change, not shown: 1
+
+  Market balances are the ones the vault stores: a market that was not
+  refreshed shows no change, whatever its position earned. The changes
+  need not add up to the change of totalAssets.
+
+The changes cover the whole block, including its other transactions with
+an event of the vault (1):
+  0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
