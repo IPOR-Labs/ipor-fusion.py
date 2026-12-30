@@ -13,6 +13,7 @@ from eth_utils import function_signature_to_4byte_selector as selector
 from eth_utils import to_checksum_address
 
 from ipor_fusion import CrosschainDiscoveryError, IporFusionError, PlasmaVault
+from ipor_fusion.core import rpc_codec
 from ipor_fusion.core.multicall import MULTICALL3_ADDRESS
 from ipor_fusion.crosschain import (
     LANES,
@@ -51,7 +52,11 @@ from ipor_fusion.crosschain.fuses import (
     StargateCrosschainSupplyFuse,
     StargateSendParams,
 )
-from ipor_fusion.errors import ContractRevertError
+from ipor_fusion.errors import (
+    ContractRevertError,
+    RpcError,
+    RpcResponseError,
+)
 from ipor_fusion.types import ZERO_ADDRESS, Amount, ChainId
 
 EXECUTOR = to_checksum_address("0x1d5c9d44f8d556ec7f557ae992401cc770937e6e")
@@ -1154,3 +1159,106 @@ class TestContextOwnership:
             selector("ccipRoute(uint256)") + encode(["uint256"], [SPOKE])
         ]
         spoke.call.assert_not_called()
+
+
+def _node_error(error: dict) -> Exception:
+    """The exception ``RpcClient`` raises for an ``eth_call`` answered ``error``."""
+    with pytest.raises(RpcError) as raised:
+        rpc_codec.unwrap({"jsonrpc": "2.0", "id": 1, "error": error}, 1, executes=True)
+    return raised.value
+
+
+def _ctx_failing(answers: dict[bytes, object], chain_id: int = 1) -> MagicMock:
+    """Like ``_ctx_answering``; an answer that is an exception is raised."""
+    ctx = _ctx_answering({}, chain_id)
+
+    def call(to, data, block=None):
+        answer = answers.get(data[:4], _node_error(REVERT_WITHOUT_DATA))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    ctx.call.side_effect = call
+    return ctx
+
+
+REVERT_WITHOUT_DATA = {"code": 3, "message": "execution reverted", "data": "0x"}
+#: How nodes report a call to a function the contract does not answer.
+ABSENT = {
+    "revert without data": REVERT_WITHOUT_DATA,
+    "revert with data": {
+        "code": 3,
+        "message": "execution reverted",
+        "data": "0x08c379a0" + "00" * 64,
+    },
+    "revert by text": {"code": -32000, "message": "execution reverted"},
+    "revert by code": {"code": 3, "message": "revert: InvalidFEOpcode"},
+    "geth invalid opcode": {"code": -32000, "message": "invalid opcode: INVALID"},
+    "geth bad jump": {"code": -32000, "message": "invalid jump destination"},
+    "geth stack underflow": {"code": -32000, "message": "stack underflow (0 <=> 2)"},
+    "anvil invalid opcode": {"code": -32003, "message": "EVM error InvalidFEOpcode"},
+    "anvil unknown opcode": {"code": -32003, "message": "EVM error OpcodeNotFound"},
+    "anvil bad jump": {"code": -32003, "message": "EVM error InvalidJump"},
+}
+#: Answers that say nothing about the contract.
+NODE_FAILURES = {
+    "rate limit": {"code": -32005, "message": "rate limit exceeded"},
+    "internal error": {"code": -32603, "message": "internal error"},
+    "out of gas": {"code": -32003, "message": "out of gas"},
+}
+STARGATE_ANSWER = {selector("STARGATE_POOL()"): encode(["address"], [POOL])}
+
+
+class TestProbeErrors:
+    @pytest.mark.parametrize("error", ABSENT.values(), ids=ABSENT)
+    def test_a_function_the_contract_does_not_answer_is_absent(self, error):
+        absent = {selector("transportKind()"): _node_error(error)}
+        assert (
+            detect_transport(_ctx_failing(absent | STARGATE_ANSWER), EXECUTOR)
+            == CrosschainTransportKind.STARGATE_LAYERZERO
+        )
+        neither = absent | {selector("STARGATE_POOL()"): _node_error(error)}
+        with pytest.raises(CrosschainDiscoveryError, match="not a crosschain executor"):
+            detect_transport(_ctx_failing(neither), EXECUTOR)
+
+    def test_an_address_without_code_is_no_executor(self):
+        empty = {
+            selector("transportKind()"): b"",
+            selector("STARGATE_POOL()"): b"",
+        }
+        with pytest.raises(CrosschainDiscoveryError, match="not a crosschain executor"):
+            detect_transport(_ctx_failing(empty), EXECUTOR)
+
+    @pytest.mark.parametrize("probed", ["transportKind()", "STARGATE_POOL()"])
+    @pytest.mark.parametrize("error", NODE_FAILURES.values(), ids=NODE_FAILURES)
+    def test_a_node_failure_reaches_the_caller(self, probed, error):
+        answers = STARGATE_ANSWER | {selector(probed): _node_error(error)}
+        with pytest.raises(RpcResponseError, match=error["message"]):
+            detect_transport(_ctx_failing(answers), EXECUTOR)
+
+    @pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+    @pytest.mark.parametrize("limited", [0, 1])
+    def test_a_rate_limit_does_not_pick_between_two_supply_fuses(self, order, limited):
+        supplies = (FUSES.supply, REMOTE_VAULT)
+        code = selector(StargateCrosschainSupplyFuse._ENTER)
+        codes = {
+            supplies[0]: code,
+            supplies[1]: code,
+            FUSES.command: selector(StargateCrosschainCommandFuse._ENTER),
+            FUSES.claim: selector("enter((address,uint256))"),
+        }
+        fuses = [supplies[i] for i in order] + [FUSES.command, FUSES.claim]
+
+        def call(to, data, block=None):
+            if to == supplies[limited]:
+                raise _node_error(NODE_FAILURES["rate limit"])
+            return encode(["uint256"], [54])
+
+        ctx = MagicMock()
+        ctx.default_block = "latest"
+        ctx.call.side_effect = call
+        ctx.rpc.get_code.side_effect = lambda addr, block=None: codes[addr]
+        with pytest.raises(RpcResponseError, match="rate limit"):
+            discover_lane_fuses(
+                ctx, fuses, CrosschainTransportKind.STARGATE_LAYERZERO, 54
+            )
