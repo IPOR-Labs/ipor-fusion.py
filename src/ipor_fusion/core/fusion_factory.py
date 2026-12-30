@@ -384,7 +384,11 @@ class FusionFactory(ContractWrapper):
         receipt's own block, which a number may not after a reorg. Without
         it, a component log from any contract counts, and a second one
         raises. If the admin replaces a factory later in the clone's block,
-        the read names the new one and the decode raises.
+        the read names the new one and the decode raises. The clone was
+        mined: do not send another. Fetch the receipt again, in case of a
+        reorg: ``None`` means ask later, status 0 that no vault exists.
+        Otherwise repeat the read and the decode with it; if that raises
+        too, read the factories at the block before the receipt's.
         """
         values = _event_values(
             receipt,
