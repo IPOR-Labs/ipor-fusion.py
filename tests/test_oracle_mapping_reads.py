@@ -203,3 +203,58 @@ def test_round_time_twin_names_the_same_second_or_nothing(epoch: int) -> None:
         assert int(parsed.timestamp()) == epoch
     else:
         assert twin is None
+
+
+def _named_chain(name: bytes | Exception) -> MagicMock:
+    """`_chain_ctx` with a vault whose ``name()`` answers or raises ``name``,
+    read through the real wrapper."""
+    ctx = _chain_ctx(None, RuntimeError("unused"))
+    chain = ctx.call.side_effect
+    vault = {
+        _selector("getPriceOracleMiddleware()"): encode(["address"], [ORACLE]),
+        _selector("asset()"): encode(["address"], [UNDERLYING]),
+    }
+
+    def call(to: str, data: bytes) -> bytes:
+        if to != VAULT:
+            return chain(to, data)
+        if data[:4] != _selector("name()"):
+            return vault[data[:4]]
+        if isinstance(name, Exception):
+            raise name
+        return name
+
+    ctx.call.side_effect = call
+    return ctx
+
+
+@pytest.mark.parametrize("failure", FAILURES, ids=type)
+def test_an_unanswered_vault_name_is_not_a_vault_without_one(failure):
+    with pytest.raises(type(failure)):
+        om.build_oracle_mapping(_named_chain(failure), VAULT, effective_block=1)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ContractRevertError("execution reverted"),
+        b"",
+        b"MKR".ljust(32, b"\0"),
+        encode(["bytes"], [b"\xff\xfe"]),
+    ],
+    ids=["reverts", "empty", "bytes32", "not-utf8"],
+)
+def test_a_vault_without_a_readable_name_has_none(answer):
+    mapping = om.build_oracle_mapping(_named_chain(answer), VAULT, effective_block=1)
+
+    assert mapping.vault_name is None
+    assert mapping.configured_assets[0].asset == TOKEN
+
+
+@settings(derandomize=True, max_examples=200, deadline=None)
+@given(raw=st.binary(max_size=160))
+@example(b"\xff" * 32)
+def test_no_bytes_from_the_vault_name_fail_the_mapping(raw):
+    mapping = om.build_oracle_mapping(_named_chain(raw), VAULT, effective_block=1)
+
+    assert mapping.vault_name is None or isinstance(mapping.vault_name, str)

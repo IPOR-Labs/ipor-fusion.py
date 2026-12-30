@@ -1420,7 +1420,9 @@ class TestBuildOracleMapping:
         r = FakeReader()
         r.configured = [usdc]
         chainlink_asset(r, usdc, feed_c, symbol="USDC")
-        fake_vault = FakeVault(oracle, usdc, "ignored", name_raises=True)
+        fake_vault = FakeVault(
+            oracle, usdc, "ignored", name_error=ContractRevertError("reverted")
+        )
 
         with (
             patch.object(om, "PlasmaVault", return_value=fake_vault),
