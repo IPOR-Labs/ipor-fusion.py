@@ -14,12 +14,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
-from eth_abi import decode
 from eth_typing import ChecksumAddress
 from eth_utils import to_checksum_address
 
 from ipor_fusion.abi_encoding import encode
 from ipor_fusion.core.address import _validate_not_zero_address
+from ipor_fusion.core.contract import _abi_decode
 from ipor_fusion.types import Amount, CommandId, PlasmaVaultAddress, Shares
 
 #: ``CrosschainConstants.CODEC_VERSION`` -- the Stargate/LayerZero envelope version.
@@ -222,7 +222,7 @@ class Command:
         types = _ACTION_TYPES.get(self.action)
         if types is None:
             raise ValueError(f"action {self.action.name} carries no action data")
-        return tuple(decode(types, self.action_data))
+        return _abi_decode(types, self.action_data)
 
     @classmethod
     def deposit(
@@ -312,7 +312,7 @@ def _encode_action(action: BusinessAction, values: Sequence[object]) -> bytes:
 def decode_envelope(raw: bytes) -> tuple[MsgType, bytes]:
     """``CrosschainMessages.decodeEnvelope``: unwrap
     ``abi.encode(uint8 codecVersion, uint8 msgType, bytes data)``."""
-    version, msg_type, data = decode(["uint8", "uint8", "bytes"], raw)
+    version, msg_type, data = _abi_decode(["uint8", "uint8", "bytes"], raw)
     if version != CODEC_VERSION:
         raise ValueError(f"unsupported codec version {version}")
     if msg_type == MsgType.NONE or msg_type > max(MsgType):
@@ -323,7 +323,7 @@ def decode_envelope(raw: bytes) -> tuple[MsgType, bytes]:
 def decode_ccip_envelope(raw: bytes) -> tuple[CcipMsgType, bytes]:
     """``CcipMessages.decode``: unwrap
     ``abi.encode(uint8 version, uint8 messageType, bytes data)``."""
-    version, msg_type, data = decode(["uint8", "uint8", "bytes"], raw)
+    version, msg_type, data = _abi_decode(["uint8", "uint8", "bytes"], raw)
     if version != CCIP_VERSION:
         raise ValueError(f"unsupported CCIP codec version {version}")
     if msg_type == CcipMsgType.NONE or msg_type > max(CcipMsgType):
@@ -334,7 +334,7 @@ def decode_ccip_envelope(raw: bytes) -> tuple[CcipMsgType, bytes]:
 def decode_command(data: bytes) -> Command:
     """``CrosschainMessages.decodeCommand``: the ``Command`` behind a
     ``COMMAND`` envelope's inner data."""
-    (values,) = decode([COMMAND_TUPLE_TYPE], data)
+    (values,) = _abi_decode([COMMAND_TUPLE_TYPE], data)
     return Command.from_tuple(values)
 
 
