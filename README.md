@@ -415,6 +415,13 @@ instead of a bare selector. Importing `ipor_fusion.crosschain` also registers
 `register_custom_errors([...])` adds your own, and `SimulationResult.raise_for_failure()`
 raises `SimulationError` naming the first failed call.
 
+The CCIP relay of `CrosschainSimulator` (preview) takes a `CCIPMessageSent` log
+only from the source chain's OnRamp, so `CcipChain` requires `on_ramps`. Code
+that builds a `CcipChain` adds, with a context at the block of the simulation,
+`on_ramps=ccip_on_ramps(ctx, router, peer_selectors)`. `ccip_events` and
+`find_ccip_events` read the logs of every contract unless `emitters=` names the
+ones to trust.
+
 ## Vault construction examples
 
 Runnable, canonical examples for building and configuring a vault from scratch live in

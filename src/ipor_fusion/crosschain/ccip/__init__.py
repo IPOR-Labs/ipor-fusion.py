@@ -17,6 +17,7 @@ from ipor_fusion.crosschain.ccip.chainlink import (
     CcipVerifierResolver,
     CcvRequirements,
     MessageExecutionState,
+    ccip_on_ramps,
     ccip_token_lane,
 )
 from ipor_fusion.crosschain.ccip.codec import (
@@ -75,6 +76,7 @@ __all__ = [
     "CcipTokenLane",
     "CcipTokenPool",
     "ccip_events",
+    "ccip_on_ramps",
     "ccip_token_lane",
     "CcipRouteConfig",
     "EVMTokenAmount",

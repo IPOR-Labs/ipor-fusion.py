@@ -5,6 +5,7 @@ provider driving ``CrosschainSimulator.relay`` across two chains."""
 from __future__ import annotations
 
 from dataclasses import replace
+from unittest.mock import MagicMock
 
 import pytest
 from _crosschain import (
@@ -15,6 +16,7 @@ from _crosschain import (
     BASE_STARGATE_USDC_POOL,
     BASE_TOKEN_MESSAGING,
     BASE_USDC,
+    CCIP_ON_RAMP,
     ETHEREUM,
     ETHEREUM_CCIP_ROUTER,
     ETHEREUM_CHAIN_SELECTOR,
@@ -40,6 +42,7 @@ from ipor_fusion import SimulationRunError
 from ipor_fusion.core.contract import Call
 from ipor_fusion.crosschain import (
     SYNTHETIC_TOKEN_SOURCE,
+    CcipChain,
     CcipCrosschainDispatcher,
     CcipCrosschainExecutor,
     CrosschainSimulator,
@@ -54,6 +57,7 @@ from ipor_fusion.crosschain import (
     StargateTransport,
     log_bytes,
 )
+from ipor_fusion.crosschain.ccip.chainlink import ccip_on_ramps
 from ipor_fusion.crosschain.stargate.layerzero import (
     PACKET_SENT_TOPIC,
     address_to_bytes32,
@@ -62,6 +66,7 @@ from ipor_fusion.types import ZERO_ADDRESS, ChainId
 
 TRANSFER_SELECTOR = function_signature_to_4byte_selector("transfer(address,uint256)")
 GUID = b"\xab" * 32
+OTHER_ON_RAMP = to_checksum_address("0x" + "66" * 20)
 
 
 def packet_sent_log(endpoint: str, packet: bytes) -> dict:
@@ -449,6 +454,7 @@ class TestCcipTransport:
                     ETHEREUM_CCIP_ROUTER,
                     ETHEREUM_USDC,
                     6,
+                    on_ramps=frozenset({CCIP_ON_RAMP}),
                 ),
                 CcipChain(
                     BASE,
@@ -456,6 +462,7 @@ class TestCcipTransport:
                     BASE_CCIP_ROUTER,
                     BASE_USDC,
                     18,
+                    on_ramps=frozenset({CCIP_ON_RAMP}),
                 ),
             ]
         )
@@ -491,6 +498,7 @@ class TestCcipTransport:
                 BASE_CCIP_ROUTER,
                 ETHEREUM_USDC,
                 local_decimals,
+                on_ramps=frozenset({CCIP_ON_RAMP}),
             )
 
     def test_rejects_duplicate_chain_ids(self):
@@ -503,6 +511,7 @@ class TestCcipTransport:
                 ETHEREUM_CCIP_ROUTER,
                 ETHEREUM_USDC,
                 6,
+                on_ramps=frozenset({CCIP_ON_RAMP}),
             ),
             CcipChain(
                 ETHEREUM,
@@ -510,6 +519,7 @@ class TestCcipTransport:
                 BASE_CCIP_ROUTER,
                 BASE_USDC,
                 6,
+                on_ramps=frozenset({CCIP_ON_RAMP}),
             ),
         ]
         with pytest.raises(ValueError, match="duplicate CCIP chain_id 1"):
@@ -525,6 +535,7 @@ class TestCcipTransport:
                 ETHEREUM_CCIP_ROUTER,
                 ETHEREUM_USDC,
                 6,
+                on_ramps=frozenset({CCIP_ON_RAMP}),
             ),
             CcipChain(
                 BASE,
@@ -532,6 +543,7 @@ class TestCcipTransport:
                 BASE_CCIP_ROUTER,
                 BASE_USDC,
                 6,
+                on_ramps=frozenset({CCIP_ON_RAMP}),
             ),
         ]
         with pytest.raises(
@@ -619,6 +631,51 @@ CHAIN_A = ChainId(1)
 CHAIN_B = ChainId(2)
 RECEIVER = to_checksum_address("0x4444444444444444444444444444444444444444")
 SENDER = to_checksum_address("0x5555555555555555555555555555555555555555")
+
+
+class TestCcipOnRamps:
+    def _chain(self, on_ramps):
+        return CcipChain(
+            BASE,
+            BASE_CHAIN_SELECTOR,
+            BASE_CCIP_ROUTER,
+            BASE_USDC,
+            6,
+            on_ramps=on_ramps,
+        )
+
+    @pytest.mark.parametrize(
+        "on_ramps", [(), [ZERO_ADDRESS], [OTHER_ON_RAMP, ZERO_ADDRESS]]
+    )
+    def test_a_chain_needs_on_ramps_other_than_zero(self, on_ramps):
+        with pytest.raises(ValueError, match="on_ramps needs"):
+            self._chain(on_ramps)
+
+    def test_addresses_are_compared_checksummed(self):
+        chain = self._chain([CCIP_ON_RAMP.lower()])
+        assert chain.on_ramps == frozenset({CCIP_ON_RAMP})
+
+    def test_read_from_the_router_at_the_block_of_the_context(self):
+        ramps = {1: CCIP_ON_RAMP, 2: OTHER_ON_RAMP}
+        ctx = MagicMock()
+        ctx.call.side_effect = lambda to, data, *args: encode(
+            ["address"], [ramps[int.from_bytes(data[4:], "big")]]
+        )
+        assert ccip_on_ramps(ctx, BASE_CCIP_ROUTER, [1, 2]) == {
+            CCIP_ON_RAMP,
+            OTHER_ON_RAMP,
+        }
+        for call in ctx.call.call_args_list:
+            assert call.args[0] == BASE_CCIP_ROUTER
+            assert call.args[1][:4] == function_signature_to_4byte_selector(
+                "getOnRamp(uint64)"
+            )
+
+    def test_a_lane_the_router_does_not_serve_is_refused(self):
+        ctx = MagicMock()
+        ctx.call.return_value = encode(["address"], [ZERO_ADDRESS])
+        with pytest.raises(ValueError, match="no lane towards 7"):
+            ccip_on_ramps(ctx, BASE_CCIP_ROUTER, [7])
 
 
 class ScriptedTransport(CrosschainTransport):
@@ -797,6 +854,7 @@ class TestSyntheticTokenSource:
             router=BASE_CCIP_ROUTER,
             token=BASE_USDC,
             local_decimals=6,
+            on_ramps=frozenset({CCIP_ON_RAMP}),
         )
         assert chain.credit_source == SYNTHETIC_TOKEN_SOURCE
         transport = CcipTransport([chain])
@@ -808,6 +866,7 @@ class TestSyntheticTokenSource:
             token=BASE_USDC,
             local_decimals=6,
             token_source=STARGATE_EXECUTOR,
+            on_ramps=frozenset({CCIP_ON_RAMP}),
         )
         assert CcipTransport([with_holder]).synthetic_credit_tokens(BASE) == ()
 
@@ -852,6 +911,7 @@ class TestSyntheticTokenSource:
                     router=BASE_CCIP_ROUTER,
                     token=BASE_USDC,
                     local_decimals=6,
+                    on_ramps=frozenset({CCIP_ON_RAMP}),
                 )
             ]
         )
