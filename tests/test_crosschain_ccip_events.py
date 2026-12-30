@@ -17,7 +17,10 @@ from unittest.mock import MagicMock
 
 import pytest
 from eth_abi import encode
+from eth_abi.exceptions import DecodingError
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from ipor_fusion.crosschain import (
     CCIP_EVENT_TOPICS,
@@ -396,3 +399,67 @@ def test_event_registry_mirrors_the_contracts_checkout():
 def test_a_value_of_the_wrong_python_type_is_rejected(abi_type, value):
     with pytest.raises(TypeError, match="decoded as"):
         _python_value(abi_type, value)
+
+
+_SPECS = st.sampled_from(CCIP_EVENTS)
+
+
+def _size(spec: CcipEventSpec) -> int:
+    """The data size of a log of ``spec``, as ``eth_abi`` encodes it."""
+
+    def zero(abi_type: str) -> object:
+        if abi_type.startswith("("):
+            return tuple(map(zero, abi_type[1:-1].split(",")))
+        if abi_type == "address":
+            return "0x" + "00" * 20
+        if abi_type.startswith("bytes"):
+            return bytes(int(abi_type[5:]))
+        return False if abi_type == "bool" else 0
+
+    return len(encode(list(spec.types), [zero(t) for t in spec.types]))
+
+
+@settings(derandomize=True, max_examples=600, deadline=None)
+@given(
+    spec=_SPECS,
+    extra_topics=st.lists(st.binary(min_size=32, max_size=32), max_size=3),
+    drop_topic=st.booleans(),
+    delta=st.sampled_from([-32, -31, -1, 0, 1, 31, 32]),
+    fill=st.binary(min_size=1, max_size=32),
+)
+def test_a_log_of_the_wrong_shape_is_not_an_event(
+    spec, extra_topics, drop_topic, delta, fill
+):
+    size = max(_size(spec) + delta, 0)
+    data = (fill * size)[:size]
+    topics = [] if drop_topic else [spec.topic, *extra_topics]
+    log = {"address": ADDR, "topics": topics, "data": data}
+    right_shape = len(topics) == 1 and size == _size(spec)
+    try:
+        event = decode_ccip_event(log)
+    except DecodingError:
+        # Only a log of the right shape reaches the ABI decoder.
+        assert right_shape
+        return
+    assert (event is not None) == right_shape
+
+
+@pytest.mark.parametrize("spec", CCIP_EVENTS, ids=lambda spec: spec.signature)
+def test_a_zero_filled_log_of_the_exact_size_is_the_event(spec):
+    log = {"address": ADDR, "topics": [spec.topic], "data": bytes(_size(spec))}
+    event = decode_ccip_event(log)
+    assert event is not None and event.name == spec.name
+
+
+def _tracked(address: str) -> dict:
+    spec = next(s for s in CCIP_EVENTS if s.name == "VaultTracked")
+    return {"address": address, "topics": [spec.topic], "data": bytes(32)}
+
+
+def test_emitters_limit_the_events_read():
+    other = to_checksum_address("0x" + "66" * 20)
+    logs = [_tracked(other), _tracked(ADDR.lower())]
+    assert [e.address for e in ccip_events(logs)] == [other, ADDR]
+    assert [e.address for e in ccip_events(logs, emitters=[ADDR.lower()])] == [ADDR]
+    assert find_ccip_events(logs, "VaultTracked", emitters=[]) == []
+    assert len(find_ccip_events(logs, "VaultTracked")) == 2

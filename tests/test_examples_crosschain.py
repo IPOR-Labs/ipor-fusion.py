@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import MagicMock
 
 import pytest
 from _simulation_fakes import simulated_call, simulation_result
+from eth_abi import encode
 from eth_abi.abi import decode
 from eth_utils import keccak, to_checksum_address
 from test_examples_vaults import Loader
@@ -200,7 +202,14 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
         assert self.mod._load_creation_codes() == (b"\x60\x01", b"\x60\x02")
 
     def test_transport_covers_both_chains(self) -> None:
-        transport = self.mod.transport()
+        def router_naming(on_ramp):
+            ctx = MagicMock()
+            ctx.call.return_value = encode(["address"], [on_ramp])
+            return ctx
+
+        transport = self.mod.transport(
+            router_naming("0x" + "a1" * 20), router_naming("0x" + "b2" * 20)
+        )
         assert transport.chain_ids == {
             self.mod.ARBITRUM_CHAIN_ID,
             self.mod.HYPEREVM_CHAIN_ID,
@@ -217,6 +226,8 @@ class TestCrosschainCcipUsdcArbitrumHyperevm:
             self.mod.HYPEREVM_CCIP_SELECTOR,
             self.mod.HYPEREVM_USDC,
         )
+        assert hub.on_ramps == {to_checksum_address("0x" + "a1" * 20)}
+        assert spoke.on_ramps == {to_checksum_address("0x" + "b2" * 20)}
 
     def test_routes(self) -> None:
         route = self.mod.factory_route(self.mod.HYPEREVM_CCIP_SELECTOR, 7)

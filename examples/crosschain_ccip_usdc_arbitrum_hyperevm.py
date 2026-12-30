@@ -133,6 +133,7 @@ from ipor_fusion.crosschain import (
     LaneFuses,
     LaneObservation,
     SafetyConfig,
+    ccip_on_ramps,
 )
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import (
@@ -476,10 +477,12 @@ def forge_inspect_command(contract: str) -> list[str]:
     ]
 
 
-def transport() -> CcipTransport:
-    """The CCIP transport the relay simulates: both chains' routers, selectors
-    and the USDC each side credits. ``CrosschainSimulator`` uses it to turn a
-    ``CCIPMessageSent`` log on one chain into a ``ccipReceive`` on the other."""
+def transport(hub_ctx: Web3Context, spoke_ctx: Web3Context) -> CcipTransport:
+    """The CCIP transport the relay simulates: both chains' routers, selectors,
+    OnRamps and the USDC each side credits. ``CrosschainSimulator`` uses it to
+    turn a ``CCIPMessageSent`` log of a chain's OnRamp into a ``ccipReceive``
+    on the other. The OnRamps are read from the routers at the blocks of
+    ``hub_ctx`` and ``spoke_ctx``."""
     return CcipTransport(
         (
             CcipChain(
@@ -488,6 +491,9 @@ def transport() -> CcipTransport:
                 ARBITRUM_CCIP_ROUTER,
                 ARBITRUM_USDC,
                 USDC_DECIMALS,
+                on_ramps=ccip_on_ramps(
+                    hub_ctx, ARBITRUM_CCIP_ROUTER, [HYPEREVM_CCIP_SELECTOR]
+                ),
             ),
             CcipChain(
                 HYPEREVM_CHAIN_ID,
@@ -495,6 +501,9 @@ def transport() -> CcipTransport:
                 HYPEREVM_CCIP_ROUTER,
                 HYPEREVM_USDC,
                 USDC_DECIMALS,
+                on_ramps=ccip_on_ramps(
+                    spoke_ctx, HYPEREVM_CCIP_ROUTER, [ARBITRUM_CCIP_SELECTOR]
+                ),
             ),
         )
     )
@@ -1042,7 +1051,7 @@ def _open(rpc_arb: RpcClient, rpc_hype: RpcClient, codes: CreationCodes) -> _Flo
         executor,
     )
 
-    simulator = CrosschainSimulator(transport())
+    simulator = CrosschainSimulator(transport(hub_ctx, spoke_ctx))
     hub = simulator.add_chain(
         ARBITRUM_CHAIN_ID,
         rpc_arb,
