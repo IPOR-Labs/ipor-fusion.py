@@ -120,9 +120,11 @@ from ipor_fusion.crosschain.messages import (
     DeploymentStatus,
     MsgType,
     TrackedVaultPricing,
+    ccip_envelope_version,
     decode_ccip_envelope,
     decode_command,
     decode_envelope,
+    envelope_version,
 )
 from ipor_fusion.crosschain.simulation import CrosschainSimulator
 from ipor_fusion.crosschain.stargate.contracts import (
@@ -277,10 +279,12 @@ __all__ = [
     "TaxiMessage",
     "TokenTransferV1",
     "ccip_receive_calldata",
+    "ccip_envelope_version",
     "decode_ccip_envelope",
     "decode_ccip_event",
     "decode_command",
     "decode_envelope",
+    "envelope_version",
     "encode_enforced_options",
     "find_ccip_events",
     "INSUFFICIENT_NATIVE_FEE_SELECTOR",

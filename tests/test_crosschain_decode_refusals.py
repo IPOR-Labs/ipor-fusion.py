@@ -29,9 +29,11 @@ from ipor_fusion.crosschain.messages import (
     COMMAND_TUPLE_TYPE,
     BusinessAction,
     Command,
+    ccip_envelope_version,
     decode_ccip_envelope,
     decode_command,
     decode_envelope,
+    envelope_version,
 )
 from ipor_fusion.crosschain.stargate import layerzero
 from ipor_fusion.crosschain.stargate.layerzero import Packet, TaxiMessage
@@ -85,6 +87,8 @@ DECODERS: dict[str, Callable[[bytes], object]] = {
     "receiver": lambda data: replace(_MESSAGE, receiver=data).receiver_address,
     "envelope": decode_envelope,
     "ccip-envelope": decode_ccip_envelope,
+    "envelope-version": envelope_version,
+    "ccip-envelope-version": ccip_envelope_version,
     "command": decode_command,
     **{
         f"action-{action.name}": lambda data, action=action: Command(
