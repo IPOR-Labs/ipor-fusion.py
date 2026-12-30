@@ -22,10 +22,15 @@ from ipor_fusion.core.address import _validate_not_zero_address
 from ipor_fusion.core.contract import _abi_decode
 from ipor_fusion.types import Amount, CommandId, PlasmaVaultAddress, Shares
 
-#: ``CrosschainConstants.CODEC_VERSION`` -- the Stargate/LayerZero envelope version.
-CODEC_VERSION = 4
-#: ``CcipMessages.VERSION`` -- the CCIP envelope version.
-CCIP_VERSION = 3
+#: ``CrosschainConstants.CODEC_VERSION`` -- the Stargate/LayerZero envelope
+#: version of the newest contracts.
+CODEC_VERSION = 5
+#: ``CcipMessages.VERSION`` -- the CCIP envelope version of the newest contracts.
+CCIP_VERSION = 4
+# Contracts of the previous version stay deployed. Envelope, message types and
+# ``Command`` are the same in both.
+_CODEC_VERSIONS = (4, CODEC_VERSION)
+_CCIP_VERSIONS = (3, CCIP_VERSION)
 
 
 class BusinessAction(IntEnum):
@@ -309,26 +314,51 @@ def _encode_action(action: BusinessAction, values: Sequence[object]) -> bytes:
     return encode(_ACTION_TYPES[action], values)
 
 
+def _unwrap(
+    raw: bytes, versions: tuple[int, ...], codec: str
+) -> tuple[int, int, bytes]:
+    version, msg_type, data = _abi_decode(["uint8", "uint8", "bytes"], raw)
+    if version not in versions:
+        raise ValueError(f"unsupported {codec} version {version}")
+    return version, msg_type, bytes(data)
+
+
 def decode_envelope(raw: bytes) -> tuple[MsgType, bytes]:
     """``CrosschainMessages.decodeEnvelope``: unwrap
-    ``abi.encode(uint8 codecVersion, uint8 msgType, bytes data)``."""
-    version, msg_type, data = _abi_decode(["uint8", "uint8", "bytes"], raw)
-    if version != CODEC_VERSION:
-        raise ValueError(f"unsupported codec version {version}")
+    ``abi.encode(uint8 codecVersion, uint8 msgType, bytes data)`` of codec
+    version 4 or 5. The ``UpdateVaults`` struct in ``UPDATE_VAULTS`` data gained
+    ``SweepFloor[] floors`` in version 5; read :func:`envelope_version` before
+    decoding it."""
+    _, msg_type, data = _unwrap(raw, _CODEC_VERSIONS, "codec")
     if msg_type == MsgType.NONE or msg_type > max(MsgType):
         raise ValueError(f"unsupported message type {msg_type}")
-    return MsgType(msg_type), bytes(data)
+    return MsgType(msg_type), data
+
+
+def envelope_version(raw: bytes) -> int:
+    """The codec version of a Stargate/LayerZero envelope; ``ValueError`` for a
+    version :func:`decode_envelope` does not read."""
+    return _unwrap(raw, _CODEC_VERSIONS, "codec")[0]
 
 
 def decode_ccip_envelope(raw: bytes) -> tuple[CcipMsgType, bytes]:
     """``CcipMessages.decode``: unwrap
-    ``abi.encode(uint8 version, uint8 messageType, bytes data)``."""
-    version, msg_type, data = _abi_decode(["uint8", "uint8", "bytes"], raw)
-    if version != CCIP_VERSION:
-        raise ValueError(f"unsupported CCIP codec version {version}")
+    ``abi.encode(uint8 version, uint8 messageType, bytes data)`` of version 3 or
+    4. Version 4 changed the payload behind the envelope, so read
+    :func:`ccip_envelope_version` before decoding it: the ``extra`` of
+    ``UPDATE_VAULTS`` went from ``(address[] vaults, bool allowed,
+    bool replace)`` to the same plus ``(address vault, uint256 minAssets)[]
+    floors``, and ``DEPLOYMENT_NACK`` data gained a fifth word, ``expiresAt``."""
+    _, msg_type, data = _unwrap(raw, _CCIP_VERSIONS, "CCIP codec")
     if msg_type == CcipMsgType.NONE or msg_type > max(CcipMsgType):
         raise ValueError(f"unsupported CCIP message type {msg_type}")
-    return CcipMsgType(msg_type), bytes(data)
+    return CcipMsgType(msg_type), data
+
+
+def ccip_envelope_version(raw: bytes) -> int:
+    """The version of a CCIP envelope; ``ValueError`` for a version
+    :func:`decode_ccip_envelope` does not read."""
+    return _unwrap(raw, _CCIP_VERSIONS, "CCIP codec")[0]
 
 
 def decode_command(data: bytes) -> Command:
