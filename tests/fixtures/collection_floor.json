@@ -92,7 +92,7 @@
   "tests/test_mcp_abuse_corpus.py": {
     "min_items": 656,
     "functions": [
-      "test_a_stored_provider_url_is_never_fetched_on_set",
+      "test_a_stored_provider_url_is_only_asked_its_chain_on_set",
       "test_an_unregistered_prompt_name_is_refused",
       "test_an_unregistered_resource_uri_is_refused",
       "test_an_unregistered_tool_name_is_refused",

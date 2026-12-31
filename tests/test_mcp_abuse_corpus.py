@@ -156,6 +156,9 @@ BASELINE: dict[str, dict[str, Any]] = {
 # TestCoverageGate holds this table to the live registry, both directions,
 # and lets "n/a: takes no arguments" stand only for a tool whose schema
 # really has no properties.
+SET_PROVIDER = inert(
+    "url", "provider_chain", "save_config", stores=("provider_chain", "save_config")
+)
 NO_ARGS = "n/a: takes no arguments — there is nothing to inject"
 
 ABUSE: dict[str, dict[str, Inject | str]] = {
@@ -265,17 +268,16 @@ ABUSE: dict[str, dict[str, Inject | str]] = {
         "oversize": NO_ARGS,
         "enumeration": DERIVED,
     },
-    # With chain_id given, the URL is written to the local config and nothing
-    # ever connects to it during the call: the RpcClient chain-id probe is the
-    # documented behaviour of omitting chain_id, not of setting a URL.
+    # The URL is asked for its chain id once (that is the check, also with a
+    # chain_id given) and written to the local config; nothing else gets it.
     "config_set_provider": {
-        "ssrf": inert("url", "save_config", stores=("save_config",)),
-        "traversal": inert("url", "save_config", stores=("save_config",)),
-        "ssti": inert("url", "save_config", stores=("save_config",)),
-        "attr_access": inert("url", "save_config", stores=("save_config",)),
-        "cmd_injection": inert("url", "save_config", stores=("save_config",)),
-        "query_injection": inert("url", "save_config", stores=("save_config",)),
-        "oversize": inert("url", "save_config", stores=("save_config",)),
+        "ssrf": SET_PROVIDER,
+        "traversal": SET_PROVIDER,
+        "ssti": SET_PROVIDER,
+        "attr_access": SET_PROVIDER,
+        "cmd_injection": SET_PROVIDER,
+        "query_injection": SET_PROVIDER,
+        "oversize": SET_PROVIDER,
         "enumeration": DERIVED,
     },
     "config_set_etherscan_key": {
@@ -418,7 +420,12 @@ def _outbound(monkeypatch: pytest.MonkeyPatch) -> Outbound:
     monkeypatch.setattr(
         mcp_server, "save_config", recorder.fake("save_config", result=None)
     )
-    for name in ("_build_ctx", "RpcClient", "Web3Context"):
+    monkeypatch.setattr(
+        mcp_server,
+        "provider_chain",
+        recorder.fake("provider_chain", result=(1, "set")),
+    )
+    for name in ("_build_ctx", "Web3Context"):
         monkeypatch.setattr(
             mcp_server,
             name,
@@ -484,15 +491,15 @@ class TestInjectionPayloads:
         outbound.assert_contained(payload, spec.may_call, spec.stores)
 
     @staticmethod
-    def test_a_stored_provider_url_is_never_fetched_on_set(outbound):
-        """The SSRF case pinned by name: with chain_id given, setting a
-        provider URL writes config and connects to nothing."""
+    def test_a_stored_provider_url_is_only_asked_its_chain_on_set(outbound):
+        """The SSRF case pinned by name: setting a provider URL goes to it
+        through the chain check alone, which sends one eth_chainId."""
         url = "http://169.254.169.254/latest/meta-data/"
         asyncio.run(
             mcp_server.mcp.call_tool("config_set_provider", {"url": url, "chain_id": 1})
         )
         called = {name for name, _ in outbound.calls}
-        assert called == {"save_config"}
+        assert called == {"provider_chain", "save_config"}
 
     @staticmethod
     def test_lookup_answers_a_payload_query_with_no_match(outbound):

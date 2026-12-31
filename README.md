@@ -249,7 +249,8 @@ You need an RPC provider URL — get a free key at [Alchemy](https://www.alchemy
 # Install with CLI extras (pipx keeps dependencies isolated)
 pipx install 'ipor-fusion[cli]'
 
-# Configure an RPC provider (auto-detects chain ID)
+# Configure an RPC provider (auto-detects chain ID; with --chain-id, a node
+# serving another chain is refused)
 fusion config set-provider https://arb-mainnet.g.alchemy.com/v2/YOUR_KEY
 
 # Inspect a vault (auto-saves to config on first use)
@@ -338,7 +339,7 @@ Available tools:
 |------|-------------|
 | `server_info` | Server name, running version and changelog entries |
 | `config_show` | Show current configuration (providers, vaults, API key status) |
-| `config_set_provider` | Set RPC provider URL for a chain (auto-detects chain ID) |
+| `config_set_provider` | Set RPC provider URL for a chain (auto-detects chain ID, refuses a node of another chain) |
 | `config_set_etherscan_key` | Set Etherscan API key (enables contract name resolution) |
 | `vault_info` | Full on-chain vault state — assets, fuses, balances, fees, lending health, reconciliation |
 | `vault_validate` | Health verdict (ok / warning / critical) with the reconciliation, lending-health and ERC20 numbers behind it, plus a warning for each fuse not active in the Fuse Whitelist |

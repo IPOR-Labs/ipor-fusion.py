@@ -5,6 +5,7 @@ import click
 from ipor_fusion.cli.config_store import (
     FusionConfig,
     load_config,
+    provider_chain,
     save_config,
 )
 from ipor_fusion.redaction import mask_provider_url
@@ -22,20 +23,24 @@ def config() -> None:
     "--chain-id",
     type=click.IntRange(min=1),
     default=None,
-    help="Chain ID (auto-detected from URL if omitted).",
+    help="Chain ID the node must serve (auto-detected from URL if omitted).",
 )
 def set_provider(url: str, chain_id: ChainId | None) -> None:
-    """Set RPC provider URL for a chain (chain ID auto-detected via eth_chainId)."""
-    from ipor_fusion.core.rpc import RpcClient
+    """Set RPC provider URL for a chain (chain ID auto-detected via eth_chainId).
 
+    With --chain-id, a node that serves another chain is refused; one that does
+    not answer is saved unchecked."""
+    try:
+        chain, message = provider_chain(url, chain_id)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from None
     if chain_id is None:
-        chain_id = RpcClient(url).chain_id()
-        click.echo(f"Detected chain ID: {chain_id}")
+        click.echo(f"Detected chain ID: {chain}")
 
     cfg = load_config()
-    cfg.providers[str(chain_id)] = url
+    cfg.providers[str(chain)] = url
     save_config(cfg)
-    click.echo(f"Provider for chain {chain_id} set.")
+    click.echo(message)
 
 
 @config.command("set-etherscan-key")

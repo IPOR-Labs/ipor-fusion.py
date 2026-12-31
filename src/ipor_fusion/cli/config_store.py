@@ -6,10 +6,14 @@ import stat
 from pathlib import Path
 
 import click
+import requests
 from eth_typing import ChecksumAddress
 from eth_utils import is_address, to_checksum_address
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from ipor_fusion.core.rpc import RpcClient
+from ipor_fusion.errors import RpcError
+from ipor_fusion.redaction import mask_provider_url
 from ipor_fusion.types import ChainId
 
 
@@ -21,6 +25,12 @@ CONFIG_DIR = _xdg_config_home() / "ipor-fusion"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 CONFIG_VERSION = 1
+
+# How long ``set-provider`` waits to check a node against a chain it was told.
+CHECK_TIMEOUT_S = 5.0
+# What means the node did not say which chain it serves: no usable HTTP answer,
+# or an answer that is an error or no chain id.
+_NO_CHAIN_ANSWER = (requests.RequestException, RpcError)
 
 
 class VaultEntry(BaseModel):
@@ -107,6 +117,43 @@ def require_provider_chain(served: ChainId, chain_id: ChainId) -> None:
             f"The provider configured for chain {chain_id} serves chain {served},"
             f" not chain {chain_id}. Set it with: fusion config set-provider <url>"
         )
+
+
+class _OneAttemptRpcClient(RpcClient):
+    def _post(self, body: bytes, *, attempts: int) -> bytes:
+        return super()._post(body, attempts=1)
+
+
+def provider_chain(url: str, chain_id: ChainId | None) -> tuple[ChainId, str]:
+    """The chain to save ``url`` under, and the message saying it is saved.
+    Without ``chain_id`` the node names the chain and has to answer. With one, a
+    node answering as another chain is refused (ValueError) and a node that does
+    not answer is taken at the caller's word, which the message says. No message
+    holds more of the URL than its scheme and host."""
+    if chain_id is None:
+        try:
+            chain_id = RpcClient(url).chain_id()
+        except _NO_CHAIN_ANSWER as exc:
+            # ``from None`` and no text of ``exc``: it may quote the URL.
+            raise ValueError(
+                f"Could not read the chain id from {mask_provider_url(url)} "
+                f"({type(exc).__name__}). Check the URL, or give the chain id to "
+                "save it unchecked."
+            ) from None
+        return chain_id, f"Provider for chain {chain_id} set."
+    saved = f"Provider for chain {chain_id} set."
+    try:
+        served = _OneAttemptRpcClient(url, timeout_s=CHECK_TIMEOUT_S).chain_id()
+    except _NO_CHAIN_ANSWER as exc:
+        return chain_id, (
+            f"{saved} The chain was not checked: the node did not answer with a "
+            f"chain id ({type(exc).__name__})."
+        )
+    if served != chain_id:
+        raise ValueError(
+            f"The node serves chain {served}, not chain {chain_id}: nothing saved."
+        )
+    return chain_id, saved
 
 
 def resolve_chain_id(
