@@ -18,6 +18,8 @@ from ipor_fusion.vault_info import (
     _role_accounts_json,
 )
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 VAULT = "0x2222222222222222222222222222222222222222"
 MANAGER = "0x5555555555555555555555555555555555555555"
 ALICE = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"

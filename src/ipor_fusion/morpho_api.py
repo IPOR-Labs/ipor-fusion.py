@@ -11,6 +11,7 @@ future major release. Stdlib-only.
 from __future__ import annotations
 
 import json
+import math
 import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -24,6 +25,7 @@ from eth_typing import ChecksumAddress
 from eth_utils import is_address, keccak, to_checksum_address
 
 from ipor_fusion.abi_encoding import encode
+from ipor_fusion.core.contract import decode_decimals
 from ipor_fusion.errors import MorphoApiError
 from ipor_fusion.types import (
     Amount,
@@ -210,16 +212,26 @@ def _text(value: object) -> str:
 
 
 def _integer(value: object) -> int:
-    """A JSON number or the decimal string the API serves big integers as."""
-    if not isinstance(value, int | float | str):
-        raise TypeError(f"expected a JSON number, got {type(value).__name__}")
-    return int(value)
+    """A non-negative JSON integer, or the string of decimal digits the API
+    serves big integers as. A fraction, a boolean or a sign is refused rather
+    than rounded into an amount."""
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    if type(value) is int and value >= 0:
+        return value
+    raise TypeError(f"expected a non-negative integer, got {value!r:.80}")
+
+
+def _decimals(value: object) -> Decimals:
+    return decode_decimals(_integer(value))
 
 
 def _number(value: object) -> float:
-    if not isinstance(value, int | float | str):
-        raise TypeError(f"expected a JSON number, got {type(value).__name__}")
-    return float(value)
+    if isinstance(value, int | float | str) and not isinstance(value, bool):
+        number = float(value)
+        if math.isfinite(number):
+            return number
+    raise TypeError(f"expected a finite number, got {value!r:.80}")
 
 
 def _post_query(
@@ -315,11 +327,17 @@ def fetch_market(
             raise MorphoApiError(
                 f"Market {market_id} not found on chain {chain_id} in Morpho index."
             )
-        return _parse_market(_object(market))
+        parsed = _parse_market(_object(market))
+        if parsed.market_id != parse_morpho_market_id(market_id):
+            raise MorphoApiError(
+                f"Morpho API answered market {parsed.market_id}, not {market_id}"
+            )
+        return parsed
 
 
 def _parse_market(raw: Mapping[str, object]) -> MorphoApiMarket:
-    state = _object(raw.get("state") or {})
+    # A missing state or amount is unknown, never 0.
+    state = _object(raw["state"])
     loan = _object(raw["loanAsset"])
     collateral = _object(raw["collateralAsset"])
     market_id = _api_market_id(raw.get("marketId"))
@@ -328,23 +346,22 @@ def _parse_market(raw: Mapping[str, object]) -> MorphoApiMarket:
         lltv=_integer(raw["lltv"]),
         loan_token=_api_address(loan["address"]),
         loan_symbol=_text(loan["symbol"]),
-        loan_decimals=Decimals(_integer(loan["decimals"])),
+        loan_decimals=_decimals(loan["decimals"]),
         collateral_token=_api_address(collateral["address"]),
         collateral_symbol=_text(collateral["symbol"]),
-        collateral_decimals=Decimals(_integer(collateral["decimals"])),
+        collateral_decimals=_decimals(collateral["decimals"]),
         oracle=_api_address(_object(raw["oracle"])["address"]),
         irm=_api_address(raw["irmAddress"]),
-        supply_assets=Amount(_integer(state.get("supplyAssets") or 0)),
-        borrow_assets=Amount(_integer(state.get("borrowAssets") or 0)),
-        liquidity_assets=Amount(_integer(state.get("liquidityAssets") or 0)),
-        utilization=_number(state.get("utilization") or 0.0),
-        supply_apy=_number(state.get("supplyApy") or 0.0),
-        borrow_apy=_number(state.get("borrowApy") or 0.0),
-        fee_wad=_integer(state.get("fee") or 0),
-        timestamp=Timestamp(_integer(state.get("timestamp") or 0)),
+        supply_assets=Amount(_integer(state["supplyAssets"])),
+        borrow_assets=Amount(_integer(state["borrowAssets"])),
+        liquidity_assets=Amount(_integer(state["liquidityAssets"])),
+        utilization=_number(state["utilization"]),
+        supply_apy=_number(state["supplyApy"]),
+        borrow_apy=_number(state["borrowApy"]),
+        fee_wad=_integer(state["fee"]),
+        timestamp=Timestamp(_integer(state["timestamp"])),
         vaults=[
-            _parse_vault(_object(v), market_id)
-            for v in _array(raw.get("supplyingVaults") or [])
+            _parse_vault(_object(v), market_id) for v in _array(raw["supplyingVaults"])
         ],
     )
 
@@ -592,7 +609,7 @@ def _parse_vault_v2(raw: Mapping[str, object]) -> VaultV2Info:
         symbol=_text(raw.get("symbol") or ""),
         asset_address=_api_address(asset.get("address")),
         asset_symbol=_text(asset.get("symbol") or ""),
-        asset_decimals=Decimals(_integer(asset.get("decimals") or 0)),
+        asset_decimals=_decimals(asset.get("decimals") or 0),
         total_assets=Amount(_integer(raw.get("totalAssets") or 0)),
         idle_assets=Amount(_integer(raw.get("idleAssets") or 0)),
         liquidity=Amount(_integer(raw.get("liquidity") or 0)),
@@ -796,7 +813,7 @@ def _parse_vault_v1(raw: Mapping[str, object]) -> VaultV1Info:
                 market_id=_api_market_id(market.get("marketId")),
                 lltv=_integer(market.get("lltv") or 0),
                 loan_symbol=_text(loan_asset.get("symbol") or ""),
-                loan_decimals=Decimals(_integer(loan_asset.get("decimals") or 0)),
+                loan_decimals=_decimals(loan_asset.get("decimals") or 0),
                 collateral_symbol=_text(collat_asset.get("symbol") or ""),
                 market_supply_assets=Amount(_integer(m_state.get("supplyAssets") or 0)),
                 market_borrow_assets=Amount(_integer(m_state.get("borrowAssets") or 0)),
@@ -831,7 +848,7 @@ def _parse_vault_v1(raw: Mapping[str, object]) -> VaultV1Info:
         symbol=_text(raw.get("symbol") or ""),
         asset_address=_api_address(asset.get("address")),
         asset_symbol=_text(asset.get("symbol") or ""),
-        asset_decimals=Decimals(_integer(asset.get("decimals") or 0)),
+        asset_decimals=_decimals(asset.get("decimals") or 0),
         total_assets=Amount(_integer(state.get("totalAssets") or 0)),
         fee_wad=_integer(state.get("fee") or 0),
         owner=_api_address(state.get("owner")),
@@ -868,16 +885,11 @@ def _parse_vault(
     raw: Mapping[str, object], market_id: MorphoBlueMarketId
 ) -> VaultAllocation:
     asset = _object(raw.get("asset") or {})
-    state = _object(raw.get("state") or {})
-    allocation_for_market = _object(
-        next(
-            (
-                a
-                for a in _array(state.get("allocation") or [])
-                if _is_market(a, market_id)
-            ),
-            {},
-        )
+    state = _object(raw["state"])
+    # No entry for the market in the list is an allocation of 0.
+    allocation = next(
+        (_object(a) for a in _array(state["allocation"]) if _is_market(a, market_id)),
+        {"supplyAssets": 0, "supplyCap": 0},
     )
     pac = raw.get("publicAllocatorConfig")
     flow_cap: VaultFlowCap | None = None
@@ -903,10 +915,10 @@ def _parse_vault(
         vault_name=_text(raw.get("name") or ""),
         vault_symbol=_text(raw.get("symbol") or ""),
         asset_symbol=_text(asset.get("symbol") or ""),
-        asset_decimals=Decimals(_integer(asset.get("decimals") or 0)),
-        total_assets=Amount(_integer(state.get("totalAssets") or 0)),
-        supply_assets=Amount(_integer(allocation_for_market.get("supplyAssets") or 0)),
-        supply_cap=Amount(_integer(allocation_for_market.get("supplyCap") or 0)),
+        asset_decimals=_decimals(asset.get("decimals") or 0),
+        total_assets=Amount(_integer(state["totalAssets"])),
+        supply_assets=Amount(_integer(allocation["supplyAssets"])),
+        supply_cap=Amount(_integer(allocation["supplyCap"])),
         allocators=_allocator_addresses(raw.get("allocators")),
         flow_cap=flow_cap,
     )

@@ -14,6 +14,8 @@ from ipor_fusion.errors import AddressNotInRegistryError
 from ipor_fusion.fuse_whitelist import FuseWhitelistJson
 from ipor_fusion.mcp import server
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 DOCUMENT: FuseWhitelistJson = {
     "chain_id": 42161,
     "chain": "arbitrum",

@@ -19,6 +19,7 @@ from ipor_fusion import (
     resolve_token_symbol,
     vault_data,
 )
+from ipor_fusion.errors import RpcError
 from ipor_fusion.types import ChainId, parse_plasma_vault_address, parse_tx_hash
 
 ETHEREUM = ChainId(1)
@@ -295,6 +296,7 @@ def _deployment_ctx(cache) -> MagicMock:
     ctx = _ctx(cache)
     ctx.rpc.get_transaction.return_value = {"blockNumber": 100}
     ctx.rpc.get_block.return_value = {"timestamp": 1_700_000_000}
+    ctx.rpc.get_code.side_effect = lambda _, block: b"\x60" if block >= 100 else b""
     return ctx
 
 
@@ -317,6 +319,31 @@ class TestFetchDeploymentInfo:
             f"1:{LOWER}:deployment_block": "100",
             f"1:{LOWER}:deployment_timestamp": "1700000000",
         }
+
+    @pytest.mark.parametrize(
+        "code_since", [99, 101], ids=["older-than-the-tx", "not-there-yet"]
+    )
+    @patch("ipor_fusion.vault_data.get_deployment_tx", return_value=(TX, None))
+    def test_a_block_that_did_not_create_the_vault_is_refused(
+        self, _get_tx, path, code_since
+    ):
+        ctx = _deployment_ctx(FileContractCache(path))
+        ctx.rpc.get_code.side_effect = lambda _, block: (
+            b"\x60" if block >= code_since else b""
+        )
+        assert fetch_deployment_info(ctx, VAULT) == (
+            None,
+            None,
+            "deployment-block-mismatch",
+        )
+        assert not path.exists()
+
+    @patch("ipor_fusion.vault_data.get_deployment_tx", return_value=(TX, None))
+    def test_a_block_the_node_cannot_check_is_not_cached(self, _get_tx, path):
+        ctx = _deployment_ctx(FileContractCache(path))
+        ctx.rpc.get_code.side_effect = RpcError("missing trie node")
+        assert fetch_deployment_info(ctx, VAULT) == (100, 1_700_000_000, None)
+        assert not path.exists()
 
     @patch("ipor_fusion.vault_data.get_deployment_tx", return_value=(TX, None))
     def test_an_rpc_failure_is_rpc_fetch_failed(self, _get_tx):

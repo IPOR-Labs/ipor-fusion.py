@@ -113,6 +113,8 @@ class _Node(FakeRpc):
                     "logIndex": "0x0",
                 }
             ]
+        if method == "eth_getCode" and params[1] == "0x0":
+            return "0x"  # the vault appears in block 1
         if method == "eth_getTransactionByHash":
             return {
                 "hash": TX,

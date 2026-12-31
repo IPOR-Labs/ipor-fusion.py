@@ -18,6 +18,8 @@ from ipor_fusion.core.withdraw_manager import AccountRequest
 from ipor_fusion.errors import ContractNotFoundError, NotPlasmaVaultError
 from ipor_fusion.mcp.models import VaultInfoResponse
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 ADDR_1 = "0x1111111111111111111111111111111111111111"
 ADDR_2 = "0x2222222222222222222222222222222222222222"
 ADDR_ORACLE = "0x4444444444444444444444444444444444444444"
@@ -842,6 +844,9 @@ class TestVaultInfo:
             "timestamp": 1700000000,
         }
         mock_ctx.rpc.get_transaction.return_value = {"blockNumber": 18500000}
+        mock_ctx.rpc.get_code.side_effect = lambda _, block: (
+            b"\x60" if block >= 18500000 else b""
+        )
         mock_ctx.chain_id = 1
         mock_ctx.at_block.return_value = mock_ctx
         mock_ctx_cls.from_url.return_value = mock_ctx
@@ -1212,6 +1217,9 @@ class TestVaultInfoJson:
             "timestamp": 1700000000,
         }
         mock_ctx.rpc.get_transaction.return_value = {"blockNumber": 18500000}
+        mock_ctx.rpc.get_code.side_effect = lambda _, block: (
+            b"\x60" if block >= 18500000 else b""
+        )
         mock_ctx.chain_id = 1
         mock_ctx.at_block.return_value = mock_ctx
         mock_ctx_cls.from_url.return_value = mock_ctx

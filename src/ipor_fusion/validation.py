@@ -355,13 +355,16 @@ def validate_vault(
     The checks need no display metadata, so by default the snapshot has no
     `token_symbols` / `token_decimals` and the ERC20 holdings are named
     ``"?"``; ``metadata=True`` adds one batched, cached read that names them
-    in the holdings and findings.
+    in the holdings and findings. They use no event log either, so the
+    snapshot is read with ``event_scans=False``.
 
     ``fuse_whitelist`` (default) also reads the chain's Fuse Whitelist at the
     same block, which needs the ``ipor-abi`` registry (one cached GitHub
     download); a registry or RPC failure becomes an ``incomplete_read``
     warning, never an exception."""
-    data = fetch_vault_data(ctx, vault, block=block, metadata=metadata)
+    data = fetch_vault_data(
+        ctx, vault, block=block, metadata=metadata, event_scans=False
+    )
     whitelist: FuseWhitelistCheck | None = None
     whitelist_error: str | None = None
     if fuse_whitelist:

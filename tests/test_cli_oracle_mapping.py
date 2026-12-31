@@ -18,6 +18,8 @@ from ipor_fusion.readers.oracle_mapping import (
     OraclePrice,
 )
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 VAULT = "0x2222222222222222222222222222222222222222"
 ORACLE = "0x9999999999999999999999999999999999999999"
 USDC = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"

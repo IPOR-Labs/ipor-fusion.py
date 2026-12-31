@@ -99,6 +99,16 @@ def save_config(config: FusionConfig) -> None:
         ) from exc
 
 
+def require_provider_chain(served: ChainId, chain_id: ChainId) -> None:
+    """Refuse a provider saved for ``chain_id`` that answers as ``served``:
+    every read would be another chain's, shown as ``chain_id``'s."""
+    if served != chain_id:
+        raise ValueError(
+            f"The provider configured for chain {chain_id} serves chain {served},"
+            f" not chain {chain_id}. Set it with: fusion config set-provider <url>"
+        )
+
+
 def resolve_chain_id(
     cfg: FusionConfig, vault_address: str, chain_id: ChainId | None
 ) -> ChainId | None:

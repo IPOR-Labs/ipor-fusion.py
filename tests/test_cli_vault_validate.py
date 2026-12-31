@@ -21,6 +21,8 @@ from ipor_fusion.types import ChainId
 from ipor_fusion.validation import Erc20Holdings
 from ipor_fusion.vault_data import VaultData
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 VAULT = to_checksum_address("0x" + "11" * 20)
 ASSET = to_checksum_address("0x" + "a1" * 20)
 TOKEN = to_checksum_address("0x" + "b1" * 20)
