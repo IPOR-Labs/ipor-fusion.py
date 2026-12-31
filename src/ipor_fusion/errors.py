@@ -348,12 +348,6 @@ class BlockNotCanonicalError(IporFusionError, RuntimeError):
     reorg) while it was read: its reads may mix two blocks. Read again."""
 
 
-class MorphoApiError(IporFusionError, RuntimeError):
-    """The Morpho API is unreachable, returned an error, or answered with a
-    response the client cannot parse (missing keys, wrong types, invalid
-    addresses or market ids). Also a RuntimeError, its base before 4.0."""
-
-
 class ExecutePreflightError(IporFusionError, RuntimeError):
     """A preflight of a `PlasmaVault.execute` batch found a critical problem:
     `ExecutePreflight.raise_for_failure` lists them."""

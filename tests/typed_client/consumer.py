@@ -73,9 +73,7 @@ from ipor_fusion import (
     ensure_supported_chain,
     external_state_events,
     fetch_deployment_info,
-    fetch_market,
     fetch_unpriceable_priced_tokens,
-    fetch_vault,
     fetch_vault_data,
     find_orphan_fuse_markets,
     format_market_label,
@@ -87,6 +85,7 @@ from ipor_fusion import (
     parse_plasma_vault_address,
     parse_tx_hash,
     price_oracle_middleware,
+    read_morpho_vault,
     resolve_token_symbol,
     validate_vault,
     validate_vault_state,
@@ -206,8 +205,6 @@ def lookups() -> None:
     get_contract_name(ETHEREUM, VAULT, cache=NullCache())
     TransactionError("reverted", tx_hash=parse_tx_hash("0x" + "ab" * 32))
     morpho_blue_address(ETHEREUM)
-    meta_morpho_document(build_meta_morpho_json(fetch_vault(VAULT, ETHEREUM), ETHEREUM))
-    fetch_market(parse_morpho_market_id("0x" + "ab" * 32), ETHEREUM)
 
 
 def crosschain(
@@ -385,6 +382,9 @@ def ccip_selectors_round_trip(ctx: Web3Context, factory: CcipCrosschainFactory) 
 
 def morpho_market_document(ctx: Web3Context) -> None:
     market_id = parse_morpho_market_id("0x" + "ab" * 32)
+    meta_morpho_document(
+        build_meta_morpho_json(read_morpho_vault(ctx, VAULT), ETHEREUM)
+    )
     reader = MorphoReader(morpho_blue_address(ETHEREUM))
     params, state = reader.read_existing_market(ctx, market_id)
     document = build_morpho_blue_market_json(

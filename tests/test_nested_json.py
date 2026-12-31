@@ -15,10 +15,8 @@ import ipor_fusion.registry as registry_module
 from ipor_fusion import (
     FUSE_WHITELIST_READ_ERRORS,
     AddressRegistryError,
-    MorphoApiError,
     explorer,
     fetch_address_registry,
-    morpho_api,
 )
 from ipor_fusion.cache import FileContractCache
 from ipor_fusion.crosschain.ccip import indexer
@@ -81,22 +79,6 @@ def test_explorer_reads_nothing(raw: bytes) -> None:
             None,
             "fetch-failed",
         )
-
-
-@pytest.mark.parametrize("raw", UNPARSEABLE, ids=IDS)
-def test_morpho_api_reports_its_error(raw: bytes) -> None:
-    with (
-        patch.object(morpho_api, "urlopen", return_value=io.BytesIO(raw)),
-        pytest.raises(MorphoApiError, match="invalid JSON"),
-    ):
-        morpho_api._post_query("query", {}, 1.0)
-
-
-@pytest.mark.parametrize("raw", UNPARSEABLE, ids=IDS)
-def test_morpho_api_error_body_falls_back_to_the_reason(raw: bytes) -> None:
-    error = morpho_api.HTTPError("url", 400, "Bad Request", {}, io.BytesIO(raw))
-
-    assert morpho_api._error_detail(error) == "Bad Request"
 
 
 @pytest.mark.parametrize("raw", UNPARSEABLE, ids=IDS)

@@ -506,7 +506,7 @@ release; adding one does not.
   `vault_data` and `vault_info` (all under `ipor_fusion.`). A name that moved out of
   one of them keeps its old path there (`vault_data.FeeData`,
   `vault_data.WithdrawManagerData`, `validation.Erc20Holding`,
-  `validation.Erc20Holdings`, `morpho_api.MorphoApiError`).
+  `validation.Erc20Holdings`).
 - **Internal:** `ipor_fusion.cli`, `ipor_fusion.mcp`, every other module (e.g.
   `vault_reads`) and every submodule of a public subpackage (e.g.
   `ipor_fusion.core.contract`, `ipor_fusion.fuses.base`; import their names from

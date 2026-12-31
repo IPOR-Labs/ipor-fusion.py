@@ -13,8 +13,6 @@ from eth_typing import ChecksumAddress
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.morpho_api import (
-    MorphoApiMarket,
-    VaultAllocation,
     VaultV1Info,
     VaultV2Adapter,
     VaultV2Cap,
@@ -88,8 +86,9 @@ class MorphoSupplyingVaultJson(TypedDict):
 
 class MorphoBlueMarketJson(TypedDict):
     """The ``fusion market morpho-blue --json`` document. ``loan_asset`` and
-    ``collateral_asset`` are present when their tokens were read; ``vaults``
-    and ``api_error`` only from the deprecated Morpho API lookup."""
+    ``collateral_asset`` are present when their tokens were read. ``vaults``
+    and ``api_error`` came from the Morpho API client removed in 5.0 and are
+    never set."""
 
     market_id: MorphoBlueMarketId
     chain_id: ChainId
@@ -242,19 +241,14 @@ def build_morpho_blue_market_json(
     params: MorphoMarketParams,
     state: MorphoMarket,
     rates: MorphoMarketRates,
-    api_market: MorphoApiMarket | None = None,
-    api_error: str | None = None,
     public_allocator: ChecksumAddress | None = None,
     loan_asset: MorphoAssetJson | None = None,
     collateral_asset: MorphoAssetJson | None = None,
 ) -> MorphoBlueMarketJson:
     """The ``fusion market morpho-blue --json`` document: a Morpho Blue
     market's parameters, state and rates (from `MorphoReader`) and its
-    ``loan_asset`` / ``collateral_asset`` when given. ``api_market`` and
-    ``api_error`` belong to the deprecated `fetch_market`: the vaults
-    supplying the market come only from there, and its assets take the place
-    of ``loan_asset`` / ``collateral_asset``. ``market_id`` is the canonical
-    id (`parse_morpho_market_id`) and is written as is."""
+    ``loan_asset`` / ``collateral_asset`` when given. ``market_id`` is the
+    canonical id (`parse_morpho_market_id`) and is written as is."""
     out: MorphoBlueMarketJson = {
         "market_id": market_id,
         "chain_id": chain_id,
@@ -284,47 +278,11 @@ def build_morpho_blue_market_json(
             "supply_apy": rates.supply_apy,
         },
     }
-    if api_error:
-        out["api_error"] = api_error
     if loan_asset is not None:
         out["loan_asset"] = loan_asset
     if collateral_asset is not None:
         out["collateral_asset"] = collateral_asset
-    if api_market is not None:
-        out["loan_asset"] = {
-            "address": api_market.loan_token,
-            "symbol": api_market.loan_symbol,
-            "decimals": api_market.loan_decimals,
-        }
-        out["collateral_asset"] = {
-            "address": api_market.collateral_token,
-            "symbol": api_market.collateral_symbol,
-            "decimals": api_market.collateral_decimals,
-        }
-        out["vaults"] = [_vault_to_json(v) for v in api_market.vaults]
     return out
-
-
-def _vault_to_json(vault: VaultAllocation) -> MorphoSupplyingVaultJson:
-    flow_cap = vault.flow_cap
-    return {
-        "address": vault.vault_address,
-        "name": vault.vault_name,
-        "symbol": vault.vault_symbol,
-        "asset": {"symbol": vault.asset_symbol, "decimals": vault.asset_decimals},
-        "total_assets": str(vault.total_assets),
-        "supply_assets": str(vault.supply_assets),
-        "supply_cap": str(vault.supply_cap),
-        "allocators": list(vault.allocators),
-        "public_allocator_config": None
-        if flow_cap is None
-        else {
-            "fee_wei": str(flow_cap.fee_wei),
-            "max_in": str(flow_cap.max_in),
-            "max_out": str(flow_cap.max_out),
-            "admin": flow_cap.admin,
-        },
-    }
 
 
 def build_meta_morpho_json(

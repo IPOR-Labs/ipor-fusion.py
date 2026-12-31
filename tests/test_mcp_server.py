@@ -49,8 +49,6 @@ from ipor_fusion.mcp.server import (
     vault_validate,
 )
 from ipor_fusion.morpho_api import (
-    MorphoApiMarket,
-    VaultAllocation,
     VaultFlowCap,
     VaultV1Info,
     VaultV1MarketAllocation,
@@ -884,48 +882,6 @@ def _stub_reader_instance():
         supply_apy=0.029,
     )
     return reader
-
-
-def _api_market():
-    return MorphoApiMarket(
-        market_id="0x" + _MARKET_ID,
-        lltv=915 * 10**15,
-        loan_token=_LOAN,
-        loan_symbol="USDC",
-        loan_decimals=6,
-        collateral_token=_COLLAT,
-        collateral_symbol="WOUSD",
-        collateral_decimals=18,
-        oracle=_ORACLE,
-        irm=_IRM,
-        supply_assets=1_008_277,
-        borrow_assets=908_170,
-        liquidity_assets=100_107,
-        utilization=0.9,
-        supply_apy=0.029,
-        borrow_apy=0.032,
-        fee_wad=0,
-        timestamp=1700000000,
-        vaults=[
-            VaultAllocation(
-                vault_address=_VAULT,
-                vault_name="Yearn OG USDC",
-                vault_symbol="ymvOG-USDC",
-                asset_symbol="USDC",
-                asset_decimals=6,
-                total_assets=2_000_000_000,
-                supply_assets=0,
-                supply_cap=1_500_000_000_000,
-                allocators=[_VAULT],
-                flow_cap=VaultFlowCap(
-                    fee_wei=10**15,
-                    max_in=750_000_000_000,
-                    max_out=250_000_000_000,
-                    admin=_VAULT,
-                ),
-            )
-        ],
-    )
 
 
 _ASSETS = (

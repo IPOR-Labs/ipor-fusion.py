@@ -20,6 +20,7 @@ its `except` clauses and, if it passes a `private_key`, in what it installs.
    took a `Web3` with an `RpcClient`.
 5. Replace types from `web3.types` ([Types](#types)).
 6. Read [Behavior changes](#behavior-changes) if you send transactions.
+7. Replace `fetch_market` and `fetch_vault` ([The Morpho API client](#the-morpho-api-client)).
 
 ## The client
 
@@ -101,3 +102,54 @@ Receipts, logs and blocks are plain dicts: `receipt["status"]` works as before,
   `KeyError` or an ABI decoding error.
 - **`extraData`** of a proof-of-authority block stays under `extraData`; it is not
   moved to `proofOfAuthorityData`.
+
+## The Morpho API client
+
+`fetch_market` and `fetch_vault` are gone, with `MorphoApiMarket`, `VaultAllocation`,
+`MorphoApiError` and `morpho_api.MORPHO_API_URL`. Morpho removed fields both queries
+asked for, so neither returned data any more, and retires the API on 2027-01-31.
+Read the chain instead; the chain id comes from the context, not from an argument.
+
+| 4.x | 5.0 |
+|---|---|
+| `fetch_vault(address, chain_id)` | `read_morpho_vault(ctx, address)`, the same `VaultV1Info` / `VaultV2Info` |
+| `fetch_market(market_id, chain_id)` | `MorphoReader(morpho_blue_address(ctx.chain_id))`, below |
+| `except MorphoApiError` | `MorphoVaultNotFoundError`, `MorphoMarketNotFoundError`; node failures raise `RpcError` |
+
+```python
+from ipor_fusion import (
+    MorphoReader,
+    Web3Context,
+    morpho_blue_address,
+    parse_morpho_market_id,
+)
+
+ctx = Web3Context.from_url("https://YOUR_NODE")
+market_id = parse_morpho_market_id("0x...")  # your market
+reader = MorphoReader(morpho_blue_address(ctx.chain_id))
+params, state = reader.read_existing_market(ctx, market_id)
+rates = reader.read_rates_from(ctx, state, params)
+```
+
+| `MorphoApiMarket` | From the chain |
+|---|---|
+| `lltv`, `loan_token`, `collateral_token`, `oracle`, `irm` | the same names on `params` |
+| `supply_assets`, `borrow_assets` | `state.total_supply_assets`, `state.total_borrow_assets` |
+| `liquidity_assets` | `state.total_supply_assets - state.total_borrow_assets` |
+| `fee_wad` | `state.fee` |
+| `utilization`, `supply_apy`, `borrow_apy` | the same names on `rates` |
+| `timestamp` | `state.last_update`, the last interest accrual rather than the time of the read |
+| `loan_symbol`, `loan_decimals`, `collateral_symbol`, `collateral_decimals` | `ERC20(token).symbol()` / `.decimals()` |
+| `vaults` | no replacement |
+
+`state` holds what Morpho Blue stores: its totals do not include the interest since
+`last_update`.
+
+**The vaults supplying a market have no replacement:** the chain keeps no list of
+them. For a MetaMorpho V1 vault you already know, `read_morpho_vault` gives what a
+`VaultAllocation` held: name, asset, total assets and allocators, `supply_assets`
+and `supply_cap` of each market of its withdraw queue (`allocations`), the
+PublicAllocator fee and admin (`public_allocator`) and the flow caps
+(`public_allocator_flow_caps`, `(max_in, max_out)` per market). Allocators come from
+the vault's events: when those cannot be read, the list is empty and
+`event_scan_error` says why.

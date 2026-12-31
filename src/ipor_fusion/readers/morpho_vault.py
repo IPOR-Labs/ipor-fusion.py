@@ -1,7 +1,7 @@
 """MetaMorpho V1 and Morpho Vault V2 read from the chain.
 
 `read_morpho_vault` tells the two apart and returns the same `VaultV1Info` /
-`VaultV2Info` snapshots the Morpho API client built, read at the context's
+`VaultV2Info` snapshots of `ipor_fusion.morpho_api`, read at the context's
 block. Getters give everything but two sets no getter lists: a vault's
 allocators (and a V2's sentinels) and the caps a V2 holds. Both come from the
 vault's own events (`SetIsAllocator`, `SetIsSentinel`, the cap increases and
