@@ -15,6 +15,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from test_docs_typing import _PY_BLOCK, DOCS
 
 import ipor_fusion
 
@@ -1627,3 +1628,113 @@ def test_no_stable_package_exports_a_name_a_preview_module_defines() -> None:
         for name in _module(package).__all__
     }
     assert sorted(defined & stable - _STABLE_IN_PREVIEW_MODULES) == []
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+# The code readers copy: the runnable examples, the scripts and the Python
+# samples of the README, the packaged guide and the skill.
+_PUBLISHED_SCRIPTS = [
+    *sorted(_REPO_ROOT.joinpath("examples").rglob("*.py")),
+    *sorted(_REPO_ROOT.joinpath("scripts").rglob("*.py")),
+]
+_DOCS_WITH_SAMPLES = {
+    "README.md",
+    "src/ipor_fusion/guide/quickstart.md",
+    "skills/ipor-deploy-vault/SKILL.md",
+}
+
+
+def _internal_imports(source: str) -> list[str]:
+    """The `ipor_fusion` imports of ``source``, wherever in the file, that do
+    not take a public name from a public path.
+
+    Published code imports names, never modules: ``from <public package or
+    module> import <a name its snapshot lists>``. An ``import ipor_fusion...``
+    statement or ``from ipor_fusion import core`` is refused even where the
+    module is public, since a module object reaches its internal submodules
+    by attribute (``core.rpc.RpcClient``), which no import shows. The package
+    under another root (``src.ipor_fusion``, the checkout) is no public path
+    either. Only import statements are seen: a name built at run time
+    (``importlib``) is not.
+    """
+    offenders: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            offenders.extend(
+                f"import {alias.name}"
+                for alias in node.names
+                if "ipor_fusion" in alias.name.split(".")
+            )
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            module = node.module or ""
+            if "ipor_fusion" not in module.split("."):
+                continue
+            public = _ALL_SNAPSHOT.get(module) or _MODULE_PATH_SNAPSHOT.get(module)
+            if public is None:
+                offenders.append(module)
+            else:
+                offenders.extend(
+                    f"{module}.{alias.name}"
+                    for alias in node.names
+                    if alias.name not in public
+                )
+    return offenders
+
+
+@pytest.mark.parametrize(
+    "path",
+    _PUBLISHED_SCRIPTS,
+    ids=lambda path: str(path.relative_to(_REPO_ROOT)),
+)
+def test_examples_and_scripts_import_through_public_paths(path: Path) -> None:
+    assert _internal_imports(path.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize("doc", DOCS, ids=lambda doc: str(doc.relative_to(_REPO_ROOT)))
+def test_doc_samples_import_through_public_paths(doc: Path) -> None:
+    blocks = _PY_BLOCK.findall(doc.read_text(encoding="utf-8"))
+    assert _internal_imports("\n".join(blocks)) == []
+
+
+def test_the_published_code_is_found() -> None:
+    assert {path.parent.name for path in _PUBLISHED_SCRIPTS} == {"examples", "scripts"}
+    with_samples = {
+        str(doc.relative_to(_REPO_ROOT))
+        for doc in DOCS
+        if _PY_BLOCK.search(doc.read_text(encoding="utf-8"))
+    }
+    assert with_samples >= _DOCS_WITH_SAMPLES
+
+
+@pytest.mark.parametrize(
+    ("source", "offenders"),
+    [
+        ("from ipor_fusion import RpcClient", []),
+        ("from ipor_fusion.core import RpcClient", []),
+        ("from ipor_fusion.types import Amount", []),
+        ("from ipor_fusion.crosschain import CrosschainLane", []),
+        ("import requests\nfrom eth_typing import ChecksumAddress", []),
+        ("from ipor_fusion.core.rpc import RpcClient", ["ipor_fusion.core.rpc"]),
+        ("import ipor_fusion.core.rpc", ["import ipor_fusion.core.rpc"]),
+        ("import ipor_fusion.core as core", ["import ipor_fusion.core"]),
+        ("import ipor_fusion", ["import ipor_fusion"]),
+        ("from ipor_fusion import core", ["ipor_fusion.core"]),
+        (
+            "def f():\n    from ipor_fusion.vault_reads import x",
+            ["ipor_fusion.vault_reads"],
+        ),
+        ("from ipor_fusion.cli import main", ["ipor_fusion.cli"]),
+        ("from src.ipor_fusion import RpcClient", ["src.ipor_fusion"]),
+        ("import src.ipor_fusion.core.rpc as rpc", ["import src.ipor_fusion.core.rpc"]),
+        ("from ipor_fusion_tools import x", []),
+        ("from ipor_fusion import _version", ["ipor_fusion._version"]),
+        (
+            "from ipor_fusion.types import Amount, _not_exported",
+            ["ipor_fusion.types._not_exported"],
+        ),
+    ],
+)
+def test_the_import_check_tells_public_paths_from_internal_ones(
+    source: str, offenders: list[str]
+) -> None:
+    assert _internal_imports(source) == offenders

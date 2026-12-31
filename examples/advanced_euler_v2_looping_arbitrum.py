@@ -44,6 +44,7 @@ from ipor_fusion import (
     PlasmaVault,
     PriceOracleMiddlewareManager,
     Roles,
+    RpcClient,
     SimulationResult,
     VaultSimulator,
     Web3Context,
@@ -51,7 +52,6 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
-from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import (
     EulerV2BorrowFuse,
     EulerV2CollateralFuse,

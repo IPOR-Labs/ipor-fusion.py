@@ -88,6 +88,7 @@ from ipor_fusion import (
     PlasmaVault,
     PriceOracleMiddlewareManager,
     Roles,
+    RpcClient,
     SimulationObservation,
     SimulationResult,
     StateOverrideProvider,
@@ -100,7 +101,6 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
-from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.hypercore import (
     HYPERCORE_PENDING_READERS,
     ORDER_DECIMALS,

@@ -96,6 +96,7 @@ from ipor_fusion import (
     PriceOracleMiddlewareManager,
     RawLog,
     Roles,
+    RpcClient,
     SimulatedLog,
     SimulationObservation,
     SimulationResult,
@@ -107,7 +108,6 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_fuse_address,
 )
-from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.fuses import ExternalStateOperationFuse
 from ipor_fusion.market_ids import IporFusionMarkets
 from ipor_fusion.types import Amount, ChainId, Period, ProposalHash, Shares, Timestamp
