@@ -7,11 +7,12 @@ import json
 import pickle
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 import requests
@@ -240,6 +241,133 @@ def test_the_wait_raises_what_is_not_a_missing_receipt():
     refusal = error({"code": -32005, "message": "rate limited"})
     with answering(refusal), pytest.raises(RpcResponseError):
         RpcClient(URL).wait_for_receipt(HASH)
+
+
+class _Clock:
+    """`time` as `rpc` uses it, with sleeps that only move the clock."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.pauses: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.pauses.append(seconds)
+        self.now += seconds
+
+
+class _Mining(RpcClient):
+    """A node that has the receipt ``mined_after`` seconds from now on, and
+    takes ``latency_s`` to answer."""
+
+    def __init__(self, clock: _Clock, mined_after: float, latency_s: float):
+        super().__init__(URL)
+        self._clock = clock
+        self._mined_at = clock.now + mined_after
+        self._latency_s = latency_s
+        self.asked_at: list[float] = []
+
+    def request(self, method: str, params: Sequence[object]) -> object:
+        assert method == "eth_getTransactionReceipt"
+        self.asked_at.append(self._clock.now)
+        mined = self._clock.now >= self._mined_at
+        self._clock.now += self._latency_s
+        return RECEIPT if mined else None
+
+
+@contextmanager
+def _waiting(
+    mined_after: float, latency_s: float = 0.0
+) -> Iterator[tuple[_Clock, _Mining]]:
+    clock = _Clock()
+    with patch.object(rpc, "time", clock):
+        yield clock, _Mining(clock, mined_after, latency_s)
+
+
+def test_the_wait_asks_less_often_the_longer_it_lasts():
+    with _waiting(mined_after=float("inf")) as (clock, node):
+        assert node.wait_for_receipt(HASH) is None
+    # every 0.1 s for the first second, then a tenth of the time waited, up to 2 s
+    assert clock.pauses[:10] == [0.1] * 10
+    assert clock.pauses[:-1] == sorted(clock.pauses[:-1])
+    assert max(clock.pauses) == 2.0
+    assert len(node.asked_at) < 100  # a fixed 0.1 s asked 1200 times
+
+
+def test_a_fast_confirmation_is_seen_as_soon_as_with_a_fixed_poll():
+    with _waiting(mined_after=0.35) as (clock, node):
+        assert node.wait_for_receipt(HASH) is not None
+    assert clock.pauses == [0.1] * 4
+
+
+def test_the_last_request_goes_out_at_the_deadline():
+    with _waiting(mined_after=float("inf")) as (clock, node):
+        assert node.wait_for_receipt(HASH, timeout_s=30) is None
+    assert node.asked_at[-1] == pytest.approx(30.0)
+    assert sum(clock.pauses) == pytest.approx(30.0)
+
+
+def test_a_receipt_that_appears_at_the_deadline_is_returned():
+    with _waiting(mined_after=30) as (_, node):
+        assert node.wait_for_receipt(HASH, timeout_s=30) is not None
+
+
+@pytest.mark.parametrize(("mined_after", "found"), [(0.0, True), (0.5, False)])
+def test_a_zero_timeout_asks_once(mined_after: float, found: bool):
+    with _waiting(mined_after) as (clock, node):
+        receipt = node.wait_for_receipt(HASH, timeout_s=0)
+    assert (receipt is not None) is found
+    assert node.asked_at == [0.0]
+    assert clock.pauses == []
+
+
+def test_a_request_in_flight_at_the_deadline_is_the_last():
+    with _waiting(mined_after=float("inf"), latency_s=0.3) as (clock, node):
+        assert node.wait_for_receipt(HASH, timeout_s=1.0) is None
+    assert node.asked_at == pytest.approx([0.0, 0.4, 0.8])
+    assert clock.now == pytest.approx(1.1)
+
+
+@pytest.mark.parametrize("max_poll_s", [0.0, 0.5])
+def test_a_cap_at_or_below_the_poll_asks_at_a_fixed_poll(max_poll_s: float):
+    with _waiting(mined_after=float("inf")) as (clock, node):
+        node.wait_for_receipt(HASH, timeout_s=10.25, poll_s=0.5, max_poll_s=max_poll_s)
+    assert clock.pauses == [0.5] * 20 + [pytest.approx(0.25)]
+
+
+@given(
+    mined_after=st.floats(0, 90),
+    timeout_s=st.floats(0, 60),
+    poll_s=st.floats(0.05, 5),
+    max_poll_s=st.floats(0, 30),
+)
+@example(mined_after=12.0, timeout_s=120.0, poll_s=0.1, max_poll_s=2.0)
+@example(mined_after=0.0, timeout_s=0.0, poll_s=0.1, max_poll_s=2.0)
+def test_with_instant_answers_a_receipt_is_seen_within_one_pause(
+    mined_after: float, timeout_s: float, poll_s: float, max_poll_s: float
+):
+    """On a node that answers at once, whatever the settings: a receipt that
+    appears within the timeout is returned, at most ``poll_s`` or a tenth of
+    its own delay (capped at ``max_poll_s``) after it appeared and never after
+    the deadline; one that does not is waited for until the deadline and no
+    longer."""
+    with _waiting(mined_after) as (clock, node):
+        receipt = node.wait_for_receipt(
+            HASH, timeout_s=timeout_s, poll_s=poll_s, max_poll_s=max_poll_s
+        )
+    waited = clock.now
+    slack = 1e-6
+    assert waited <= timeout_s + slack
+    if mined_after <= timeout_s - slack:
+        assert receipt is not None
+        late = max(poll_s, min(max_poll_s, mined_after / 10))
+        assert mined_after <= waited <= mined_after + late + slack
+    elif mined_after > timeout_s + slack:
+        assert receipt is None
+        assert waited >= timeout_s - slack
+    assert all(pause <= max(poll_s, max_poll_s) + slack for pause in clock.pauses)
 
 
 # ── Transport ───────────────────────────────────────────────────────────

@@ -24,7 +24,11 @@ from ipor_fusion.core.logs import (
     block_number,
     get_logs_adaptive,
 )
-from ipor_fusion.core.rpc import DEFAULT_TIMEOUT_S, RpcClient
+from ipor_fusion.core.rpc import (
+    DEFAULT_RECEIPT_TIMEOUT_S,
+    DEFAULT_TIMEOUT_S,
+    RpcClient,
+)
 from ipor_fusion.core.rpc_types import (
     BlockId,
     RpcBlock,
@@ -129,13 +133,21 @@ class Web3Context:
         signer: ChecksumAddress | None = None,
         private_key: str | None = None,
         gas_multiplier: float = 1.25,
+        receipt_timeout_s: float = DEFAULT_RECEIPT_TIMEOUT_S,
         log_scan_timeout_s: float = DEFAULT_LOG_SCAN_TIMEOUT_S,
         log_scan_max_requests: int | None = DEFAULT_LOG_SCAN_MAX_REQUESTS,
         log_source: LogSource | None = None,
         cache: ContractCache | None = None,
     ):
+        # Refused here: `send` reads it only after the transaction is posted.
+        if not receipt_timeout_s >= 0:
+            raise ValueError(
+                f"receipt_timeout_s must be non-negative, got {receipt_timeout_s}"
+            )
         self._rpc = rpc
         self._chain_id = chain_id
+        # How long `send` waits for the receipt of a posted transaction.
+        self._receipt_timeout_s = receipt_timeout_s
         # Bounds of every `get_logs` scan: wall clock, and eth_getLogs requests
         # (None: unbounded); see `core.logs.get_logs_adaptive`.
         self.log_scan_timeout_s = log_scan_timeout_s
@@ -202,6 +214,7 @@ class Web3Context:
         *,
         private_key: str | None = None,
         gas_multiplier: float = 1.25,
+        receipt_timeout_s: float = DEFAULT_RECEIPT_TIMEOUT_S,
         request_timeout_s: float = DEFAULT_RPC_TIMEOUT_S,
         log_scan_timeout_s: float = DEFAULT_LOG_SCAN_TIMEOUT_S,
         log_scan_max_requests: int | None = DEFAULT_LOG_SCAN_MAX_REQUESTS,
@@ -215,7 +228,8 @@ class Web3Context:
         bounds the RPC requests in flight: an ``int`` across every thread using
         this context, an `InFlightLimit` across every context it is passed to
         (share one per provider in a service that builds a context per
-        request); ``None`` leaves them unbounded."""
+        request); ``None`` leaves them unbounded. ``receipt_timeout_s`` is how
+        long `send` waits for a receipt before it raises `TransactionTimeout`."""
         if isinstance(max_concurrent_requests, int):
             max_concurrent_requests = InFlightLimit(max_concurrent_requests)
         rpc = RpcClient(url, timeout_s=request_timeout_s, slots=max_concurrent_requests)
@@ -224,6 +238,7 @@ class Web3Context:
             chain_id=rpc.chain_id(),
             private_key=private_key,
             gas_multiplier=gas_multiplier,
+            receipt_timeout_s=receipt_timeout_s,
             log_scan_timeout_s=log_scan_timeout_s,
             log_scan_max_requests=log_scan_max_requests,
             log_source=log_source,
@@ -324,8 +339,9 @@ class Web3Context:
         accepted post. A node that does not serve the method raises
         `RpcMethodUnavailableError`.
 
-        A receipt wait that times out raises `TransactionTimeout`, and any
-        other failure of the post or the receipt wait
+        A receipt wait that times out (after the context's
+        ``receipt_timeout_s``, 120 s by default) raises `TransactionTimeout`,
+        and any other failure of the post or the receipt wait
         `TransactionOutcomeUnknown`: the transaction may still land, so look up
         the exception's ``tx_hash`` or the signer's nonce before sending again,
         and resend with its ``nonce``. The ``nonce`` argument is passed to
@@ -343,7 +359,9 @@ class Web3Context:
         sent_nonce = transaction["nonce"]
         self._post_raw_transaction(signed_tx.raw_transaction, tx_hash, sent_nonce)
         try:
-            receipt = self._rpc.wait_for_receipt(tx_hash)
+            receipt = self._rpc.wait_for_receipt(
+                tx_hash, timeout_s=self._receipt_timeout_s
+            )
         except Exception as exc:
             raise TransactionOutcomeUnknown(
                 _OUTCOME_UNKNOWN, tx_hash, sent_nonce
