@@ -27,7 +27,7 @@ from ipor_fusion.crosschain.messages import (
     CommandStatus,
     CrosschainTransportKind,
 )
-from ipor_fusion.errors import CrosschainDiscoveryError
+from ipor_fusion.errors import ContractRevertError, CrosschainDiscoveryError
 from ipor_fusion.types import Amount, ChainId, Period, ProposalId, Timestamp
 
 
@@ -165,9 +165,19 @@ class CcipLane(CrosschainLane):
         active_return = self.executor.active_return(self.spoke_chain_id)
         if active_return.call(self.hub_ctx) != bytes(32):
             return True
-        # Cancelling frees the active slot, not the return already under way.
+        return self._cancelled_recall_in_flight()
+
+    def _cancelled_recall_in_flight(self) -> bool:
+        """Cancelling frees the active slot, not the return already under way.
+        An executor deployed before ``cancelledRecallCount`` reverts without
+        data: it cannot tell, and the answer stays ``False``."""
         cancelled = self.executor.cancelled_recall_count(self.spoke_chain_id)
-        return cancelled.call(self.hub_ctx) != 0
+        try:
+            return cancelled.call(self.hub_ctx) != 0
+        except ContractRevertError as exc:
+            if exc.data not in (None, "0x"):
+                raise
+            return False
 
     def observation(self) -> Call[LaneObservation]:
         rate = self.decimal_conversion_rate

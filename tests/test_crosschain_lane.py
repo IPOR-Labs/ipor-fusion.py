@@ -7,6 +7,7 @@ from dataclasses import astuple, replace
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector as selector
@@ -54,6 +55,7 @@ from ipor_fusion.crosschain.fuses import (
 )
 from ipor_fusion.errors import (
     ContractRevertError,
+    EmptyCallResultError,
     RpcError,
     RpcResponseError,
 )
@@ -243,6 +245,39 @@ class TestReads:
         )
         assert _ccip_lane(hub_ctx=ctx).transfer_in_flight() is expected
 
+    @pytest.mark.parametrize("data", (None, "0x"))
+    def test_ccip_recall_counter_absent_on_an_older_executor(self, data):
+        ctx = _ctx_without_recall_counter(
+            ContractRevertError("execution reverted", data)
+        )
+        assert _ccip_lane(hub_ctx=ctx).transfer_in_flight() is False
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RpcResponseError("rate limited", -32005),
+            requests.Timeout("timed out"),
+            ContractRevertError("execution reverted", "0x08c379a0"),
+            ContractRevertError("execution reverted", "0x12"),
+        ],
+        ids=["node-error", "timeout", "revert-with-data", "short-revert-data"],
+    )
+    def test_ccip_recall_counter_failure_reaches_the_caller(self, error):
+        ctx = _ctx_without_recall_counter(error)
+        with pytest.raises(type(error)):
+            _ccip_lane(hub_ctx=ctx).transfer_in_flight()
+
+    def test_ccip_recall_counter_that_does_not_decode_raises(self):
+        ctx = _ctx_answering(
+            {
+                selector("pendingTransferCount(uint256)"): encode(["uint8"], [0]),
+                selector("activeReturn(uint256)"): encode(["bytes32"], [bytes(32)]),
+                selector("cancelledRecallCount(uint256)"): b"",
+            }
+        )
+        with pytest.raises(EmptyCallResultError):
+            _ccip_lane(hub_ctx=ctx).transfer_in_flight()
+
     def test_executor_reads_target_the_spoke(self):
         lane = _stargate_lane()
         for call, sig in (
@@ -423,6 +458,26 @@ def _ctx_answering(answers: dict[bytes, bytes], chain_id: int = 1) -> MagicMock:
         if data[:4] in answers:
             return answers[data[:4]]
         raise ContractRevertError("execution reverted")
+
+    ctx.call.side_effect = call
+    return ctx
+
+
+def _ctx_without_recall_counter(error: Exception) -> MagicMock:
+    """An idle CCIP executor whose ``cancelledRecallCount`` call raises ``error``."""
+    ctx = _ctx_answering(
+        {
+            selector("pendingTransferCount(uint256)"): encode(["uint8"], [0]),
+            selector("activeReturn(uint256)"): encode(["bytes32"], [bytes(32)]),
+        }
+    )
+    answer = ctx.call.side_effect
+    counter = selector("cancelledRecallCount(uint256)")
+
+    def call(to, data, block=None):
+        if data[:4] == counter:
+            raise error
+        return answer(to, data, block)
 
     ctx.call.side_effect = call
     return ctx

@@ -408,7 +408,9 @@ class CrosschainLane(ABC):
         includes a cancelled recall (``cancelledRecallCount``): its return can
         still land, and attesting first would debit it twice. It is resolved by
         its ``RETURN_TRANSFER`` or ``RETURN_REJECTED``, or by a
-        ``FORCE_SET_SETTLED`` or ``ADVANCE_FRONTIER`` rescue."""
+        ``FORCE_SET_SETTLED`` or ``ADVANCE_FRONTIER`` rescue. A CCIP executor
+        deployed before that counter cannot show a cancelled recall: after
+        cancelling one there, the keeper must wait for its return itself."""
         if self.settled_remote_balance().call(self.hub_ctx) == 0:
             return False
         if self.transfer_in_flight():
@@ -495,7 +497,10 @@ class CrosschainLane(ABC):
 
         Reads the hub executor on ``hub_ctx``; CCIP needs separate reads of the
         active return and of the cancelled recalls, because its pending counter
-        covers only outbound transfers.
+        covers only outbound transfers. A CCIP executor deployed before
+        ``cancelledRecallCount`` cannot show a cancelled recall: it reads as
+        not in flight, so after cancelling one there the caller must wait for
+        its return itself.
         """
 
     @abstractmethod
