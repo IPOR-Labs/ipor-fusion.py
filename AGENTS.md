@@ -255,7 +255,9 @@ command, MCP tool, JSON document or fee wording.
   `metadata=False` (`validate_vault`'s default) skips display metadata
   (`token_symbols`, `token_decimals`, ERC20 holding symbols), not the asset's
   symbol and decimals or those valuation needs; `metadata=True` reads it in one
-  cached Multicall3 batch. Add a new chain-state input to the snapshot, never a
+  cached Multicall3 batch. `event_scans=False` (`validate_vault`) skips the log
+  scans (role holders, pending withdrawal requests), leaving them `None`. Add a
+  new chain-state input to the snapshot, never a
   read inside a renderer or validator.
 - PlasmaVault serves governance/view functions via `fallback()` delegatecall to
   PlasmaVaultBase, so Etherscan's ABI for the vault address omits callable views

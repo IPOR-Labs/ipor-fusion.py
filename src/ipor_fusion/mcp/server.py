@@ -320,7 +320,8 @@ def vault_validate(
     vault_info for what the vault is and holds (roles, fees, fuses,
     substrates). Every read is pinned to one block; an
     inconsistent_block warning means the node answered from another one, so
-    the figures may mix blocks. It reads about as much as vault_info and takes about as long.
+    the figures may mix blocks. It reads less than vault_info: no event logs
+    (role holders, pending withdrawal requests).
     """
     cfg = load_config()
     checksum = _vault_arg(vault_address)

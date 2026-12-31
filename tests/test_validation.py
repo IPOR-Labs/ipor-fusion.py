@@ -1283,9 +1283,13 @@ class TestValidateVault:
             "ipor_fusion.validation.fetch_vault_data", return_value=state
         ) as fetch:
             validation = validate_vault(ctx, VAULT, block=123)
-            fetch.assert_called_once_with(ctx, VAULT, block=123, metadata=False)
+            fetch.assert_called_once_with(
+                ctx, VAULT, block=123, metadata=False, event_scans=False
+            )
             validate_vault(ctx, VAULT, block=123, metadata=True)
-            fetch.assert_called_with(ctx, VAULT, block=123, metadata=True)
+            fetch.assert_called_with(
+                ctx, VAULT, block=123, metadata=True, event_scans=False
+            )
 
         assert validation.reconciliation.balance_fuses_total == 62 * WAD
         assert (validation.vault, validation.chain_id) == (VAULT, 1)

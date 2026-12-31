@@ -74,7 +74,8 @@ class WithdrawManagerData:
     withdraw_fee: Fee | None
     shares_to_release: Shares
     last_release_funds_timestamp: Timestamp
-    # None when the WithdrawRequestUpdated scan or its reads failed.
+    # None, not read: the WithdrawRequestUpdated scan or its reads failed, or
+    # the scan was left out (fetch_vault_data(event_scans=False)).
     pending_requests: list[AccountRequest] | None
     # convertToAssets of shares_to_release at the snapshot block; None when
     # the read failed (or there is nothing to release: 0).
@@ -87,12 +88,13 @@ class WithdrawManagerData:
 
 
 def _fetch_withdraw_manager(
-    ctx: Web3Context, plasma_vault: PlasmaVault, failed: list[str]
+    ctx: Web3Context, plasma_vault: PlasmaVault, failed: list[str], *, scan: bool = True
 ) -> tuple[ChecksumAddress | None, WithdrawManagerData | None]:
     """Resolve the vault's WithdrawManager and snapshot its state. A value kept
     as 0 because its getter failed is added to ``failed``, and so is
     ``withdraw_manager`` when the address itself could not be read: None then
-    does not mean that the vault has none."""
+    does not mean that the vault has none. Without ``scan`` the pending
+    requests are not read."""
     try:
         address = plasma_vault.read_withdraw_manager_address(ctx)
     except _ROLE_SCAN_ERRORS as exc:
@@ -122,7 +124,7 @@ def _fetch_withdraw_manager(
         )
         if read.value is None
     )
-    pending = _scan_or_none(partial(wm.read_pending_requests, ctx))
+    pending = _scan_or_none(partial(wm.read_pending_requests, ctx)) if scan else None
     to_release = shares.value or Shares(0)
     assets = Multicall3(ctx).batch()
     release_assets = assets.try_add(plasma_vault.convert_to_assets(to_release))
