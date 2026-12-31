@@ -34,6 +34,10 @@ from ipor_fusion.errors import (
 from ipor_fusion.types import ChainId, Nonce, TxHash, Wei
 
 DEFAULT_TIMEOUT_S = 30.0
+DEFAULT_RECEIPT_TIMEOUT_S = 120.0
+# The share of the time already waited that the receipt wait pauses for before
+# it asks again.
+_POLL_GROWTH = 0.1
 
 # Methods repeated after a failure that may pass. Absent on purpose:
 # eth_sendRawTransaction (a post whose answer was lost may be in the mempool;
@@ -233,15 +237,33 @@ class RpcClient:
         return cast(RpcReceipt, codec.decode_receipt(result))
 
     def wait_for_receipt(
-        self, tx_hash: TxHash, *, timeout_s: float = 120.0, poll_s: float = 0.1
+        self,
+        tx_hash: TxHash,
+        *,
+        timeout_s: float = DEFAULT_RECEIPT_TIMEOUT_S,
+        poll_s: float = 0.1,
+        max_poll_s: float = 2.0,
     ) -> RpcReceipt | None:
-        """The receipt once there is one, or ``None`` after ``timeout_s``."""
-        deadline = time.monotonic() + timeout_s
+        """The receipt once there is one, or ``None`` after ``timeout_s``.
+
+        After an answer without a receipt the wait pauses before it asks
+        again: for ``poll_s`` at first and longer as the wait goes on, a tenth
+        of the time already waited, at most ``max_poll_s``. ``max_poll_s`` at
+        or below ``poll_s`` keeps the pause at ``poll_s``.
+
+        A pause never runs past the deadline: the last one ends there and one
+        more request follows, so the wait is ``timeout_s`` and the time that
+        request takes.
+        """
+        started = time.monotonic()
+        deadline = started + timeout_s
         while True:
             receipt = self.get_transaction_receipt(tx_hash)
-            if receipt is not None or time.monotonic() >= deadline:
+            now = time.monotonic()
+            if receipt is not None or now >= deadline:
                 return receipt
-            time.sleep(poll_s)
+            pause = max(poll_s, min(max_poll_s, (now - started) * _POLL_GROWTH))
+            time.sleep(min(pause, deadline - now))
 
 
 def _may_pass(exc: requests.RequestException) -> bool:

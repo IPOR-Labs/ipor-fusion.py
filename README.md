@@ -18,7 +18,7 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > Everything else in the package is production. `server_info` and `fusion changelog`
 > list the same status (`PREVIEW_FEATURES`).
 
-[Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
+[Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion) · [Security policy](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/SECURITY.md)
 
 <table>
   <tr>
@@ -71,6 +71,14 @@ alt="Release">
     </td>
   </tr>
 </table>
+
+> **Which version is this?** This README describes the version it ships with. The
+> repository page on GitHub shows `main`, which can be ahead of the latest release,
+> so a snippet copied from there may not run on the version you installed. The
+> README of an installed version is on that version's PyPI page,
+> `https://pypi.org/project/ipor-fusion/<version>/` (`pip show ipor-fusion` prints
+> the version), and in the installed package:
+> `python -c "from importlib.metadata import metadata; print(metadata('ipor-fusion')['Description'])"`.
 
 > **Upgrading from 4.x?** 5.0 replaces web3 with the SDK's own `RpcClient`:
 > `ctx.web3` is `ctx.rpc`, and an `except` clause that names a web3 exception no
@@ -163,6 +171,12 @@ result = sim.run()
 if result.all_success:
     print(after.value - before.value)
 ```
+
+`.send(ctx)` waits for the receipt for the context's `receipt_timeout_s`: 120 s
+unless you pass another to `Web3Context` or `Web3Context.from_url`, as a congested
+chain may need. Between two requests for the receipt it pauses 0.1 s during the
+first second and longer after that: a tenth of the time already waited, at most
+2 s.
 
 A `.send(ctx)` whose connection fails after the transaction may have reached a
 node, or whose receipt wait fails, raises `TransactionOutcomeUnknown`

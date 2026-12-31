@@ -67,6 +67,7 @@ def _make_ctx(
     signer=None,
     private_key=None,
     gas_multiplier=1.25,
+    **options,
 ):
     """Build a Web3Context with a mocked RpcClient instance."""
     rpc = create_autospec(RpcClient, instance=True)
@@ -76,6 +77,7 @@ def _make_ctx(
         signer=signer,
         private_key=private_key,
         gas_multiplier=gas_multiplier,
+        **options,
     )
 
 
@@ -101,6 +103,12 @@ class TestConstructor:
         ctx = _make_ctx(signer=ADDR)
         assert ctx.chain_id == ChainId(1)
         assert ctx.rpc is not None
+
+    @pytest.mark.parametrize("timeout_s", [-1.0, float("-inf"), float("nan")])
+    def test_a_receipt_timeout_no_wait_can_take_is_refused(self, timeout_s):
+        """Before anything is posted: `send` reads it only after the post."""
+        with pytest.raises(ValueError, match="receipt_timeout_s"):
+            _make_ctx(private_key=PRIVATE_KEY, receipt_timeout_s=timeout_s)
 
 
 # ── from_url ────────────────────────────────────────────────────────────
@@ -130,6 +138,20 @@ class TestFromUrl:
         client.return_value.chain_id.return_value = 1
         Web3Context.from_url(URL, request_timeout_s=10.0)
         client.assert_called_once_with(URL, timeout_s=10.0, slots=ANY)
+
+    @patch("ipor_fusion.core.context.RpcClient", autospec=True)
+    def test_from_url_passes_the_receipt_timeout(self, client):
+        client.return_value.chain_id.return_value = 1
+        client.return_value.get_transaction_count.return_value = 0
+        client.return_value.gas_price.return_value = 10_000_000_000
+        client.return_value.get_block.return_value = {"baseFeePerGas": 8_000_000_000}
+        client.return_value.estimate_gas.return_value = 21000
+        client.return_value.wait_for_receipt.return_value = {"status": 1}
+        ctx = Web3Context.from_url(URL, private_key=PRIVATE_KEY, receipt_timeout_s=600)
+        ctx.send(TO_ADDR, b"\x01")
+        client.return_value.wait_for_receipt.assert_called_once_with(
+            _posted_hash(ctx), timeout_s=600
+        )
 
     def test_reads_do_not_refetch_the_chain_id(self):
         with answering(result("0x1" + "00" * 32)) as seen:
@@ -214,9 +236,9 @@ def test_oracle_probe_treats_revm_style_revert_as_current_middleware():
 # ── send ────────────────────────────────────────────────────────────────
 
 
-def _sending_ctx() -> Web3Context:
+def _sending_ctx(**options) -> Web3Context:
     """Signs for real, on a mocked node that takes the post and mines it."""
-    ctx = _make_ctx(private_key=PRIVATE_KEY)
+    ctx = _make_ctx(private_key=PRIVATE_KEY, **options)
     rpc = ctx.rpc
     rpc.get_transaction_count.return_value = 0
     rpc.gas_price.return_value = 10_000_000_000
@@ -464,7 +486,22 @@ class TestSendTransport:
     def test_waits_for_the_signed_hash(self, _sleep):
         ctx = _sending_ctx()
         ctx.send(TO_ADDR, b"\x01")
-        ctx.rpc.wait_for_receipt.assert_called_once_with(_posted_hash(ctx))
+        ctx.rpc.wait_for_receipt.assert_called_once_with(
+            _posted_hash(ctx), timeout_s=120.0
+        )
+
+    @pytest.mark.parametrize("timeout_s", [0, 15.5, 3600, float("inf")])
+    def test_waits_as_long_as_the_context_was_told(self, _sleep, timeout_s):
+        ctx = _sending_ctx(receipt_timeout_s=timeout_s)
+        ctx.send(TO_ADDR, b"\x01")
+        ctx.rpc.wait_for_receipt.assert_called_once_with(
+            _posted_hash(ctx), timeout_s=timeout_s
+        )
+
+    def test_a_pinned_copy_waits_as_long_as_its_source(self, _sleep):
+        ctx = _sending_ctx(receipt_timeout_s=7).at_block(99)
+        ctx.send(TO_ADDR, b"\x01")
+        ctx.rpc.wait_for_receipt.assert_called_once_with(_posted_hash(ctx), timeout_s=7)
 
     @pytest.mark.parametrize("never_left", _NEVER_LEFT)
     def test_repeats_a_post_that_never_left(self, sleep, never_left):
@@ -582,7 +619,9 @@ class TestSendTransport:
         post = ctx.rpc.send_raw_transaction
         post.side_effect = _node_error(answer)
         assert ctx.send(TO_ADDR, b"\x01") == {"status": 1}
-        ctx.rpc.wait_for_receipt.assert_called_once_with(_posted_hash(ctx))
+        ctx.rpc.wait_for_receipt.assert_called_once_with(
+            _posted_hash(ctx), timeout_s=120.0
+        )
         assert post.call_count == 1
         sleep.assert_not_called()
 
@@ -646,7 +685,7 @@ class TestSendTransport:
         assert ctx.send(TO_ADDR, b"\x01", nonce=lost.nonce) == {"status": 1}
         first, resent = (c.args[0] for c in post.call_args_list)
         assert resent == first
-        ctx.rpc.wait_for_receipt.assert_called_once_with(lost.tx_hash)
+        ctx.rpc.wait_for_receipt.assert_called_once_with(lost.tx_hash, timeout_s=120.0)
 
 
 @pytest.mark.parametrize(
