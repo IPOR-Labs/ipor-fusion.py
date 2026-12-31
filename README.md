@@ -172,6 +172,12 @@ if result.all_success:
     print(after.value - before.value)
 ```
 
+`.send(ctx)` waits for the receipt for the context's `receipt_timeout_s`: 120 s
+unless you pass another to `Web3Context` or `Web3Context.from_url`, as a congested
+chain may need. Between two requests for the receipt it pauses 0.1 s during the
+first second and longer after that: a tenth of the time already waited, at most
+2 s.
+
 A `.send(ctx)` whose connection fails after the transaction may have reached a
 node, or whose receipt wait fails, raises `TransactionOutcomeUnknown`
 (`TransactionTimeout` when the wait timed out), never a `requests` exception; a
