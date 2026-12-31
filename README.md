@@ -57,7 +57,7 @@ alt="Release">
             <img alt="PyPI version" src="https://img.shields.io/pypi/v/ipor-fusion?color=blue">
         </a>
         <a href="https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/LICENSE">
-            <img alt="GitHub License" src="https://img.shields.io/github/license/IPOR-Labs/ipor-fusion?color=blue">
+            <img alt="GitHub License" src="https://img.shields.io/github/license/IPOR-Labs/ipor-fusion.py?color=blue">
         </a>
         <a href="https://pypi.org/project/ipor-fusion/">
             <img alt="Python Version" src="https://img.shields.io/pypi/pyversions/ipor-fusion">
@@ -140,7 +140,7 @@ receipt = vault.execute([action]).send(ctx)
 
 Fuse, factory and manager addresses per chain are published in
 [ipor-abi](https://github.com/IPOR-Labs/ipor-abi) (`mainnet/mainnet-<chain>-fusion/addresses.json`);
-`fetch_address_registry(chain_id).address("SupplyFuseAaveV3")` reads them by name (`ipor_fusion.registry`).
+`fetch_address_registry(chain_id).address("SupplyFuseAaveV3")` reads them by name (`from ipor_fusion import fetch_address_registry`).
 A fuse must also be registered on the vault; `vault.get_fuses().call(ctx)` lists the registered ones.
 
 Amounts are raw on-chain integers (`Amount`, `Shares` in `ipor_fusion.types`); the SDK scales by decimals
