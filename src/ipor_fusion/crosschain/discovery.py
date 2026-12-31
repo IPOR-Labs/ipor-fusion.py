@@ -465,8 +465,9 @@ def open_lanes(
 
     An executor of an unknown transport or of another vault never gets a lane:
     it is skipped with a warning and stays in ``deployment.executors``. Naming
-    fuses for one, or for an address the deployment does not list, raises, as does an executor of this vault that would get a
-    lane but has neither exactly one fuse per role nor an entry in ``fuses``."""
+    fuses for one, or for an address the deployment does not list, raises, as
+    does an executor of this vault that would get a lane but has neither exactly
+    one fuse per role nor an entry in ``fuses``."""
     chosen = {to_checksum_address(a): f for a, f in (fuses or {}).items()}
     usable = {
         info.address: (info, _lane_class(info.transport_kind))
