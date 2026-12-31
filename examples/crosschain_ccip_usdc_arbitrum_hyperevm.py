@@ -577,9 +577,10 @@ def nav_guarded_selectors() -> list[bytes]:
 def deposit_command(spoke_vault: ChecksumAddress, amount: Amount) -> Command:
     """DEPOSIT ``amount`` of the dispatcher's idle USDC into the spoke vault.
 
-    ``amount`` is in the asset's shared decimals, which for USDC equal its
-    local 6 decimals on both chains."""
-    return Command.deposit(spoke_vault, amount)
+    A CCIP command takes the amount in the executor asset's local decimals;
+    ``deposit_ld`` says so, which the lane requires once local and shared
+    decimals differ (for USDC both are 6)."""
+    return Command.deposit_ld(spoke_vault, amount)
 
 
 def redeem_command(spoke_vault: ChecksumAddress, shares: Shares) -> Command:

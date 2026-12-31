@@ -219,6 +219,15 @@ class CcipCrosschainExecutor(CrosschainExecutor):
             decoder=lambda v: OperationId(bytes(v)),
         )
 
+    def cancelled_recall_count(self, chain_id: ChainId) -> Call[int]:
+        """Cancelled recalls from ``chain_id`` whose ``RETURN_TRANSFER`` may
+        still land: not yet answered by it or by a ``RETURN_REJECTED``, nor
+        reset by a rescue. An executor deployed before the counter has no such
+        getter and the call raises ``ContractRevertError``."""
+        return self._view(
+            "cancelledRecallCount(uint256)", chain_id, output_types=["uint32"]
+        )
+
     def last_value_moving_receipt_at(self, chain_id: ChainId) -> Call[Timestamp]:
         """Hub time of the last value-moving receipt from ``chain_id``
         (transfer settled or credited, return transfer, force-resolve,

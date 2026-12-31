@@ -32,6 +32,8 @@ from _crosschain import (
 from _simulate import SimulateNode, ok_result
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector, keccak, to_checksum_address
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from test_crosschain_encoding import (
     _packet_bytes,
     ccip_message_sent_log,
@@ -49,6 +51,7 @@ from ipor_fusion.crosschain import (
     CrosschainTransport,
     CrosschainTransportKind,
     DeliveryCall,
+    OptionsBuilder,
     OutboundMessage,
     Packet,
     StargateChain,
@@ -69,12 +72,12 @@ GUID = b"\xab" * 32
 OTHER_ON_RAMP = to_checksum_address("0x" + "66" * 20)
 
 
-def packet_sent_log(endpoint: str, packet: bytes) -> dict:
+def packet_sent_log(endpoint: str, packet: bytes, options: bytes = b"") -> dict:
     return {
         "address": endpoint,
         "topics": ["0x" + PACKET_SENT_TOPIC.hex()],
         "data": "0x"
-        + encode(["bytes", "bytes", "address"], [packet, b"", ZERO_ADDRESS]).hex(),
+        + encode(["bytes", "bytes", "address"], [packet, options, ZERO_ADDRESS]).hex(),
     }
 
 
@@ -925,3 +928,77 @@ class TestSyntheticTokenSource:
             synthetic_key: "0x" + (2**96).to_bytes(32, "big").hex(),
             second_holder_key: "0x" + (42).to_bytes(32, "big").hex(),
         }
+
+
+def _intrinsic(data: bytes) -> int:
+    return 21_000 + sum(4 if byte == 0 else 16 for byte in data)
+
+
+class TestStargateDeliveryGas:
+    """A delivery gets the gas the packet's executor options name, repeated
+    options added up and other compose indices and workers left out."""
+
+    @settings(derandomize=True)
+    @given(
+        receive=st.lists(st.integers(1, 2**24), max_size=3),
+        compose=st.lists(st.tuples(st.sampled_from((0, 1)), st.integers(1, 2**24))),
+        value=st.sampled_from((0, 1)),
+    )
+    def test_the_delivery_gets_the_gas_of_the_options(self, receive, compose, value):
+        options = OptionsBuilder.new_options()
+        for gas in receive:
+            options = options.add_executor_lz_receive_option(gas, value)
+        for index, gas in compose:
+            options = options.add_executor_lz_compose_option(index, gas, value)
+        # A DVN option (worker 2) and a native drop carry no executor gas.
+        blob = bytes(options.add_executor_native_drop_option(1, STARGATE_EXECUTOR))
+        blob += b"\x02\x00\x02\x00\x01"
+
+        plain = self._delivery(
+            STARGATE_EXECUTOR, ETHEREUM_EID, BASE_EID, _envelope(9), blob
+        )
+        token = self._delivery(
+            BASE_TOKEN_MESSAGING,
+            BASE_EID,
+            ETHEREUM_EID,
+            _taxi(5, _envelope(5)),
+            blob,
+        )
+
+        expected_compose = sum(gas for index, gas in compose if index == 0)
+        for call, gas in ((plain, sum(receive)), (token, expected_compose)):
+            assert call.gas == (gas + _intrinsic(call.data) if gas else None)
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            b"\x00\x01" + bytes(32),
+            bytes(OptionsBuilder.new_options().add_executor_lz_receive_option(1))[:-1],
+            b"\x00\x03\x01\x00\x00",
+            b"\x00\x03\x01\x00\x03\x01\x00\x00",
+        ],
+        ids=["legacy", "truncated", "empty-option", "short-gas"],
+    )
+    def test_unreadable_options_are_refused(self, options):
+        with pytest.raises(ValueError, match="option"):
+            self._delivery(
+                STARGATE_EXECUTOR, ETHEREUM_EID, BASE_EID, _envelope(9), options
+            )
+
+    @staticmethod
+    def _delivery(sender, src_eid, dst_eid, message, options) -> DeliveryCall:
+        transport = stargate_transport()
+        packet = _packet_bytes(
+            nonce=1,
+            src_eid=src_eid,
+            sender=sender,
+            dst_eid=dst_eid,
+            receiver=STARGATE_EXECUTOR,
+            guid=GUID,
+            message=message,
+        )
+        chain = ETHEREUM if src_eid == ETHEREUM_EID else BASE
+        (outbound,) = transport.outbound_messages(
+            chain, [packet_sent_log(LAYERZERO_ENDPOINT, packet, options)]
+        )
+        return transport.delivery_calls(outbound)[-1]
