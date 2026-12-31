@@ -618,8 +618,8 @@ the pilot executors and factories). Pin an exact version if you depend on them.
 | `StargateCrosschainExecutor`, `CcipCrosschainExecutor` | Crosschain executor reads and attestation (`propose_balance`, `approve_balance`) |
 | `StargateCrosschainDispatcher`, `CcipCrosschainDispatcher` | Remote dispatcher state (`observation`, tracked idle, command lane) |
 | `StargateCrosschainFactory`, `CcipCrosschainFactory` | Executor creation and route/asset configuration reads |
-| `CrosschainLane`, `open_lane` | One executor/dispatcher pair driven transport-agnostically: supply, recall, command, claim, buckets, attestation (`attestation`, `needs_attestation`, `staleness_max`); `enforces_min_received` identifies real supply floors (CCIP requires zero); `open_lane` detects the transport and finds the fuses |
-| `discover_deployment`, `open_lanes` | Read a vault's crosschain market from the hub alone (executors with transport, factory, fuses, attestation keys and spokes served; remote vaults per spoke) and open every lane; `LANES` maps a transport kind to its lane class |
+| `CrosschainLane`, `open_lane` | One executor/dispatcher pair driven transport-agnostically: supply, recall, command, claim, buckets, attestation (`attestation`, `needs_attestation`, `staleness_max`); `enforces_min_received` identifies real supply floors (CCIP requires zero); `open_lane` detects the transport and finds the fuses, refusing an unknown transport or a role without exactly one fuse |
+| `discover_deployment`, `open_lanes` | Read a vault's crosschain market from the hub alone (executors with manager, transport, factory, fuse candidates, attestation keys and spokes served; remote vaults per spoke) and open its lanes; an executor of an unknown transport or another vault is reported (`CrosschainExecutorInfo.problems`) and never gets a lane; `LANES` maps a transport kind to its lane class |
 | `CrosschainSimulator` | Multi-chain `eth_simulateV1` relay: replays LayerZero and CCIP messages between pinned chains by impersonating the endpoint or router on delivery, no bridge needed |
 | `ccip_token_lane` | Whether a CCIP message lane exists from a chain and whether a token's pool serves it, read on Chainlink's Router, OnRamp, TokenAdminRegistry and pool |
 | `decode_hypercore_event`, `hypercore_events` | The HyperCore fuse events and the pending library's `HyperCoreActionEnqueued` / `HyperCoreActionSettled`, decoded by topic with their raw log identity under the same input contract as `decode_external_state_event`; a malformed listed log raises `HyperCoreEventDecodeError` |
@@ -633,6 +633,13 @@ take the market ID explicitly (54, or a keccak-derived one from
 `crosschain_market_id(name)` for a vault built with its own): `discover_deployment`
 reads the market's executor grants; `open_lane` takes an executor address and uses the
 market ID to find the vault's matching fuses unless they are passed.
+
+Discovery reports what it cannot use instead of refusing the vault: `transport_kind`
+is `None` for a transport the SDK does not know, `fuses` is `None` unless the executor
+is this vault's and each role has exactly one fuse (`fuse_candidates` lists them), and
+a getter the contract does not answer is `None` and named in `unread`. A node error
+still raises. Choose between several fuses with `open_lanes(..., fuses={executor:
+LaneFuses(...)})` or `open_lane(..., fuses=...)`; the SDK never picks one.
 
 The HyperCore API supports only the contracts of the 2026-11-19 release. The SDK
 reads a market-55 vault of an earlier build by the rules of that release, so two of
