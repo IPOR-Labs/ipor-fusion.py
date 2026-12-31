@@ -15,14 +15,10 @@ under test:
 
 from __future__ import annotations
 
-import json
-import warnings
 from collections.abc import Callable
 from fractions import Fraction
-from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock
-from urllib.error import HTTPError
 
 import pytest
 from _chain_recording import Replay
@@ -45,15 +41,12 @@ from ipor_fusion.errors import (
     BlockNotFoundError,
     ContractRevertError,
     LogScanError,
-    MorphoApiError,
 )
 from ipor_fusion.market_info import morpho_market_assets
 from ipor_fusion.morpho_api import (
     VaultV1Info,
     VaultV2Info,
     decode_vault_v2_cap,
-    fetch_market,
-    fetch_vault,
     vault_v2_cap_type,
 )
 from ipor_fusion.readers.morpho import (
@@ -265,57 +258,6 @@ def test_an_address_that_is_no_morpho_vault_is_refused() -> None:
 
     with pytest.raises(MorphoVaultNotFoundError, match="neither a MetaMorpho V1"):
         read_morpho_vault(ctx, to_checksum_address("0x" + "33" * 20))
-
-
-@pytest.mark.parametrize(
-    ("call", "args"),
-    [
-        (fetch_vault, ("0x" + "33" * 20, 1)),
-        (
-            fetch_market,
-            ("0x" + "44" * 32, 1),
-        ),
-    ],
-)
-def test_the_api_client_warns_and_reports_a_rejected_query(
-    call, args, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    body = json.dumps(
-        {"errors": [{"message": 'Cannot query field "admin" on type "X".'}]}
-    ).encode()
-    rejected = HTTPError(
-        "https://example.invalid", 400, "Bad Request", {}, BytesIO(body)
-    )
-    monkeypatch.setattr(
-        "ipor_fusion.morpho_api.urlopen", MagicMock(side_effect=rejected)
-    )
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        with pytest.raises(MorphoApiError) as raised:
-            call(*args)
-
-    assert any(issubclass(w.category, FutureWarning) for w in caught)
-    assert str(raised.value) == (
-        'Morpho API rejected the query (HTTP 400): Cannot query field "admin" '
-        'on type "X".'
-    )
-
-
-def test_a_rejected_query_without_a_graphql_body_reports_the_reason(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rejected = HTTPError(
-        "https://example.invalid", 502, "Bad Gateway", {}, BytesIO(b"<html>")
-    )
-    monkeypatch.setattr(
-        "ipor_fusion.morpho_api.urlopen", MagicMock(side_effect=rejected)
-    )
-
-    with pytest.warns(FutureWarning), pytest.raises(MorphoApiError) as raised:
-        fetch_vault(to_checksum_address("0x" + "33" * 20), ChainId(1))
-
-    assert str(raised.value) == "Morpho API rejected the query (HTTP 502): Bad Gateway"
 
 
 # ── Replayed vaults: what the reader assembles against what the vault reports ──

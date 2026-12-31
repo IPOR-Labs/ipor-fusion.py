@@ -163,8 +163,6 @@ Module rules:
   storage or view read over a scan.
 - Never cache an absence (no code, no answer): it can change at a later block. A
   failing cache is a miss, never an error.
-- The GraphQL client in `morpho_api.py` (`fetch_market`, `fetch_vault`) is
-  deprecated, Morpho retires the API on 2027-01-31: nothing else may call it.
 - A JSON document is a TypedDict (`NotRequired` for a key only some entries
   carry), never `dict[str, Any]`; JSON from the network or a caller enters as
   `object` / `Mapping[str, object]` and is narrowed with `isinstance`.

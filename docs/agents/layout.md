@@ -78,7 +78,7 @@ redaction, encoding, layering, caching) are in [AGENTS.md](../../AGENTS.md).
   `read_morpho_vault`, MetaMorpho V1 / Vault V2 from the chain; allocators,
   sentinels and V2 caps come from the vault's events, read back at the block.
 - `morpho_api.py`: the snapshot dataclasses that reader returns, cap id-data
-  decoding, and the deprecated GraphQL client (`fetch_market`, `fetch_vault`).
+  decoding, `PUBLIC_ALLOCATOR_ADDRESSES`.
 - `market_info.py`: `build_morpho_blue_market_json`, `build_meta_morpho_json`, the
   `fusion market` documents (`MorphoBlueMarketJson`, `MetaMorphoV1Json` /
   `MetaMorphoV2Json`). It and `vault_info.py` skip `from __future__ import
