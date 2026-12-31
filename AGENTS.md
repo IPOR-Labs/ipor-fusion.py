@@ -113,10 +113,11 @@ gates, golden output or live/simulation tests.
 - The public API is `ipor_fusion.__all__`. Read
   [docs/agents/public-api.md](docs/agents/public-api.md) before adding, moving,
   renaming or removing a public name. Preview features export only from their
-  own subpackages, never from the top level. Examples, the guide, the skill and
-  `scripts/` import from `ipor_fusion`, a public subpackage or a public module,
-  never an internal path. A removal or rename is a breaking change, except inside
-  a preview package. The package is `py.typed`: public APIs stay fully annotated.
+  own subpackages, never from the top level. Examples, the README, the guide, the
+  skill and `scripts/` import from `ipor_fusion`, a public subpackage or a public
+  module, never an internal path (`tests/test_public_api.py`). A removal or rename
+  is a breaking change, except inside a preview package. The package is
+  `py.typed`: public APIs stay fully annotated.
 
 ## Invariants that must change together
 
