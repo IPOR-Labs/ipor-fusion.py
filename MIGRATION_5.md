@@ -100,6 +100,12 @@ Receipts, logs and blocks are plain dicts: `receipt["status"]` works as before,
   as missing when the node had only refused the request.
 - **Malformed answers** raise `MalformedRpcResponseError`; some used to escape as a
   `KeyError` or an ABI decoding error.
+- **Retries.** A read that fails in a way that may pass is still repeated up to
+  four times, with a pause that doubles from 0.125 s. Each pause is now drawn
+  between half and one and a half of that, so requests that failed together do not
+  come back together, and a `Retry-After` header adds the wait it asks for, at most
+  5 s per repeat: against a provider that sends one, a read can take about 20 s
+  longer before it fails.
 - **`extraData`** of a proof-of-authority block stays under `extraData`; it is not
   moved to `proofOfAuthorityData`.
 
