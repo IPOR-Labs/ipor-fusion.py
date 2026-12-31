@@ -72,6 +72,14 @@ alt="Release">
   </tr>
 </table>
 
+> **Which version is this?** This README describes the version it ships with. The
+> repository page on GitHub shows `main`, which can be ahead of the latest release,
+> so a snippet copied from there may not run on the version you installed. The
+> README of an installed version is on that version's PyPI page,
+> `https://pypi.org/project/ipor-fusion/<version>/` (`pip show ipor-fusion` prints
+> the version), and in the installed package:
+> `python -c "from importlib.metadata import metadata; print(metadata('ipor-fusion')['Description'])"`.
+
 > **Upgrading from 4.x?** 5.0 replaces web3 with the SDK's own `RpcClient`:
 > `ctx.web3` is `ctx.rpc`, and an `except` clause that names a web3 exception no
 > longer catches anything the SDK raises. A `private_key` needs the `signer` extra. See
