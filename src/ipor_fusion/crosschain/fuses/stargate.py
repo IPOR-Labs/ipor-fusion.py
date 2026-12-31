@@ -194,6 +194,11 @@ class StargateCrosschainCommandFuse(CrosschainCommandFuse):
         - CANCEL_DISPATCHER_REQUEST: ``request_id``.
         - RETRY_COMMAND / CANCEL_COMMAND: ``chain_id``.
         """
+        if command.local_decimals and command.asset_amount:
+            raise ValueError(
+                "Stargate commands carry shared decimals: build the command without "
+                "the _ld suffix, with the amount in shared decimals"
+            )
         command_type = StargateCrosschainCommandType(command_type)
         self._validate_address(executor, "executor")
         self._validate_command(command_type, chain_id, eid, request_id, command)

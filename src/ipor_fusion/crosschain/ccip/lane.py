@@ -7,6 +7,7 @@ from eth_utils import keccak
 
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.contract import Call
+from ipor_fusion.core.fuse_action import FuseAction
 from ipor_fusion.crosschain.ccip.contracts import (
     CcipCrosschainDispatcher,
     CcipCrosschainExecutor,
@@ -21,7 +22,11 @@ from ipor_fusion.crosschain.fuses.ccip import (
     CcipSendParams,
 )
 from ipor_fusion.crosschain.lane import CrosschainLane, LaneFuses, LaneObservation
-from ipor_fusion.crosschain.messages import CommandStatus, CrosschainTransportKind
+from ipor_fusion.crosschain.messages import (
+    Command,
+    CommandStatus,
+    CrosschainTransportKind,
+)
 from ipor_fusion.errors import CrosschainDiscoveryError
 from ipor_fusion.types import Amount, ChainId, Period, ProposalId, Timestamp
 
@@ -31,7 +36,9 @@ class CcipLane(CrosschainLane):
     send parameters come from the executor's registered ``route`` (fee
     ceiling, fee token, token or message gas limit). ``decimal_conversion_rate``
     is the executor's ``DECIMAL_CONVERSION_RATE`` (local per shared unit), used
-    to report the dispatcher observation in local decimals.
+    to report the dispatcher observation in local decimals and to check the
+    amounts of a command. Every asset amount on this lane (supply, recall,
+    command, claim) is in the executor asset's local decimals.
 
     `open` refuses a spoke the executor has no route to, or whose route names
     another peer than the dispatcher at the executor's address; a registered but
@@ -123,6 +130,15 @@ class CcipLane(CrosschainLane):
             )
         return send
 
+    def send_command(
+        self, command: Command, send: SendParams | None = None
+    ) -> FuseAction:
+        """Send one business command. Where ``decimal_conversion_rate`` is not
+        1, a non-zero asset amount must come from a ``Command.*_ld`` builder
+        and be a multiple of the rate, else ``ValueError``."""
+        _require_local_amount(command, self.decimal_conversion_rate)
+        return super().send_command(command, send)
+
     def remote_state_version(self) -> Call[int]:
         return self.executor.last_remote_state_version(self.spoke_chain_id)
 
@@ -162,6 +178,26 @@ class CcipLane(CrosschainLane):
         """Returns the proposal id (the function's return value)."""
         self._require_spoke(observation)
         return self.executor.propose_balance(observation)
+
+
+def _require_local_amount(command: Command, rate: int) -> None:
+    """The executor reads the amount as local decimals and divides by ``rate``:
+    a shared-decimal amount would move ``rate`` times too little, silently when
+    it happens to divide."""
+    amount = command.asset_amount
+    if rate == 1 or not amount:
+        return
+    if not command.local_decimals:
+        raise ValueError(
+            f"{command.action.name} amount {amount} has no unit and this CCIP "
+            f"lane converts at rate {rate}: the executor reads it as local "
+            f"decimals, so state it with Command.{command.action.name.lower()}_ld"
+        )
+    if amount % rate:
+        raise ValueError(
+            f"{command.action.name} amount {amount} is not a multiple of the "
+            f"decimal conversion rate {rate}: the executor reverts AmountHasDust"
+        )
 
 
 def _to_lane(observation: CcipObservation, rate: int) -> LaneObservation:
