@@ -1031,6 +1031,18 @@ def _fetch_hypercore_state(
     return state, failed
 
 
+def _created_in(ctx: Web3Context, vault: PlasmaVaultAddress, block: int) -> bool | None:
+    """Whether the vault's code first appears in ``block``; None when the node
+    cannot tell (no historical state, or it does not answer)."""
+    address = to_checksum_address(vault)
+    try:
+        if not ctx.rpc.get_code(address, block=block):
+            return False
+        return not ctx.rpc.get_code(address, block=block - 1)
+    except Exception:
+        return None
+
+
 def fetch_deployment_info(
     ctx: Web3Context,
     vault: PlasmaVaultAddress,
@@ -1043,9 +1055,12 @@ def fetch_deployment_info(
     ``error`` is a short machine-readable code surfaced to the caller when the
     lookup fails for a known reason (e.g. ``etherscan-paid-tier-required`` for
     Base/Optimism on the free Etherscan tier, ``rpc-fetch-failed`` when the
-    creation transaction or its block cannot be read). ``None`` means either
-    success or a benign empty response. The cache never causes an error: one
-    that cannot be read or written is skipped.
+    creation transaction or its block cannot be read,
+    ``deployment-block-mismatch`` when the node shows that the vault's code did
+    not first appear in that block). ``None`` means either success or a benign
+    empty response. A block the node cannot check this way is returned and not
+    cached. The cache never causes an error: one that cannot be read or written
+    is skipped.
     """
     chain_id = ctx.chain_id
     block_key = cache_key(chain_id, vault, "deployment_block")
@@ -1068,5 +1083,9 @@ def fetch_deployment_info(
         timestamp = ctx.rpc.get_block(block_number)["timestamp"]
     except Exception:
         return None, None, "rpc-fetch-failed"
-    cache_put(ctx.cache, {block_key: str(block_number), time_key: str(timestamp)})
+    created = _created_in(ctx, vault, block_number)
+    if created is False:
+        return None, None, "deployment-block-mismatch"
+    if created:
+        cache_put(ctx.cache, {block_key: str(block_number), time_key: str(timestamp)})
     return block_number, timestamp, None

@@ -844,6 +844,9 @@ class TestVaultInfo:
             "timestamp": 1700000000,
         }
         mock_ctx.rpc.get_transaction.return_value = {"blockNumber": 18500000}
+        mock_ctx.rpc.get_code.side_effect = lambda _, block: (
+            b"\x60" if block >= 18500000 else b""
+        )
         mock_ctx.chain_id = 1
         mock_ctx.at_block.return_value = mock_ctx
         mock_ctx_cls.from_url.return_value = mock_ctx
@@ -1214,6 +1217,9 @@ class TestVaultInfoJson:
             "timestamp": 1700000000,
         }
         mock_ctx.rpc.get_transaction.return_value = {"blockNumber": 18500000}
+        mock_ctx.rpc.get_code.side_effect = lambda _, block: (
+            b"\x60" if block >= 18500000 else b""
+        )
         mock_ctx.chain_id = 1
         mock_ctx.at_block.return_value = mock_ctx
         mock_ctx_cls.from_url.return_value = mock_ctx
