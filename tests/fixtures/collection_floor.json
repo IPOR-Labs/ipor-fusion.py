@@ -223,17 +223,21 @@
     ]
   },
   "tests/test_public_api.py": {
-    "min_items": 80,
+    "min_items": 110,
     "functions": [
       "test_all_matches_snapshot",
+      "test_doc_samples_import_through_public_paths",
       "test_every_all_name_resolves",
+      "test_examples_and_scripts_import_through_public_paths",
       "test_module_path_snapshot_lists_every_defined_name",
       "test_no_exported_name_hides_a_submodule",
       "test_no_stable_package_exports_a_name_a_preview_module_defines",
       "test_preview_names_are_not_in_the_top_level",
       "test_public_module_paths_resolve",
       "test_subpackage_all_lists_every_exported_name_it_defines",
-      "test_subpackage_names_are_exported_from_the_top_level"
+      "test_subpackage_names_are_exported_from_the_top_level",
+      "test_the_import_check_tells_public_paths_from_internal_ones",
+      "test_the_published_code_is_found"
     ]
   },
   "tests/test_public_type_reachability.py": {
