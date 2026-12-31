@@ -20,6 +20,7 @@ from ipor_fusion.crosschain.stargate.layerzero import (
     Packet,
     TaxiMessage,
     encode_oft_compose_msg,
+    executor_gas,
     lz_compose_calldata,
     lz_receive_calldata,
 )
@@ -27,6 +28,7 @@ from ipor_fusion.crosschain.transport import (
     CrosschainTransport,
     DeliveryCall,
     OutboundMessage,
+    gas_for_exact_call,
     transfer_call,
 )
 from ipor_fusion.types import Amount, ChainId, Decimals, LayerZeroEid, StargateAssetId
@@ -81,7 +83,13 @@ class StargateChain:
 
 
 class StargateTransport(CrosschainTransport):
-    """The Stargate V2 / LayerZero V2 transport (``StargateCrosschain*``)."""
+    """The Stargate V2 / LayerZero V2 transport (``StargateCrosschain*``).
+
+    A delivery gets the gas the packet's executor options pay for: the
+    ``lzReceive`` gas for a plain message, the ``lzCompose`` gas for a token
+    leg. It is a little generous to the receiver, which on chain gets that
+    figure minus what the endpoint spends before calling it. Options that name
+    no gas leave the delivery to the node's default."""
 
     transport_kind = CrosschainTransportKind.STARGATE_LAYERZERO
 
@@ -186,6 +194,9 @@ class StargateTransport(CrosschainTransport):
                         data=data,
                         from_=dst.endpoint,
                         label=f"lz_receive:{message.message_id.hex()[:8]}",
+                        gas=_delivery_gas(
+                            executor_gas(packet.options).lz_receive, data
+                        ),
                     )
                 ]
             case (Packet() as packet, TaxiMessage() as taxi):
@@ -198,16 +209,22 @@ class StargateTransport(CrosschainTransport):
             amount_ld=message.token_amount,
             compose_msg=taxi.compose_msg,
         )
+        data = lz_compose_calldata(
+            from_=dst.stargate_pool, guid=packet.guid, message=compose
+        )
         return [
             transfer_call(
                 dst.token, dst.credit_source, message.receiver, message.token_amount
             ),
             DeliveryCall(
                 to=message.receiver,
-                data=lz_compose_calldata(
-                    from_=dst.stargate_pool, guid=packet.guid, message=compose
-                ),
+                data=data,
                 from_=dst.endpoint,
                 label=f"lz_compose:{message.message_id.hex()[:8]}",
+                gas=_delivery_gas(executor_gas(packet.options).lz_compose, data),
             ),
         ]
+
+
+def _delivery_gas(option_gas: int, data: bytes) -> int | None:
+    return gas_for_exact_call(option_gas, data) if option_gas else None

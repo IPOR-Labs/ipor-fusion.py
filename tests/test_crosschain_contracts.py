@@ -485,6 +485,15 @@ _VIEWS = [
     ),
     (
         CcipCrosschainExecutor,
+        "cancelled_recall_count",
+        (8453,),
+        "cancelledRecallCount(uint256)",
+        ["uint32"],
+        [1],
+        1,
+    ),
+    (
+        CcipCrosschainExecutor,
         "active_return",
         (8453,),
         "activeReturn(uint256)",

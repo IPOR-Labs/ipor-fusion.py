@@ -75,3 +75,13 @@ def test_quote_names_an_earlier_revert():
     assert raised.value.label == "quote"
     assert raised.value.revert_reason is not None
     assert raised.value.revert_reason.startswith("CreatorNotAllowed")
+
+
+def test_quote_refuses_a_payer_that_still_holds_a_balance():
+    data = INSUFFICIENT_NATIVE_FEE_SELECTOR + encode(["uint256", "uint256"], [3, 10])
+
+    with pytest.raises(SimulationError, match="balance of 3 wei") as raised:
+        quote_ccip_native_fee(
+            _rpc(_reverted(data)), REQUEST, payer=FACTORY, from_=ALPHA
+        )
+    assert raised.value.label == "quote"

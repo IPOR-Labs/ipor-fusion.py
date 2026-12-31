@@ -11,7 +11,7 @@ the Solidity sources.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 
 from eth_typing import ChecksumAddress
@@ -127,6 +127,13 @@ _ACTION_VAULT_INDEX: dict[BusinessAction, int] = {
     BusinessAction.REQUEST_SHARES: 1,
     BusinessAction.REDEEM_FROM_REQUEST: 1,
 }
+# Index of the asset amount inside each action tuple: the DEPOSIT amount or the
+# ``minAssets`` floor. Every other number in these tuples is a share amount.
+_ACTION_ASSET_INDEX: dict[BusinessAction, int] = {
+    BusinessAction.DEPOSIT: 1,
+    BusinessAction.REDEEM: 2,
+    BusinessAction.REDEEM_FROM_REQUEST: 3,
+}
 
 _ZERO_AMOUNT = Amount(0)
 _ZERO_SHARES = Shares(0)
@@ -152,9 +159,25 @@ class Command:
 
     Build one with :meth:`deposit`, :meth:`redeem`, :meth:`request_shares` or
     :meth:`redeem_from_request` (the ``encode*Action`` helpers of the Solidity
-    library). Amounts are in the executor's *shared* decimals (6 for USDC,
-    which equals the local unit when local and shared decimals match). The
-    executor allocates ``command_id``, ``sequence`` and ``command_config_epoch``
+    library). ``action_data`` goes to the command fuse as built, and the unit
+    of its asset amounts (the DEPOSIT ``amount``, the ``min_assets`` of REDEEM
+    and REDEEM_FROM_REQUEST) depends on the transport:
+
+    - **Stargate:** *shared* decimals. The executor forwards them unchanged.
+    - **CCIP:** the executor asset's *local* decimals. The executor divides by
+      ``DECIMAL_CONVERSION_RATE`` (``10 ** (local - shared)``) and reverts
+      ``AmountHasDust`` on a remainder; nothing is rounded.
+
+    Share amounts are never converted on either. Where the rate is 1 (USDC, 6
+    and 6) the two units coincide. Otherwise build a CCIP command with
+    :meth:`deposit_ld`, :meth:`redeem_ld` or :meth:`redeem_from_request_ld`,
+    which record that the amount is local: ``CcipLane.send_command`` refuses a
+    non-zero amount that does not say so, and the Stargate command fuse refuses
+    one that does. ``CcipCrosschainCommandFuse`` used directly does not know
+    the rate and checks nothing. The record is not part of the wire data, so a
+    decoded command does not carry it.
+
+    The executor allocates ``command_id``, ``sequence`` and ``command_config_epoch``
     when it sends, so a fresh command leaves them zero; the CCIP retry and
     cancel operations address an existing command by its ``command_id``.
 
@@ -172,6 +195,8 @@ class Command:
     sequence: int = 0
     command_config_epoch: int = 0
     min_execution_gas: int = 0
+    #: The asset amount was stated in local decimals (the ``*_ld`` builders).
+    local_decimals: bool = False
 
     def __post_init__(self) -> None:
         if len(self.command_id) != 32:
@@ -219,6 +244,18 @@ class Command:
             raise TypeError(f"action vault decoded as {type(target).__name__}")
         return to_checksum_address(target)
 
+    @property
+    def asset_amount(self) -> int | None:
+        """The asset amount inside ``action_data`` (DEPOSIT ``amount``,
+        ``minAssets`` of the redeems); ``None`` for an action without one."""
+        index = _ACTION_ASSET_INDEX.get(self.action)
+        if index is None:
+            return None
+        amount = self.decode_action_data()[index]
+        if not isinstance(amount, int):
+            raise TypeError(f"action amount decoded as {type(amount).__name__}")
+        return amount
+
     def decode_action_data(self) -> tuple[object, ...]:
         """The per-action tuple behind ``action_data``
         (``CrosschainMessages.decode*Action``), each value as ``eth_abi``
@@ -236,14 +273,30 @@ class Command:
         amount_sd: Amount,
         min_shares: Shares = _ZERO_SHARES,
     ) -> Command:
-        """``encodeDepositAction(vault, amountSD, minShares)``: the dispatcher
+        """``encodeDepositAction(vault, amount, minShares)``: the dispatcher
         deposits ``amount_sd`` of its tracked idle into ``vault`` (clamped to
-        the idle it holds) and requires at least ``min_shares`` back."""
+        the idle it holds) and requires at least ``min_shares`` back.
+
+        ``amount_sd`` is in shared decimals, the unit of a Stargate command. On
+        CCIP use :meth:`deposit_ld` unless the decimal conversion rate is 1."""
         _validate_not_zero_address(vault, "vault")
         return cls(
             BusinessAction.DEPOSIT,
             _encode_action(BusinessAction.DEPOSIT, [vault, amount_sd, min_shares]),
         )
+
+    @classmethod
+    def deposit_ld(
+        cls,
+        vault: ChecksumAddress,
+        amount_ld: Amount,
+        min_shares: Shares = _ZERO_SHARES,
+    ) -> Command:
+        """:meth:`deposit` for CCIP: ``amount_ld`` is in the executor asset's
+        local decimals and must be a multiple of the decimal conversion
+        rate."""
+        command = cls.deposit(vault, amount_ld, min_shares)
+        return replace(command, local_decimals=True)
 
     @classmethod
     def redeem(
@@ -253,12 +306,28 @@ class Command:
         min_assets: Amount = _ZERO_AMOUNT,
     ) -> Command:
         """``encodeRedeemAction(vault, shares, minAssets)``: the dispatcher
-        redeems ``shares`` of ``vault`` into its tracked idle."""
+        redeems ``shares`` of ``vault`` into its tracked idle.
+
+        ``min_assets`` is in shared decimals, the unit of a Stargate command.
+        On CCIP use :meth:`redeem_ld` unless it is 0 or the rate is 1."""
         _validate_not_zero_address(vault, "vault")
         return cls(
             BusinessAction.REDEEM,
             _encode_action(BusinessAction.REDEEM, [vault, shares, min_assets]),
         )
+
+    @classmethod
+    def redeem_ld(
+        cls,
+        vault: ChecksumAddress,
+        shares: Shares,
+        min_assets_ld: Amount,
+    ) -> Command:
+        """:meth:`redeem` for CCIP: ``min_assets_ld`` is in the executor
+        asset's local decimals and must be a multiple of the decimal conversion
+        rate."""
+        command = cls.redeem(vault, shares, min_assets_ld)
+        return replace(command, local_decimals=True)
 
     @classmethod
     def request_shares(
@@ -293,7 +362,11 @@ class Command:
         receiver: ChecksumAddress,
     ) -> Command:
         """``encodeRedeemFromRequestAction(...)``: claim a released scheduled
-        withdrawal."""
+        withdrawal.
+
+        ``min_assets`` is in shared decimals, the unit of a Stargate command.
+        On CCIP use :meth:`redeem_from_request_ld` unless it is 0 or the rate
+        is 1."""
         _validate_not_zero_address(withdraw_manager, "withdraw_manager")
         _validate_not_zero_address(plasma_vault, "plasma_vault")
         _validate_not_zero_address(receiver, "receiver")
@@ -304,6 +377,23 @@ class Command:
                 [withdraw_manager, plasma_vault, shares, min_assets, receiver],
             ),
         )
+
+    @classmethod
+    def redeem_from_request_ld(
+        cls,
+        withdraw_manager: ChecksumAddress,
+        plasma_vault: PlasmaVaultAddress,
+        shares: Shares,
+        min_assets_ld: Amount,
+        receiver: ChecksumAddress,
+    ) -> Command:
+        """:meth:`redeem_from_request` for CCIP: ``min_assets_ld`` is in the
+        executor asset's local decimals and must be a multiple of the decimal
+        conversion rate."""
+        command = cls.redeem_from_request(
+            withdraw_manager, plasma_vault, shares, min_assets_ld, receiver
+        )
+        return replace(command, local_decimals=True)
 
 
 #: The all-zero command the command fuses expect on operations that carry none.

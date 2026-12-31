@@ -397,14 +397,20 @@ class CrosschainLane(ABC):
         )
 
     def needs_attestation(self, *, now: Timestamp, margin: Period = _NO_MARGIN) -> bool:
-        """Whether a keeper should propose now (up to seven reads on the hub):
+        """Whether a keeper should propose now (up to eight reads on the hub):
         the settled bucket is non-zero, no transfer or command receipt is in
         flight, and the approved observation is missing or older than
         ``staleness_max - margin`` seconds, after which ``getBalance()`` fails
         closed. A parked failed command does not block attestation because it
         cannot change the remote state version without first being retried or
         cancelled. A receipt that never arrives (a stuck command or transfer)
-        keeps this false; resolve it on the executor first."""
+        keeps this false; resolve it on the executor first. On CCIP that
+        includes a cancelled recall (``cancelledRecallCount``): its return can
+        still land, and attesting first would debit it twice. It is resolved by
+        its ``RETURN_TRANSFER`` or ``RETURN_REJECTED``, or by a
+        ``FORCE_SET_SETTLED`` or ``ADVANCE_FRONTIER`` rescue. A CCIP executor
+        deployed before that counter cannot show a cancelled recall: after
+        cancelling one there, the keeper must wait for its return itself."""
         if self.settled_remote_balance().call(self.hub_ctx) == 0:
             return False
         if self.transfer_in_flight():
@@ -489,8 +495,12 @@ class CrosschainLane(ABC):
     def transfer_in_flight(self) -> bool:
         """Whether an outbound transfer or recall is unresolved.
 
-        Reads the hub executor on ``hub_ctx``; CCIP needs a separate active-return read
-        because its pending counter covers only outbound transfers.
+        Reads the hub executor on ``hub_ctx``; CCIP needs separate reads of the
+        active return and of the cancelled recalls, because its pending counter
+        covers only outbound transfers. A CCIP executor deployed before
+        ``cancelledRecallCount`` cannot show a cancelled recall: it reads as
+        not in flight, so after cancelling one there the caller must wait for
+        its return itself.
         """
 
     @abstractmethod
