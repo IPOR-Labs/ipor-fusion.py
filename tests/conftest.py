@@ -150,3 +150,11 @@ def rpc_arb() -> RpcClient:
 def rpc_hyperevm() -> RpcClient:
     """HyperEVM simulation fixture; general PR CI does not supply its RPC secret."""
     return _simulating_rpc("HYPEREVM_PROVIDER_URL")
+
+
+@pytest.fixture
+def mocked_context_chain(monkeypatch):
+    """For tests that replace `Web3Context` with a mock, which serves no chain:
+    the provider's chain is not compared (``test_provider_chain.py`` does)."""
+    for module in ("ipor_fusion.cli.options", "ipor_fusion.mcp.server"):
+        monkeypatch.setattr(f"{module}.require_provider_chain", lambda *_: None)

@@ -211,7 +211,8 @@ class VaultData:
     # markets); only on HyperEVM and only for a vault with a market-55 balance fuse.
     hypercore: HyperCoreVaultState | None = None
     # Confirmed AccessManager role holders, sorted by role_account_sort_key.
-    # None when the RoleGranted log scan failed (see _ROLE_SCAN_ERRORS).
+    # None, not read: the RoleGranted log scan failed (see _ROLE_SCAN_ERRORS)
+    # or was left out (event_scans=False). [] is a vault with no holder.
     role_accounts: list[RoleAccount] | None = None
     # Getters the vault does not implement because it predates them (see
     # GET_MARKET_SUBSTRATES and friends); the data they serve is degraded.
@@ -515,12 +516,14 @@ def _rewards_manager_balance(
 
 
 def _fetch_role_accounts(
-    ctx: Web3Context, plasma_vault: PlasmaVault
+    ctx: Web3Context, plasma_vault: PlasmaVault, *, scan: bool = True
 ) -> list[RoleAccount] | None:
     """All confirmed role holders on the vault's AccessManager, sorted; None
     when the RoleGranted log scan cannot complete (the provider rejects even
     small eth_getLogs pages, or the scan runs out of time) or a transport-level
-    failure hits the reads."""
+    failure hits the reads, and without ``scan``."""
+    if not scan:
+        return None
     try:
         manager = AccessManager(plasma_vault.get_access_manager_address().call(ctx))
         accounts = manager.read_all_role_accounts(ctx)
@@ -672,6 +675,7 @@ def fetch_vault_data(
     block: int | None = None,
     lending: bool = True,
     metadata: bool = True,
+    event_scans: bool = True,
 ) -> VaultData:
     """Read the vault's state at one block: ``block``, else the context's
     default block (a ``safe`` / ``finalized`` tag or a block hash is resolved
@@ -688,6 +692,9 @@ def fetch_vault_data(
     `token_decimals` stay empty and the ERC20 holdings are named ``"?"``. The
     underlying asset's symbol and decimals and the decimals the valuation needs
     are read either way.
+    ``event_scans=False`` sends no ``eth_getLogs``: the role holders and the
+    pending withdrawal requests (validation uses neither) are not read, so
+    `role_accounts` and `WithdrawManagerData.pending_requests` are ``None``.
 
     Raises `UnsupportedChainError` on a chain the tooling is not validated on
     and `UnsupportedVaultVersionError` when the vault predates a getter the
@@ -718,8 +725,10 @@ def fetch_vault_data(
         f_vault = pool.submit(_fetch_vault_reads, ctx, plasma_vault)
         failed: list[str] = []
         f_fees = pool.submit(_fetch_fee_data, ctx, plasma_vault, failed)
-        f_withdraw = pool.submit(_fetch_withdraw_manager, ctx, plasma_vault, failed)
-        f_roles = pool.submit(_fetch_role_accounts, ctx, plasma_vault)
+        f_withdraw = pool.submit(
+            _fetch_withdraw_manager, ctx, plasma_vault, failed, scan=event_scans
+        )
+        f_roles = pool.submit(_fetch_role_accounts, ctx, plasma_vault, scan=event_scans)
         f_stored_total = pool.submit(
             _reported_call,
             partial(plasma_vault.read_stored_markets_total, ctx),
@@ -1022,6 +1031,18 @@ def _fetch_hypercore_state(
     return state, failed
 
 
+def _created_in(ctx: Web3Context, vault: PlasmaVaultAddress, block: int) -> bool | None:
+    """Whether the vault's code first appears in ``block``; None when the node
+    cannot tell (no historical state, or it does not answer)."""
+    address = to_checksum_address(vault)
+    try:
+        if not ctx.rpc.get_code(address, block=block):
+            return False
+        return not ctx.rpc.get_code(address, block=block - 1)
+    except Exception:
+        return None
+
+
 def fetch_deployment_info(
     ctx: Web3Context,
     vault: PlasmaVaultAddress,
@@ -1034,9 +1055,12 @@ def fetch_deployment_info(
     ``error`` is a short machine-readable code surfaced to the caller when the
     lookup fails for a known reason (e.g. ``etherscan-paid-tier-required`` for
     Base/Optimism on the free Etherscan tier, ``rpc-fetch-failed`` when the
-    creation transaction or its block cannot be read). ``None`` means either
-    success or a benign empty response. The cache never causes an error: one
-    that cannot be read or written is skipped.
+    creation transaction or its block cannot be read,
+    ``deployment-block-mismatch`` when the node shows that the vault's code did
+    not first appear in that block). ``None`` means either success or a benign
+    empty response. A block the node cannot check this way is returned and not
+    cached. The cache never causes an error: one that cannot be read or written
+    is skipped.
     """
     chain_id = ctx.chain_id
     block_key = cache_key(chain_id, vault, "deployment_block")
@@ -1059,5 +1083,9 @@ def fetch_deployment_info(
         timestamp = ctx.rpc.get_block(block_number)["timestamp"]
     except Exception:
         return None, None, "rpc-fetch-failed"
-    cache_put(ctx.cache, {block_key: str(block_number), time_key: str(timestamp)})
+    created = _created_in(ctx, vault, block_number)
+    if created is False:
+        return None, None, "deployment-block-mismatch"
+    if created:
+        cache_put(ctx.cache, {block_key: str(block_number), time_key: str(timestamp)})
     return block_number, timestamp, None

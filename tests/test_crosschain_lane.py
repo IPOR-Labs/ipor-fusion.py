@@ -7,6 +7,7 @@ from dataclasses import astuple, replace
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from _multicall import multicall_aware
 from eth_abi import decode, encode
 from eth_utils import function_signature_to_4byte_selector as selector
@@ -55,6 +56,7 @@ from ipor_fusion.crosschain.fuses import (
 )
 from ipor_fusion.errors import (
     ContractRevertError,
+    EmptyCallResultError,
     RpcError,
     RpcResponseError,
 )
@@ -222,19 +224,60 @@ class TestReads:
         assert _stargate_lane(hub_ctx=ctx).transfer_in_flight() is bool(pending)
 
     @pytest.mark.parametrize(
-        ("pending", "active_return", "expected"),
-        [(0, bytes(32), False), (0, HASH, True), (1, bytes(32), True)],
+        ("pending", "active_return", "cancelled", "expected"),
+        [
+            (0, bytes(32), 0, False),
+            (0, HASH, 0, True),
+            (1, bytes(32), 0, True),
+            (0, bytes(32), 1, True),
+        ],
     )
     def test_ccip_transfer_in_flight_includes_recalls(
-        self, pending, active_return, expected
+        self, pending, active_return, cancelled, expected
     ):
         ctx = _ctx_answering(
             {
                 selector("pendingTransferCount(uint256)"): encode(["uint8"], [pending]),
                 selector("activeReturn(uint256)"): encode(["bytes32"], [active_return]),
+                selector("cancelledRecallCount(uint256)"): encode(
+                    ["uint32"], [cancelled]
+                ),
             }
         )
         assert _ccip_lane(hub_ctx=ctx).transfer_in_flight() is expected
+
+    @pytest.mark.parametrize("data", (None, "0x"))
+    def test_ccip_recall_counter_absent_on_an_older_executor(self, data):
+        ctx = _ctx_without_recall_counter(
+            ContractRevertError("execution reverted", data)
+        )
+        assert _ccip_lane(hub_ctx=ctx).transfer_in_flight() is False
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RpcResponseError("rate limited", -32005),
+            requests.Timeout("timed out"),
+            ContractRevertError("execution reverted", "0x08c379a0"),
+            ContractRevertError("execution reverted", "0x12"),
+        ],
+        ids=["node-error", "timeout", "revert-with-data", "short-revert-data"],
+    )
+    def test_ccip_recall_counter_failure_reaches_the_caller(self, error):
+        ctx = _ctx_without_recall_counter(error)
+        with pytest.raises(type(error)):
+            _ccip_lane(hub_ctx=ctx).transfer_in_flight()
+
+    def test_ccip_recall_counter_that_does_not_decode_raises(self):
+        ctx = _ctx_answering(
+            {
+                selector("pendingTransferCount(uint256)"): encode(["uint8"], [0]),
+                selector("activeReturn(uint256)"): encode(["bytes32"], [bytes(32)]),
+                selector("cancelledRecallCount(uint256)"): b"",
+            }
+        )
+        with pytest.raises(EmptyCallResultError):
+            _ccip_lane(hub_ctx=ctx).transfer_in_flight()
 
     def test_executor_reads_target_the_spoke(self):
         lane = _stargate_lane()
@@ -421,6 +464,26 @@ def _ctx_answering(answers: dict[bytes, bytes], chain_id: int = 1) -> MagicMock:
     return ctx
 
 
+def _ctx_without_recall_counter(error: Exception) -> MagicMock:
+    """An idle CCIP executor whose ``cancelledRecallCount`` call raises ``error``."""
+    ctx = _ctx_answering(
+        {
+            selector("pendingTransferCount(uint256)"): encode(["uint8"], [0]),
+            selector("activeReturn(uint256)"): encode(["bytes32"], [bytes(32)]),
+        }
+    )
+    answer = ctx.call.side_effect
+    counter = selector("cancelledRecallCount(uint256)")
+
+    def call(to, data, block=None):
+        if data[:4] == counter:
+            raise error
+        return answer(to, data, block)
+
+    ctx.call.side_effect = call
+    return ctx
+
+
 class TestDiscovery:
     def test_detect_transport(self):
         ccip = _ctx_answering({selector("transportKind()"): encode(["uint8"], [2])})
@@ -561,8 +624,12 @@ def _sel(call) -> bytes:
 
 
 class TestLaneParts:
-    @pytest.mark.parametrize("active_return", (bytes(32), HASH))
-    def test_ccip_attestation_waits_for_active_recall(self, active_return):
+    @pytest.mark.parametrize(
+        ("active_return", "cancelled"), [(bytes(32), 0), (HASH, 0), (bytes(32), 2)]
+    )
+    def test_ccip_attestation_waits_for_an_unresolved_recall(
+        self, active_return, cancelled
+    ):
         ctx = _ctx_answering(
             {
                 selector("settledRemoteBalance(uint256)"): encode(["uint256"], [5]),
@@ -570,10 +637,13 @@ class TestLaneParts:
                 selector("activeReturn(uint256)"): encode(["bytes32"], [active_return]),
                 selector("activeCommand(uint256)"): encode(["bytes32"], [bytes(32)]),
                 selector("lastApprovedObservedAt(uint256)"): encode(["uint64"], [0]),
+                selector("cancelledRecallCount(uint256)"): encode(
+                    ["uint32"], [cancelled]
+                ),
             }
         )
         assert _ccip_lane(hub_ctx=ctx).needs_attestation(now=9999) is (
-            active_return == bytes(32)
+            active_return == bytes(32) and not cancelled
         )
 
     def test_fuse_encoders_come_from_the_lane_class(self):
@@ -946,6 +1016,7 @@ class TestContextOwnership:
                 _sel(probe.settled_remote_balance()): encode(["uint256"], [5]),
                 _sel(probe.pending_transfer_count()): encode(["uint256"], [0]),
                 selector("activeReturn(uint256)"): encode(["bytes32"], [bytes(32)]),
+                selector("cancelledRecallCount(uint256)"): encode(["uint32"], [0]),
                 selector("activeCommand(uint256)"): active_command,
                 _sel(probe.last_approved_observed_at()): encode(["uint64"], [0]),
                 _sel(probe.staleness_max()): encode(["uint256"], [3_600]),

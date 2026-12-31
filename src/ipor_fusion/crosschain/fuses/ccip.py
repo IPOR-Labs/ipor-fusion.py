@@ -178,7 +178,11 @@ class CcipCrosschainCommandFuse(CrosschainCommandFuse):
     factory operation, selected by ``command_type`` in ``enter``. Every
     operation is chain-scoped; the ones that send a CCIP message also take
     ``max_fee``, ``fee_token`` and ``gas_limit`` like the supply fuse, and the
-    transport-agnostic methods take them as a ``CcipSendParams``."""
+    transport-agnostic methods take them as a ``CcipSendParams``.
+
+    Asset amounts inside a command are in the executor asset's local decimals
+    (see :class:`Command`). This encoder does not know the conversion rate and
+    sends them as built; ``CcipLane.send_command`` checks them."""
 
     _ENTER = (
         "enter((uint8,address,uint256,(uint64,address,address,uint96,uint96,uint256,bool),"

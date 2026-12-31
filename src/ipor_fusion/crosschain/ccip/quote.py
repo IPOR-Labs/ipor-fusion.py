@@ -50,7 +50,13 @@ def quote_ccip_native_fee(
     (result,) = simulator.run().calls
     data = bytes(result.return_data)
     if not result.success and data[:4] == INSUFFICIENT_NATIVE_FEE_SELECTOR:
-        _balance, required = decode(["uint256", "uint256"], data[4:])
+        balance, required = decode(["uint256", "uint256"], data[4:])
+        if balance:
+            raise SimulationError(
+                f"the fee check saw a balance of {balance} wei where the payer's "
+                "was set to zero: not a quote",
+                label="quote",
+            )
         return int(required)
     if result.success:
         raise ValueError(

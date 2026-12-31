@@ -16,7 +16,13 @@ from eth_typing import ChecksumAddress
 
 from ipor_fusion.chains import CHAIN_NAMES
 from ipor_fusion.cli.config_store import load_config
-from ipor_fusion.cli.options import ADDRESS, BLOCK_NUMBER, CHAIN, _resolve_provider
+from ipor_fusion.cli.options import (
+    ADDRESS,
+    BLOCK_NUMBER,
+    CHAIN,
+    _require_provider_chain,
+    _resolve_provider,
+)
 from ipor_fusion.cli.vault_rendering import _format_amount, _print_table
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.errors import MorphoVaultNotFoundError
@@ -133,6 +139,7 @@ def morpho_blue(
     cfg = load_config()
     provider_url = _resolve_provider(cfg, chain_id)
     ctx = Web3Context.from_url(provider_url)
+    _require_provider_chain(ctx, chain_id)
     if block_number is not None:
         ctx = ctx.at_block(block_number)
     reader = MorphoReader(morpho_blue_address(chain_id))
@@ -269,6 +276,7 @@ def meta_morpho(
     """
     cfg = load_config()
     ctx = Web3Context.from_url(_resolve_provider(cfg, chain_id))
+    _require_provider_chain(ctx, chain_id)
     if block_number is not None:
         ctx = ctx.at_block(block_number)
     try:

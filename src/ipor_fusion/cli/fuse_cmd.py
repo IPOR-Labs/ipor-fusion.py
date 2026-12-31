@@ -8,7 +8,12 @@ from datetime import UTC, datetime
 import click
 
 from ipor_fusion.cli.config_store import load_config
-from ipor_fusion.cli.options import BLOCK_NUMBER, CHAIN, _resolve_provider
+from ipor_fusion.cli.options import (
+    BLOCK_NUMBER,
+    CHAIN,
+    _require_provider_chain,
+    _resolve_provider,
+)
 from ipor_fusion.cli.vault_rendering import _print_table
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.errors import (
@@ -72,6 +77,7 @@ def whitelist(
     """List the whitelisted fuses of a market: use one of these instead of
     deploying a copy, which the IPOR app would show as unknown."""
     ctx = Web3Context.from_url(_resolve_provider(load_config(), chain_id))
+    _require_provider_chain(ctx, chain_id)
     if block_number is not None:
         ctx = ctx.at_block(block_number)
     try:

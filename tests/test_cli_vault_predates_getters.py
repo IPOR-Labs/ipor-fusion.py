@@ -36,6 +36,8 @@ from ipor_fusion.vault_data import (
     _fetch_vault_reads,
 )
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 VAULT = to_checksum_address("0x" + "11" * 20)
 ASSET = to_checksum_address("0x" + "22" * 20)
 ACCESS_MANAGER = to_checksum_address("0x" + "33" * 20)

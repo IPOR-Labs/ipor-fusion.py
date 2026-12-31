@@ -392,7 +392,8 @@ class SimulationRunError(IporFusionError, RuntimeError):
 class SimulationError(IporFusionError):
     """A simulated call reverted; raised by ``SimulationResult.raise_for_failure``,
     by ``SimulationObservation.value`` for a reverted read and by
-    ``quote_ccip_native_fee`` for a revert before the CCIP fee check."""
+    ``quote_ccip_native_fee`` for a revert before the CCIP fee check or a fee
+    check that saw a non-zero payer balance."""
 
     def __init__(
         self,
