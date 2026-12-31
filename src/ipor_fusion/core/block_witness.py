@@ -17,7 +17,7 @@ from ipor_fusion.types import ChainId
 # ``block.number`` is the number of the block the call runs in.
 BLOCK_NUMBER_CHAINS = frozenset(
     ChainId(chain)
-    for chain in (1, 130, 137, 143, 999, 8453, 9745, 43114, 57073, 747474)
+    for chain in (1, 56, 130, 137, 143, 999, 8453, 9745, 43114, 57073, 747474)
 )
 # Arbitrum Orbit: ``block.number`` is the parent chain's, so the time is compared.
 # Blocks of the same second look alike.
