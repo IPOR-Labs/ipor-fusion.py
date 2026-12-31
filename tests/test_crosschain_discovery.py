@@ -374,6 +374,18 @@ class TestBuilding:
                 fuses={ODD: chosen},
             )
 
+    def test_fuses_for_an_executor_outside_the_deployment_raise(self):
+        chain = Chain(executors=[Executor(GOOD, "stargate")], fuses=_fuses(**FULL))
+        deployment = discover_deployment(chain.context(), VAULT, MARKET)
+        chosen = LaneFuses(*(address for address, _ in chain.fuses))
+        with pytest.raises(CrosschainDiscoveryError, match=f"fuses given for {ODD}"):
+            open_lanes(
+                chain.context(),
+                _spoke_contexts(BASE),
+                deployment=deployment,
+                fuses={ODD: chosen},
+            )
+
     def test_a_skipped_executor_is_logged(self, caplog):
         chain = Chain(executors=[Executor(ODD, "bare")])
         deployment = discover_deployment(chain.context(), VAULT, MARKET)
