@@ -327,7 +327,12 @@ def fetch_market(
             raise MorphoApiError(
                 f"Market {market_id} not found on chain {chain_id} in Morpho index."
             )
-        return _parse_market(_object(market))
+        parsed = _parse_market(_object(market))
+        if parsed.market_id != parse_morpho_market_id(market_id):
+            raise MorphoApiError(
+                f"Morpho API answered market {parsed.market_id}, not {market_id}"
+            )
+        return parsed
 
 
 def _parse_market(raw: Mapping[str, object]) -> MorphoApiMarket:

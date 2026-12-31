@@ -144,6 +144,7 @@ def test_the_unchanged_answer_is_read():
 
 @settings(max_examples=600, derandomize=True, deadline=None)
 @given(path=st.sampled_from(_paths(_MARKET)), value=_JSON | st.just(_LEFT_OUT))
+@example(path=("marketId",), value=OTHER_MARKET_ID)
 @example(path=("lltv",), value=1.5)
 @example(path=("lltv",), value=True)
 @example(path=("lltv",), value=" 7")
@@ -166,6 +167,7 @@ def test_any_answer_is_read_faithfully_or_refused(path: tuple, value: object):
         ("timestamp", market.timestamp),
     ):
         assert got == _stated(state.get(name) or 0)
+    assert market.market_id == MARKET_ID
     assert market.lltv == _stated(changed["lltv"])
     assert market.loan_decimals == _stated(changed["loanAsset"]["decimals"]) <= 255
     rates = (market.utilization, market.supply_apy, market.borrow_apy)
