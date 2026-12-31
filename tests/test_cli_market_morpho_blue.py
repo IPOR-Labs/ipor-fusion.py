@@ -30,9 +30,12 @@ from ipor_fusion.morpho_api import (
 )
 from ipor_fusion.types import ChainId, parse_morpho_market_id
 
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:fetch_(market|vault) reads the Morpho GraphQL API:FutureWarning"
-)
+pytestmark = [
+    pytest.mark.filterwarnings(
+        "ignore:fetch_(market|vault) reads the Morpho GraphQL API:FutureWarning"
+    ),
+    pytest.mark.usefixtures("mocked_context_chain"),
+]
 
 MARKET_ID = "ad656d430bb3d8c1469bf45c8ad4ebae1b04be04757c69fa424eec78d7b3f4dc"
 LOAN_TOKEN = to_checksum_address("0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")

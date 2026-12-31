@@ -17,6 +17,7 @@ from ipor_fusion.cli.options import (
     CHAIN,
     VAULT_ADDRESS,
     _build_ctx,
+    _require_provider_chain,
     _resolve_provider,
 )
 from ipor_fusion.cli.oracle_mapping_view import _print_oracle_mapping
@@ -111,6 +112,7 @@ def add(
     if label is None:
         provider_url = _resolve_provider(cfg, chain_id)
         ctx = Web3Context.from_url(provider_url)
+        _require_provider_chain(ctx, chain_id)
         checksum = address
         try:
             label = PlasmaVault(checksum).name().call(ctx)

@@ -71,6 +71,8 @@ from ipor_fusion.readers.oracle_mapping import (
 )
 from ipor_fusion.types import Period, RoleId
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 
 def _empty_config():
     from ipor_fusion.cli.config_store import FusionConfig

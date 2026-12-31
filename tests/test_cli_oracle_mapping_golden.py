@@ -35,6 +35,8 @@ from ipor_fusion.mcp.models import OracleMappingResponse
 from ipor_fusion.readers import oracle_mapping as om
 from ipor_fusion.types import ZERO_ADDRESS, Price
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 FIXTURES = GOLDEN_FIXTURES / "oracle_mapping_golden"
 
 VAULT = addr(0xAA)

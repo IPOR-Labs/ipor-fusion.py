@@ -6,6 +6,7 @@ from eth_typing import ChecksumAddress
 from ipor_fusion.chains import CHAIN_NAME_TO_ID, ensure_supported_chain
 from ipor_fusion.cli.config_store import (
     FusionConfig,
+    require_provider_chain,
     resolve_chain_id,
 )
 from ipor_fusion.core.context import Web3Context
@@ -156,9 +157,18 @@ def _build_ctx(
     _require_supported_chain(chain_id)
     provider_url = _resolve_provider(cfg, chain_id)
     ctx = Web3Context.from_url(provider_url)
+    _require_provider_chain(ctx, chain_id)
     if block_number is not None:
         ctx = ctx.at_block(block_number)
     return chain_id, ctx
+
+
+def _require_provider_chain(ctx: Web3Context, chain_id: ChainId) -> None:
+    """`require_provider_chain` as a UsageError."""
+    try:
+        require_provider_chain(ctx.chain_id, chain_id)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
 
 
 def _require_supported_chain(chain_id: ChainId) -> None:

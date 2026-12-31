@@ -24,6 +24,7 @@ from ipor_fusion.cli.config_store import (
     FusionConfig,
     VaultEntry,
     load_config,
+    require_provider_chain,
     resolve_chain_id,
     save_config,
 )
@@ -167,6 +168,7 @@ def _build_ctx(
     cfg: FusionConfig, chain_id: ChainId, block_number: int | None = None
 ) -> tuple[Web3Context, int | None]:
     ctx = Web3Context.from_url(_resolve_provider(cfg, chain_id))
+    require_provider_chain(ctx.chain_id, chain_id)
     if block_number is not None:
         ctx = ctx.at_block(block_number)
     return ctx, block_number
@@ -611,6 +613,7 @@ def vault_add(
     if not label:
         provider_url = _resolve_provider(cfg, chain_id)
         ctx = Web3Context.from_url(provider_url)
+        require_provider_chain(ctx.chain_id, chain_id)
         try:
             label = PlasmaVault(checksum).name().call(ctx)
         except Exception:

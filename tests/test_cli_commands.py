@@ -18,6 +18,8 @@ from ipor_fusion.core.withdraw_manager import AccountRequest
 from ipor_fusion.errors import ContractNotFoundError, NotPlasmaVaultError
 from ipor_fusion.mcp.models import VaultInfoResponse
 
+pytestmark = pytest.mark.usefixtures("mocked_context_chain")
+
 ADDR_1 = "0x1111111111111111111111111111111111111111"
 ADDR_2 = "0x2222222222222222222222222222222222222222"
 ADDR_ORACLE = "0x4444444444444444444444444444444444444444"
