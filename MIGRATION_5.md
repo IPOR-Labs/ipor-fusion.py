@@ -94,6 +94,13 @@ Receipts, logs and blocks are plain dicts: `receipt["status"]` works as before,
 - **Sending.** A timeout or a "transaction not found" answer to the post raises
   `TransactionOutcomeUnknown`, with the transaction's hash and nonce; in 4.x web3's
   own exception passed through without them.
+- **Receipt wait.** `send` still waits 120 s for the receipt; `receipt_timeout_s` on
+  `Web3Context` or `Web3Context.from_url` changes that. Between two requests for
+  the receipt it pauses 0.1 s during the first second and longer after that, a
+  tenth of the time already waited and at most 2 s, where web3 paused 0.1 s
+  throughout. `ctx.rpc.wait_for_receipt` follows the same schedule: `poll_s` is its
+  first and shortest pause, not a fixed one as web3's `poll_latency` was. Pass
+  `max_poll_s` equal to `poll_s` to keep the pause fixed.
 - **Reverts.** Only an answer that says the contract reverted is a
   `ContractRevertError`. web3 also took an `eth_call` error with `"data": null` or an
   object there for a revert, a rate limit included, so an optional getter could read
