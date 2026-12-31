@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import itertools
 import json
+import random
 import time
 from collections import deque
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import cast
 
 import requests
@@ -63,6 +66,9 @@ _RETRIED = frozenset(
 _EXECUTES = frozenset({"eth_call", "eth_estimateGas"})
 _ATTEMPTS = 5
 _BACKOFF_S = 0.125
+# The longest wait one ``Retry-After`` is given. The header is the server's
+# word: a wrong or hostile one must not stall a read.
+_RETRY_AFTER_CAP_S = 5.0
 _TRANSIENT_STATUS = frozenset({408, 425, 429})
 _SERVER_ERROR = 500
 
@@ -74,6 +80,11 @@ class RpcClient:
     came, and an `RpcError` when the node answered. ``slots`` is entered around
     every request, retries included: a semaphore there bounds the requests in
     flight.
+
+    A read that fails in a way that may pass is repeated up to four times. The
+    pause doubles from 0.125 s and is drawn between half and one and a half of
+    that, so requests that failed together do not come back together; a
+    ``Retry-After`` header adds the wait it asks for, at most 5 s each time.
 
     Every method goes through `request`: a subclass that overrides it changes
     the transport (other headers, a cache, a recorded chain) and keeps the
@@ -135,7 +146,8 @@ class RpcClient:
                 attempt += 1
                 if attempt == attempts or not _may_pass(exc):
                     raise
-            time.sleep(_BACKOFF_S * 2 ** (attempt - 1))
+                pause = _retry_pause_s(attempt, _retry_after_s(exc))
+            time.sleep(pause)
 
     @contextmanager
     def _session(self) -> Iterator[requests.Session]:
@@ -281,3 +293,37 @@ def _may_pass(exc: requests.RequestException) -> bool:
             requests.exceptions.ChunkedEncodingError,
         ),
     )
+
+
+def _retry_pause_s(attempt: int, asked_s: float) -> float:
+    """The pause before repeat ``attempt``: the ``asked_s`` of the answer's
+    ``Retry-After``, then the doubling backoff, drawn between half and one and a
+    half of it so that requests that failed together do not come back
+    together."""
+    backoff = _BACKOFF_S * 2 ** (attempt - 1)
+    spread = random.uniform(0.5, 1.5)  # noqa: S311 - spreads retries, guards nothing
+    return asked_s + backoff * spread
+
+
+def _retry_after_s(exc: requests.RequestException) -> float:
+    """What the failed answer's ``Retry-After`` asks for, 0 without one."""
+    if not isinstance(exc, requests.HTTPError):
+        return 0.0
+    value = exc.response.headers.get("Retry-After")
+    return 0.0 if value is None else _parse_retry_after(value, datetime.now(UTC))
+
+
+def _parse_retry_after(value: str, now: datetime) -> float:
+    """The seconds a ``Retry-After`` value asks to wait from ``now``, between 0
+    and `_RETRY_AFTER_CAP_S`: a count of seconds or an HTTP date (RFC 9110,
+    10.2.3). Anything else asks for nothing."""
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return min(float(value), _RETRY_AFTER_CAP_S)
+    try:
+        at = parsedate_to_datetime(value)
+    except (ValueError, OverflowError):  # OverflowError: a field of many digits
+        return 0.0
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    return min(max((at - now).total_seconds(), 0.0), _RETRY_AFTER_CAP_S)

@@ -376,10 +376,17 @@ def test_with_instant_answers_a_receipt_is_seen_within_one_pause(
 class _Node:
     """A local HTTP server. ``script`` holds one step per request: a status, or
     ``"cut"`` (part of the body, then a closed connection), ``"drop"`` (closed
-    without an answer) or ``"stall"``. Past its end every answer is 200."""
+    without an answer) or ``"stall"``. Past its end every answer is 200.
+    ``retry_after`` is sent with every answer that is not a 200."""
 
-    def __init__(self, script: list[int | str], delay_s: float = 0.0):
+    def __init__(
+        self,
+        script: list[int | str],
+        delay_s: float = 0.0,
+        retry_after: str | None = None,
+    ):
         self.script = script
+        self.retry_after = retry_after
         self.requests: list[str] = []
         self.agents: set[str] = set()
         self.connections: set[object] = set()
@@ -417,6 +424,8 @@ def _handler(node: _Node) -> type[BaseHTTPRequestHandler]:
                 self.close_connection = True
                 return
             self.send_response(step if isinstance(step, int) else 200)
+            if node.retry_after is not None and step != 200:
+                self.send_header("Retry-After", node.retry_after)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body[:10] if step == "cut" else body)
