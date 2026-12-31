@@ -24,8 +24,8 @@ from ipor_fusion import (
     IporFusionError,
     LogScanError,
     LogSourceUnavailable,
-    MorphoApiError,
     MorphoMarketNotFoundError,
+    MorphoVaultNotFoundError,
     NotPlasmaVaultError,
     OwnerNotFoundError,
     SimulationError,
@@ -64,7 +64,7 @@ def _sdk_exceptions() -> set[type[BaseException]]:
 
 def test_every_sdk_exception_derives_from_the_base():
     exceptions = _sdk_exceptions()
-    assert MorphoApiError in exceptions
+    assert MorphoVaultNotFoundError in exceptions
     stray = sorted(
         f"{cls.__module__}.{cls.__qualname__}"
         for cls in exceptions
@@ -107,7 +107,6 @@ def test_every_sdk_exception_is_exported():
         (HyperCoreValuationError, ValueError),
         (BalanceSlotNotFoundError, ValueError),
         (UnsupportedContractVersionError, ValueError),
-        (MorphoApiError, RuntimeError),
         (SimulationRunError, RuntimeError),
         (VerifierResultUnavailable, LookupError),
         (OwnerNotFoundError, LookupError),
@@ -125,7 +124,6 @@ def test_builtin_bases_are_kept(error, builtin):
         EmptyCallResultError,
         LogScanError,
         LogSourceUnavailable,
-        MorphoApiError,
         SimulationError,
         SimulationRunError,
         TransactionError,

@@ -2,8 +2,7 @@
 
 The vault reads are recorded from Ethereum at one block in
 `tests/fixtures/market_golden/chain/` (see `tests/_chain_recording.py`); the
-Morpho Blue market reads answer from a fixed table. Nothing reaches the Morpho
-API: a test fails if anything opens a URL. The CLI's `--json` output
+Morpho Blue market reads answer from a fixed table. The CLI's `--json` output
 (`<scenario>.json`) and the MCP tool's text (`<scenario>.mcp.json`) live in
 `tests/fixtures/market_golden/`; regenerate them with
 `UPDATE_GOLDEN=1 uv run pytest tests/test_cli_market_golden.py` only when an
@@ -147,14 +146,10 @@ SCENARIOS = {
 @pytest.fixture
 def chain(tmp_path, monkeypatch) -> Iterator[Web3Context]:
     """A saved provider whose context answers from `_morpho_blue`, and from
-    a scenario's recording once `_replay` loads one; no URL may be opened."""
+    a scenario's recording once `_replay` loads one."""
     monkeypatch.setattr(config_store, "CONFIG_DIR", tmp_path / ".fusion")
     monkeypatch.setattr(config_store, "CONFIG_FILE", tmp_path / ".fusion" / "c.json")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / ".cache"))
-    monkeypatch.setattr(
-        "ipor_fusion.morpho_api.urlopen",
-        MagicMock(side_effect=AssertionError("the Morpho API was called")),
-    )
     save_config(FusionConfig(providers={"1": "https://rpc.example.invalid"}))
     ctx = Web3Context(rpc=MagicMock(), chain_id=CHAIN, cache=NullCache())
     ctx.call = multicall_aware(_morpho_blue)
