@@ -238,6 +238,7 @@ registry is the source of truth and is regenerated on release.
 |---|---|---|---|---|---|
 | Ethereum | 1 | `0xcd05909C4A1F8E501e4ED554cEF4Ed5E48D9b852` | `0x14d120C365Debd920eaDf0a7AC31e659Bc58217b` | validated | implementation slot |
 | Flare | 14 | `0xE75F3565D67645775351A9886F2b598f07d1860B` | `0x6C1ff6eBf5e92Dbc5591E7cCF455829De9C46579` | factory only | implementation slot |
+| BSC | 56 | `0x1FF46189e9A62b33Cf203AE6286ffAf118B3fE5F` | `0x4D42F5a00F222381D88d059e2c1b3557EeE14E1D` | validated | implementation slot |
 | Unichain | 130 | `0xC9b4E839e86284C558791C13Bda97999fc49aF63` | `0x73c7CA802403BB21e9608C937c556C04d5eeBAD6` | validated | implementation slot |
 | Polygon | 137 | `0x7348b2C9A09c1a35eE7276Be22290493E99db58C` | `0x645373A672a324Bc2866101384fb54ac6FD14475` | validated | implementation slot |
 | Monad | 143 | `0x62DFfe8bCaaf7960f858a4f7dDC83cc98F04cEDC` | `0x1017f0032460B3c8FBB92Bfd350F708Ff6229137` | validated | implementation slot |

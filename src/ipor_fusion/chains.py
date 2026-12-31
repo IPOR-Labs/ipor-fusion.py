@@ -36,6 +36,7 @@ SUPPORTED_CHAIN_IDS: frozenset[ChainId] = frozenset(
     ChainId(cid)
     for cid in (
         1,
+        56,
         130,
         137,
         143,
