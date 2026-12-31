@@ -252,6 +252,18 @@ class TestMorphoBlueCommand:
         assert "invalid Morpho market ID" in result.output
 
 
+_NO_FLOW_STATE = {
+    "supplyAssets": 0,
+    "borrowAssets": 0,
+    "liquidityAssets": 0,
+    "utilization": 0,
+    "supplyApy": 0,
+    "borrowApy": 0,
+    "fee": 0,
+    "timestamp": 0,
+}
+
+
 class TestMorphoApiClient:
     def test_fetch_market_parses_full_response(self):
         body = {
@@ -364,7 +376,7 @@ class TestMorphoApiClient:
                     },
                     "oracle": {"address": ORACLE},
                     "irmAddress": IRM,
-                    "state": {},
+                    "state": _NO_FLOW_STATE,
                     "supplyingVaults": [
                         {
                             "address": VAULT_ADDR,
@@ -372,9 +384,10 @@ class TestMorphoApiClient:
                             "name": "v",
                             "asset": {"symbol": "USDC", "decimals": 6},
                             "state": {
+                                "totalAssets": 0,
                                 "allocation": [
                                     {**market, "supplyAssets": 123, "supplyCap": 456}
-                                ]
+                                ],
                             },
                             "publicAllocatorConfig": {
                                 "fee": 0,
@@ -446,7 +459,7 @@ class TestMorphoApiClient:
                     },
                     "oracle": {"address": ORACLE},
                     "irmAddress": IRM,
-                    "state": None,
+                    "state": _NO_FLOW_STATE,
                     "supplyingVaults": [
                         {
                             "address": VAULT_ADDR,
@@ -755,7 +768,7 @@ class TestMorphoApiAddresses:
             },
             "oracle": {"address": oracle},
             "irmAddress": IRM.lower(),
-            "state": {},
+            "state": _NO_FLOW_STATE,
             "supplyingVaults": [],
         }
 

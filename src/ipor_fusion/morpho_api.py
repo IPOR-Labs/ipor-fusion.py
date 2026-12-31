@@ -336,7 +336,8 @@ def fetch_market(
 
 
 def _parse_market(raw: Mapping[str, object]) -> MorphoApiMarket:
-    state = _object(raw.get("state") or {})
+    # A missing state or amount is unknown, never 0.
+    state = _object(raw["state"])
     loan = _object(raw["loanAsset"])
     collateral = _object(raw["collateralAsset"])
     market_id = _api_market_id(raw.get("marketId"))
@@ -351,17 +352,16 @@ def _parse_market(raw: Mapping[str, object]) -> MorphoApiMarket:
         collateral_decimals=_decimals(collateral["decimals"]),
         oracle=_api_address(_object(raw["oracle"])["address"]),
         irm=_api_address(raw["irmAddress"]),
-        supply_assets=Amount(_integer(state.get("supplyAssets") or 0)),
-        borrow_assets=Amount(_integer(state.get("borrowAssets") or 0)),
-        liquidity_assets=Amount(_integer(state.get("liquidityAssets") or 0)),
-        utilization=_number(state.get("utilization") or 0.0),
-        supply_apy=_number(state.get("supplyApy") or 0.0),
-        borrow_apy=_number(state.get("borrowApy") or 0.0),
-        fee_wad=_integer(state.get("fee") or 0),
-        timestamp=Timestamp(_integer(state.get("timestamp") or 0)),
+        supply_assets=Amount(_integer(state["supplyAssets"])),
+        borrow_assets=Amount(_integer(state["borrowAssets"])),
+        liquidity_assets=Amount(_integer(state["liquidityAssets"])),
+        utilization=_number(state["utilization"]),
+        supply_apy=_number(state["supplyApy"]),
+        borrow_apy=_number(state["borrowApy"]),
+        fee_wad=_integer(state["fee"]),
+        timestamp=Timestamp(_integer(state["timestamp"])),
         vaults=[
-            _parse_vault(_object(v), market_id)
-            for v in _array(raw.get("supplyingVaults") or [])
+            _parse_vault(_object(v), market_id) for v in _array(raw["supplyingVaults"])
         ],
     )
 
@@ -885,16 +885,11 @@ def _parse_vault(
     raw: Mapping[str, object], market_id: MorphoBlueMarketId
 ) -> VaultAllocation:
     asset = _object(raw.get("asset") or {})
-    state = _object(raw.get("state") or {})
-    allocation_for_market = _object(
-        next(
-            (
-                a
-                for a in _array(state.get("allocation") or [])
-                if _is_market(a, market_id)
-            ),
-            {},
-        )
+    state = _object(raw["state"])
+    # No entry for the market in the list is an allocation of 0.
+    allocation = next(
+        (_object(a) for a in _array(state["allocation"]) if _is_market(a, market_id)),
+        {"supplyAssets": 0, "supplyCap": 0},
     )
     pac = raw.get("publicAllocatorConfig")
     flow_cap: VaultFlowCap | None = None
@@ -921,9 +916,9 @@ def _parse_vault(
         vault_symbol=_text(raw.get("symbol") or ""),
         asset_symbol=_text(asset.get("symbol") or ""),
         asset_decimals=_decimals(asset.get("decimals") or 0),
-        total_assets=Amount(_integer(state.get("totalAssets") or 0)),
-        supply_assets=Amount(_integer(allocation_for_market.get("supplyAssets") or 0)),
-        supply_cap=Amount(_integer(allocation_for_market.get("supplyCap") or 0)),
+        total_assets=Amount(_integer(state["totalAssets"])),
+        supply_assets=Amount(_integer(allocation["supplyAssets"])),
+        supply_cap=Amount(_integer(allocation["supplyCap"])),
         allocators=_allocator_addresses(raw.get("allocators")),
         flow_cap=flow_cap,
     )

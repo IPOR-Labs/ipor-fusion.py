@@ -145,6 +145,10 @@ def test_the_unchanged_answer_is_read():
 @settings(max_examples=600, derandomize=True, deadline=None)
 @given(path=st.sampled_from(_paths(_MARKET)), value=_JSON | st.just(_LEFT_OUT))
 @example(path=("marketId",), value=OTHER_MARKET_ID)
+@example(path=("state",), value=None)
+@example(path=("state", "supplyAssets"), value=_LEFT_OUT)
+@example(path=("supplyingVaults", 0, "state"), value=_LEFT_OUT)
+@example(path=("supplyingVaults", 0, "state", "allocation"), value=None)
 @example(path=("lltv",), value=1.5)
 @example(path=("lltv",), value=True)
 @example(path=("lltv",), value=" 7")
@@ -158,7 +162,7 @@ def test_any_answer_is_read_faithfully_or_refused(path: tuple, value: object):
     except MorphoApiError:
         return
 
-    state = cast(dict, changed.get("state") or {})
+    state = cast(dict, changed["state"])
     for name, got in (
         ("supplyAssets", market.supply_assets),
         ("borrowAssets", market.borrow_assets),
@@ -166,12 +170,23 @@ def test_any_answer_is_read_faithfully_or_refused(path: tuple, value: object):
         ("fee", market.fee_wad),
         ("timestamp", market.timestamp),
     ):
-        assert got == _stated(state.get(name) or 0)
+        assert got == _stated(state[name])
     assert market.market_id == MARKET_ID
     assert market.lltv == _stated(changed["lltv"])
     assert market.loan_decimals == _stated(changed["loanAsset"]["decimals"]) <= 255
     rates = (market.utilization, market.supply_apy, market.borrow_apy)
     assert all(math.isfinite(rate) for rate in rates)
-    for vault in market.vaults:
+    for vault, stated in zip(market.vaults, changed["supplyingVaults"], strict=True):
         assert 0 <= vault.asset_decimals <= 255
-        assert min(vault.total_assets, vault.supply_assets, vault.supply_cap) >= 0
+        assert vault.total_assets == _stated(stated["state"]["totalAssets"])
+        # An allocation list that does not name the market is an allocation of 0.
+        named = [
+            a
+            for a in stated["state"]["allocation"]
+            if str((a.get("market") or {}).get("marketId")).lower() == MARKET_ID
+        ]
+        assert (vault.supply_assets, vault.supply_cap) == (
+            (_stated(named[0]["supplyAssets"]), _stated(named[0]["supplyCap"]))
+            if named
+            else (0, 0)
+        )
