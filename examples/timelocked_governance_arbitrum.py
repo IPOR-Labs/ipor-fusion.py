@@ -85,6 +85,7 @@ from ipor_fusion import (
     Multicall3,
     PlasmaVault,
     Roles,
+    RpcClient,
     ScheduleId,
     SimulationResult,
     VaultSimulator,
@@ -94,7 +95,6 @@ from ipor_fusion import (
     parse_checksum_address,
     parse_plasma_vault_address,
 )
-from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.types import ChainId, Period, Shares
 
 log = logging.getLogger("timelocked_governance_arbitrum")
