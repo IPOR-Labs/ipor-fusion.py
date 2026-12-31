@@ -66,6 +66,10 @@ def test_url_names_the_chain_file_at_the_ref():
     )
 
 
+def test_bnb_is_read_from_the_directory_the_registry_uses():
+    assert registry_url(ChainId(56)).endswith("/mainnet-bnb-fusion/addresses.json")
+
+
 @pytest.mark.parametrize("ref", ["", "main?x=1", "../main", "a b", "main#frag"])
 def test_url_rejects_anything_but_a_ref(ref):
     with pytest.raises(ValueError, match="not a git ref"):
