@@ -18,7 +18,7 @@ Maintained by <a href="https://ipor.io">IPOR Labs AG</a>.
 > Everything else in the package is production. `server_info` and `fusion changelog`
 > list the same status (`PREVIEW_FEATURES`).
 
-[Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion)
+[Documentation](https://ipor.io/docs/build-on-fusion) · [SDK docs](https://ipor.io/docs/build-on-fusion/alpha/sdk) · [llms.txt for AI agents](https://ipor.io/llms.txt) · [Hosted MCP server](https://mcp.ipor.io/mcp) · [Example bot](https://github.com/IPOR-Labs/ipor-fusion-alpha-example) · [Contracts](https://github.com/IPOR-Labs/ipor-fusion) · [Security policy](https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/SECURITY.md)
 
 <table>
   <tr>
