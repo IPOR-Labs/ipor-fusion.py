@@ -163,7 +163,11 @@ class CcipLane(CrosschainLane):
         if self.pending_transfer_count().call(self.hub_ctx) != 0:
             return True
         active_return = self.executor.active_return(self.spoke_chain_id)
-        return active_return.call(self.hub_ctx) != bytes(32)
+        if active_return.call(self.hub_ctx) != bytes(32):
+            return True
+        # Cancelling frees the active slot, not the return already under way.
+        cancelled = self.executor.cancelled_recall_count(self.spoke_chain_id)
+        return cancelled.call(self.hub_ctx) != 0
 
     def observation(self) -> Call[LaneObservation]:
         rate = self.decimal_conversion_rate
