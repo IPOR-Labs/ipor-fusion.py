@@ -57,7 +57,7 @@ alt="Release">
             <img alt="PyPI version" src="https://img.shields.io/pypi/v/ipor-fusion?color=blue">
         </a>
         <a href="https://github.com/IPOR-Labs/ipor-fusion.py/blob/main/LICENSE">
-            <img alt="GitHub License" src="https://img.shields.io/github/license/IPOR-Labs/ipor-fusion?color=blue">
+            <img alt="GitHub License" src="https://img.shields.io/github/license/IPOR-Labs/ipor-fusion.py?color=blue">
         </a>
         <a href="https://pypi.org/project/ipor-fusion/">
             <img alt="Python Version" src="https://img.shields.io/pypi/pyversions/ipor-fusion">
