@@ -35,6 +35,7 @@ REGISTRY_CHAIN_IDS: frozenset[ChainId] = frozenset(
     for cid in (
         1,
         14,
+        56,
         130,
         137,
         143,
@@ -48,6 +49,9 @@ REGISTRY_CHAIN_IDS: frozenset[ChainId] = frozenset(
         747474,
     )
 )
+
+# Chains the registry spells differently from CHAIN_NAMES.
+_DIRECTORY_SLUGS: dict[ChainId, str] = {ChainId(56): "bnb"}
 
 # A moving ref (a branch) is re-read after this many seconds; a full commit
 # hash names fixed content and is kept for the process's life.
@@ -110,9 +114,10 @@ def registry_url(chain_id: ChainId, ref: str = "main") -> str:
         )
     if not _REF.fullmatch(ref) or ".." in ref:
         raise ValueError(f"not a git ref: {ref!r}")
+    slug = _DIRECTORY_SLUGS.get(chain_id, CHAIN_NAMES[chain_id])
     return (
         f"https://raw.githubusercontent.com/{REGISTRY_REPOSITORY}/{ref}/mainnet/"
-        f"mainnet-{CHAIN_NAMES[chain_id]}-fusion/addresses.json"
+        f"mainnet-{slug}-fusion/addresses.json"
     )
 
 
