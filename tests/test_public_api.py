@@ -787,6 +787,7 @@ _ALL_SNAPSHOT: dict[str, frozenset[str]] = {
             "INDEXER_URLS",
             "INSUFFICIENT_NATIVE_FEE_SELECTOR",
             "LANES",
+            "LaneFuseCandidates",
             "LaneFuses",
             "LaneHubState",
             "LaneObservation",

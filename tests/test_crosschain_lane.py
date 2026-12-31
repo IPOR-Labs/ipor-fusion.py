@@ -27,6 +27,7 @@ from ipor_fusion.crosschain import (
     CrosschainExecutorInfo,
     CrosschainLane,
     CrosschainTransportKind,
+    LaneFuseCandidates,
     LaneFuses,
     LaneHubState,
     LaneObservation,
@@ -443,7 +444,7 @@ class TestDiscovery:
 
     @pytest.mark.parametrize(
         ("kind", "message"),
-        [(0, "UNDEFINED, which has no lane"), (7, "not a crosschain executor")],
+        [(0, "UNDEFINED, which has no lane"), (7, "7, which has no lane")],
     )
     def test_detect_transport_rejects_a_kind_without_a_lane(self, kind, message):
         ctx = _ctx_answering({selector("transportKind()"): encode(["uint8"], [kind])})
@@ -486,7 +487,7 @@ class TestDiscovery:
         codes[REMOTE_VAULT] = selector("enter((address,uint256))")
         markets[REMOTE_VAULT] = market
         with pytest.raises(
-            CrosschainDiscoveryError, match="two claim fuses"
+            CrosschainDiscoveryError, match="ambiguous claim fuse"
         ) as exc_info:
             discover_lane_fuses(
                 ctx, list(codes), CrosschainTransportKind.STARGATE_LAYERZERO, market
@@ -703,6 +704,8 @@ def _deployment_ctx() -> MagicMock:
         (VAULT, _sel(probe_vault.get_fuses())): encode(["address[]"], [fuses]),
         (EXECUTOR, selector("STARGATE_POOL()")): encode(["address"], [POOL]),
         (EXECUTOR, _sel(probe_exec.manager())): encode(["address"], [VAULT]),
+        (EXECUTOR, _sel(probe_exec.asset())): encode(["address"], [USDC]),
+        (CCIP_EXECUTOR, _sel(probe_exec.asset())): encode(["address"], [USDC]),
         (EXECUTOR, _sel(probe_exec.factory())): encode(["address"], [STARGATE_FACTORY]),
         (EXECUTOR, _sel(probe_exec.balance_proposer())): encode(
             ["address"], [PROPOSER]
@@ -785,7 +788,16 @@ class TestDeploymentDiscovery:
             balance_proposer=PROPOSER,
             balance_approver=APPROVER,
             spoke_chain_ids=(SPOKE, ARBITRUM),
+            vault=VAULT,
+            market_id=MARKET,
+            manager=VAULT,
+            asset=USDC,
+            fuse_candidates=LaneFuseCandidates(
+                (FUSES.supply,), (FUSES.command,), (FUSES.claim,)
+            ),
+            unread=(),
         )
+        assert stargate.problems == ()
         ccip = deployment.executor(CrosschainTransportKind.CHAINLINK_CCIP)
         assert ccip.fuses == CCIP_FUSES
         assert ccip.factory == CCIP_FACTORY
@@ -793,7 +805,7 @@ class TestDeploymentDiscovery:
         with pytest.raises(CrosschainDiscoveryError, match="0 UNDEFINED executors"):
             deployment.executor(CrosschainTransportKind.UNDEFINED)
 
-    def test_discover_deployment_rejects_a_foreign_executor(self):
+    def test_discover_deployment_reports_a_foreign_executor(self):
         ctx = _deployment_ctx()
         inner = ctx.call.side_effect
         manager = _sel(StargateCrosschainExecutor(EXECUTOR).manager())
@@ -804,8 +816,9 @@ class TestDeploymentDiscovery:
             return inner(to, data, block)
 
         ctx.call.side_effect = call
-        with pytest.raises(CrosschainDiscoveryError, match="managed by"):
-            discover_deployment(ctx, VAULT, MARKET)
+        foreign = discover_deployment(ctx, VAULT, MARKET).executors[1]
+        assert (foreign.address, foreign.manager) == (CCIP_EXECUTOR, REMOTE_VAULT)
+        assert foreign.fuses is None
 
     @pytest.mark.parametrize(
         ("substrate", "message"),

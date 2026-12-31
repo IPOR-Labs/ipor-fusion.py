@@ -148,9 +148,9 @@ libraries.
 - `lane` (`CrosschainLane`: one executor/dispatcher pair driven without knowing its
   transport; carries its transport's fuse classes and the keeper's attestation
   helpers).
-- `discovery` (`discover_deployment` reads market grants, `open_lane`/`open_lanes`
-  build lanes; `LANES`, the transport -> lane registry, is the only place knowing
-  every concrete lane).
+- `discovery` (`discover_deployment` reads market grants and reports what does not
+  fit the SDK, `open_lane`/`open_lanes` refuse to build on it; `LANES`, the
+  transport -> lane registry, is the only place knowing every concrete lane).
 - `errors` (contract custom error signatures, registered so reverts decode by name).
 - `simulation` (`CrosschainSimulator`: relay over one `VaultSimulator` per chain,
   impersonating endpoint/router on delivery and funding `SYNTHETIC_TOKEN_SOURCE` by
