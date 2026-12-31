@@ -21,6 +21,7 @@ from ipor_fusion import (
     UnsupportedChainError,
 )
 from ipor_fusion.about import PREVIEW_FEATURES, PREVIEW_STATEMENT, package_version
+from ipor_fusion.cli import config_store
 from ipor_fusion.errors import MorphoMarketNotFoundError, MorphoVaultNotFoundError
 from ipor_fusion.guide import RESOURCES
 from ipor_fusion.mcp.guide import EXAMPLES_PATH, EXAMPLES_URL, examples_url
@@ -351,13 +352,16 @@ class TestConfigSetProvider:
         autospec=True,
         return_value=_empty_config(),
     )
-    def test_with_chain_id(self, mock_load, mock_save):
+    def test_with_chain_id(self, mock_load, mock_save, monkeypatch):
+        node = MagicMock()
+        node.return_value.chain_id.return_value = 1
+        monkeypatch.setattr(config_store, "_OneAttemptRpcClient", node)
         result = config_set_provider(url="https://rpc.example.com", chain_id=1)
         assert "chain 1" in result.message.lower()
         saved_cfg = mock_save.call_args[0][0]
         assert saved_cfg.providers["1"] == "https://rpc.example.com"
 
-    @patch("ipor_fusion.mcp.server.RpcClient")
+    @patch("ipor_fusion.cli.config_store.RpcClient")
     @patch("ipor_fusion.mcp.server.save_config")
     @patch(
         "ipor_fusion.mcp.server.load_config",

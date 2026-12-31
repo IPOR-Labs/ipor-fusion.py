@@ -19,6 +19,11 @@ The rules are in [AGENTS.md](../../AGENTS.md).
 - The return type becomes `outputSchema`; the docstring keeps only a one-line
   summary, behavioral notes and cost warnings (repeated schema prose drifts).
 
+`set-provider` and `config_set_provider` share `config_store.provider_chain`: a
+node of another chain than the one given is refused, a silent one is saved and
+reported as unchecked (one attempt, `CHECK_TIMEOUT_S`), and no message quotes
+the request's exception text, which carries the URL.
+
 ## Fetching and caching
 
 `vault info` runs independent pipelines (vault/asset, fees, WithdrawManager,

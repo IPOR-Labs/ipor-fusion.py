@@ -161,7 +161,9 @@ class TestConfigShow:
 
 
 class TestConfigSetProvider:
-    def test_with_explicit_chain_id(self, tmp_config):
+    @patch("ipor_fusion.cli.config_store._OneAttemptRpcClient")
+    def test_with_explicit_chain_id(self, mock_rpc_cls, tmp_config):
+        mock_rpc_cls.return_value.chain_id.return_value = 1
         runner = CliRunner()
         result = runner.invoke(
             cli,
@@ -173,7 +175,7 @@ class TestConfigSetProvider:
         cfg_data = json.loads(tmp_config[1].read_text(encoding="utf-8"))
         assert cfg_data["providers"]["1"] == "https://rpc.example.com"
 
-    @patch("ipor_fusion.core.rpc.RpcClient")
+    @patch("ipor_fusion.cli.config_store.RpcClient")
     def test_auto_detect_chain_id(self, mock_rpc_cls, tmp_config):
         mock_instance = MagicMock()
         mock_instance.chain_id.return_value = 42161

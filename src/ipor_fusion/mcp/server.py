@@ -24,6 +24,7 @@ from ipor_fusion.cli.config_store import (
     FusionConfig,
     VaultEntry,
     load_config,
+    provider_chain,
     require_provider_chain,
     resolve_chain_id,
     save_config,
@@ -32,7 +33,6 @@ from ipor_fusion.config.roles import Roles
 from ipor_fusion.core.access import build_role_accounts_json, resolve_access_manager
 from ipor_fusion.core.context import Web3Context
 from ipor_fusion.core.plasma_vault import PlasmaVault
-from ipor_fusion.core.rpc import RpcClient
 from ipor_fusion.explorer import get_contract_name
 from ipor_fusion.fuse_whitelist import MAX_MARKET_ID, fetch_fuse_whitelist_json
 from ipor_fusion.market_info import (
@@ -688,16 +688,19 @@ def config_set_provider(
 ) -> ActionResult:
     """Set RPC provider URL for a chain.
 
+    Calls the URL once (eth_chainId): with chain_id, a node serving another
+    chain is refused and one that does not answer is saved as unchecked, which
+    the message says.
+
     Args:
         url: RPC provider URL.
     """
-    if chain_id is None:
-        chain_id = RpcClient(url).chain_id()
+    chain, message = provider_chain(url, chain_id)
 
     cfg = load_config()
-    cfg.providers[str(chain_id)] = url
+    cfg.providers[str(chain)] = url
     save_config(cfg)
-    return ActionResult(message=f"Provider for chain {chain_id} set.")
+    return ActionResult(message=message)
 
 
 @mcp.tool()
