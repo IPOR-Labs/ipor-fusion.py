@@ -20,7 +20,7 @@ names follow those libraries:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from eth_typing import ChecksumAddress
 from eth_utils import keccak, to_checksum_address
@@ -161,6 +161,8 @@ class Packet:
     receiver: ChecksumAddress
     guid: MessageId
     message: bytes
+    #: The send options of the ``PacketSent`` event; empty for a bare packet.
+    options: bytes = b""
 
     @classmethod
     def decode(cls, encoded: bytes) -> Packet:
@@ -179,10 +181,56 @@ class Packet:
     @classmethod
     def from_log(cls, log: RawLog) -> Packet:
         """Decode the packet inside a ``PacketSent`` log (raw dict with hex fields)."""
-        encoded_payload, _options, _send_library = _abi_decode(
+        encoded_payload, options, _send_library = _abi_decode(
             ["bytes", "bytes", "address"], log_bytes(log["data"])
         )
-        return cls.decode(bytes(encoded_payload))
+        return replace(cls.decode(bytes(encoded_payload)), options=bytes(options))
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutorGas:
+    """The destination gas the LayerZero executor is paid to supply, 0 where
+    the options name none. ``lz_compose`` is that of compose index 0."""
+
+    lz_receive: int = 0
+    lz_compose: int = 0
+
+
+def executor_gas(options: bytes) -> ExecutorGas:
+    """Read the gas of type-3 ``options``; repeated options add up, as the
+    executor's fee library adds them. Options of other workers (DVNs) are
+    skipped; ``ValueError`` for another or a truncated encoding."""
+    if not options:
+        return ExecutorGas()
+    if not options.startswith(_TYPE_3):
+        raise ValueError(f"not type-3 LayerZero options: 0x{options.hex()}")
+    receive = compose = 0
+    offset = len(_TYPE_3)
+    while offset < len(options):
+        worker = options[offset]
+        start = offset + 3
+        end = start + int.from_bytes(options[offset + 1 : start], "big")
+        if end <= start or end > len(options):
+            raise ValueError(f"truncated LayerZero options: 0x{options.hex()}")
+        option_type, params = options[start], options[start + 1 : end]
+        offset = end
+        if worker != _EXECUTOR_WORKER_ID:
+            continue
+        if option_type == _OPTION_TYPE_LZRECEIVE:
+            receive += _option_gas(params, at=0)
+        elif option_type == _OPTION_TYPE_LZCOMPOSE:
+            gas = _option_gas(params, at=2)
+            if int.from_bytes(params[:2], "big") == 0:
+                compose += gas
+    return ExecutorGas(receive, compose)
+
+
+def _option_gas(params: bytes, *, at: int) -> int:
+    """The ``uint128 gas`` at ``at``, optionally followed by a ``uint128
+    value``."""
+    if len(params) - at not in (16, 32):
+        raise ValueError(f"malformed executor option: 0x{params.hex()}")
+    return int.from_bytes(params[at : at + 16], "big")
 
 
 @dataclass(frozen=True, slots=True)
